@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% load facturation_ecrans %}
+{% block titre %}Aperçu du brouillon de facture{% endblock %}
+{% block contenu %}
+  {% include "facturation/_onglets.html" %}
+  <h1>Aperçu avant émission</h1>
+
+  <dl class="faits groupe-champs">
+    <div><dt>Type</dt><dd>{{ facture.get_type_display }}</dd></div>
+    <div><dt>Patient</dt><dd>{% if url_patient %}<a href="{{ url_patient }}">{{ facture.patient.reference }}</a>{% else %}{{ facture.patient.reference }}{% endif %}</dd></div>
+    <div><dt>Destinataire</dt><dd>{% if facture.destinataire %}{{ facture.destinataire }}{% else %}<span class="badge badge-alerte">aucun payeur : à renseigner</span>{% endif %}</dd></div>
+    <div class="fait-total"><dt>Total</dt><dd>{{ facture.total|euros }}</dd></div>
+    <div><dt>Numéro (indicatif)</dt><dd>{{ numero_indicatif }}<br><span class="discret">attribué à l'émission, sous réserve</span></dd></div>
+  </dl>
+
+  {% if not facture.destinataire %}
+    <p class="alerte-bloc" role="alert">Aucun payeur ni représentant légal pour ce patient : la facture ne peut pas être émise.
+      {% if url_patient %}<a class="bouton" href="{{ url_patient }}">Renseigner le payeur</a>{% endif %}
+      Préparez ensuite de nouveau les factures.</p>
+  {% endif %}
+  {% if periode_ouverte %}
+    <p class="rappel">Période de regroupement encore ouverte : un acte de ce patient réalisé d'ici la fin de la période pourrait encore rejoindre cette facture si vous attendez.</p>
+  {% endif %}
+  {% if erreur %}<p class="alerte-bloc" role="alert"><strong>Rien n'a été émis.</strong> {{ erreur }}</p>{% endif %}
+
+  <section class="apercu-facture" aria-label="Aperçu de la facture">
+    <iframe class="cadre-apercu" title="Aperçu de la facture telle qu'elle sera imprimée" sandbox srcdoc="{{ html|force_escape }}"></iframe>{# render_to_string rend une SafeString : force_escape est indispensable dans l'attribut. #}
+  </section>
+
+  <section class="groupe-champs" id="emission">
+    <h2>Émettre la facture</h2>
+    <p>L'émission attribue le numéro définitif, archive le PDF avec son empreinte et fige la facture. Elle n'envoie rien : l'envoi se prépare ensuite, avec son propre aperçu.</p>
+    <form method="post" action="{% url 'facturation:emettre' facture.pk %}">
+      {% csrf_token %}
+      {% include "facturation/_confirmation.html" %}
+      <button type="submit" class="bouton bouton-principal">Émettre la facture</button>
+    </form>
+  </section>
+
+  {% if actes %}
+    <p class="aide">Actes de ce brouillon :
+      {% for a in actes %}{% if a.url %}<a href="{{ a.url }}">acte n°{{ a.acte.pk }} du {{ a.acte.date|date:"d/m/Y" }}</a>{% else %}acte n°{{ a.acte.pk }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}.
+    </p>
+  {% endif %}
+  <p><a class="bouton" href="{% url 'facturation:tableau' %}#brouillons">‹ Retour au tableau</a></p>
+{% endblock %}

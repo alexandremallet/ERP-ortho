@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% load facturation_ecrans %}
+{% block titre %}Attestations de droits{% endblock %}
+{% block contenu %}
+  {% include "facturation/_onglets.html" %}
+  <h1>Demandes d'attestation de droits</h1>
+  <p class="aide">Suivies en parallèle des actes facturés en totalité (ni carte Vitale ni attestation). Une attestation obtenue avant le paiement permet, après confirmation, de basculer l'acte vers l'Assurance Maladie avec un avoir sur la facture totale.</p>
+
+  <nav class="onglets onglets-secondaires" aria-label="Statut des demandes">
+    {% for cle, libelle in filtres %}
+      <a class="onglet" href="?statut={{ cle }}" {% if filtre == cle %}aria-current="page"{% endif %}>{{ libelle }}</a>
+    {% endfor %}
+  </nav>
+
+  {% if lignes %}
+    <table class="tableau tableau-attestations">
+      <thead><tr><th>Patient</th><th>Acte</th><th>Payeur</th><th>Facture</th><th>Statut</th><th>Actions</th></tr></thead>
+      <tbody>
+        {% for l in lignes %}
+          {% with d=l.demande %}
+          <tr>
+            <td>{% if l.url_patient %}<a href="{{ l.url_patient }}">{{ d.acte.patient.reference }}</a>{% else %}{{ d.acte.patient.reference }}{% endif %}</td>
+            <td>{% if l.url_acte %}<a href="{{ l.url_acte }}">{{ d.acte.date|date:"d/m/Y" }}</a>{% else %}{{ d.acte.date|date:"d/m/Y" }}{% endif %}<br><span class="discret">circuit {{ d.acte.circuit|default:"?" }}</span></td>
+            <td>{{ d.payeur|default:"—" }}</td>
+            <td>{% if l.facture %}<a href="{% url 'facturation:facture' l.facture.pk %}">{{ l.facture.numero }}</a><br>{% badge_facture l.facture %}{% else %}<span class="discret">pas encore émise</span>{% endif %}</td>
+            <td>{% badge_attestation d %}<br><span class="discret">demandée le {{ d.demandee_le|date:"d/m/Y" }}{% if d.nombre_relances %} · {{ d.nombre_relances }} relance{{ d.nombre_relances|pluralize }}{% endif %}</span></td>
+            <td class="actions">
+              {% if d.en_cours %}
+                <form method="post" action="{% url 'facturation:attestation_relancee' d.pk %}">{% csrf_token %}<input type="hidden" name="filtre" value="{{ filtre }}"><button type="submit" class="bouton">Relancée</button></form>
+              {% endif %}
+              {% if d.statut != "obtenue" %}
+                <form method="post" action="{% url 'facturation:attestation_obtenue' d.pk %}">{% csrf_token %}<input type="hidden" name="filtre" value="{{ filtre }}"><button type="submit" class="bouton bouton-principal">Obtenue</button></form>
+              {% endif %}
+              {% if d.en_cours %}
+                <form method="post" action="{% url 'facturation:attestation_non_obtenue' d.pk %}">{% csrf_token %}<input type="hidden" name="filtre" value="{{ filtre }}"><button type="submit" class="bouton">Non obtenue</button></form>
+              {% endif %}
+              {% if l.bascule_possible %}
+                <a class="bouton bouton-principal" href="{% url 'facturation:bascule' d.pk %}">Basculer vers l'Assurance Maladie…</a>
+              {% endif %}
+            </td>
+          </tr>
+          {% endwith %}
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="vide">Aucune demande d'attestation pour ce filtre.</p>
+  {% endif %}
+{% endblock %}

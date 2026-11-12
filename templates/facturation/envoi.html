@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% load facturation_ecrans %}
+{% block titre %}Envoi de la facture {{ facture.numero }}{% endblock %}
+{% block contenu %}
+  {% include "facturation/_onglets.html" %}
+  <h1>Envoi de la facture {{ facture.numero }} {% badge_envoi envoi %}</h1>
+  {% if a.simulation %}
+    <p class="bandeau-simulation" role="status"><strong>SIMULATION</strong> — le mode simulation est actif : rien ne quittera le poste, le message est déposé dans la boîte d'envoi simulée.</p>
+  {% endif %}
+
+  <section class="groupe-champs apercu-envoi" aria-label="Aperçu du message">
+    <dl class="message-entete">
+      <div><dt>Canal</dt><dd>{{ a.canal_libelle }}</dd></div>
+      <div><dt>Destinataire</dt><dd>{{ a.destinataire|default:"—" }}</dd></div>
+      <div><dt>Adresse</dt><dd class="adresse-envoi">{{ a.adresse|linebreaksbr }}</dd></div>
+      {% if a.objet %}<div><dt>Objet</dt><dd class="objet-message">{{ a.objet }}</dd></div>{% endif %}
+      <div><dt>Pièce jointe</dt><dd>{% for p in a.pieces %}{{ p.nom }} <span class="discret">({{ p.taille|filesizeformat }})</span>{% if not forloop.last %}<br>{% endif %}{% empty %}aucune{% endfor %}</dd></div>
+    </dl>
+    {% if a.corps %}<pre class="corps-message">{{ a.corps }}</pre>{% endif %}
+  </section>
+
+  {% if a_confirmer %}
+    <form method="post" action="{% url 'facturation:confirmer_envoi' facture.pk envoi.pk %}" class="actions-envoi">
+      {% csrf_token %}
+      <button type="submit" class="bouton bouton-principal">Confirmer et envoyer</button>
+      <span class="aide">Le message part tel qu'il est affiché ci-dessus.</span>
+    </form>
+  {% elif relancable %}
+    <form method="post" action="{% url 'facturation:confirmer_envoi' facture.pk envoi.pk %}" class="actions-envoi">
+      {% csrf_token %}
+      <button type="submit" class="bouton bouton-principal">Réessayer l'envoi</button>
+      <span class="aide">Envoi déjà confirmé{% if envoi.confirme_le %} le {{ envoi.confirme_le|date:"d/m/Y H:i" }}{% endif %}, pas encore parti.</span>
+    </form>
+  {% elif envoi.statut == "envoye" %}
+    <p>Envoyé le {{ envoi.envoye_le|date:"d/m/Y H:i" }}{% if envoi.simule %} (simulation){% endif %}.</p>
+  {% elif envoi.statut == "echec" %}
+    <p class="alerte-bloc">Échec de l'envoi : {{ envoi.erreur|default:"refus du service" }}. Préparez un nouvel envoi depuis la fiche de la facture.</p>
+  {% endif %}
+  {% if annulable %}
+    <form method="post" action="{% url 'facturation:annuler_envoi' facture.pk envoi.pk %}">
+      {% csrf_token %}
+      <button type="submit" class="bouton">Annuler cet envoi</button>
+    </form>
+  {% endif %}
+  <p><a class="bouton" href="{% url 'facturation:facture' facture.pk %}#envoi">‹ Retour à la facture</a></p>
+{% endblock %}

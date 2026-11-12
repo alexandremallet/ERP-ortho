@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% load facturation_ecrans %}
+{% block titre %}Facture {{ facture.numero }}{% endblock %}
+{% block contenu %}
+  {% include "facturation/_onglets.html" %}
+  <header class="entete-facture groupe-champs">
+    <h1>Facture {{ facture.numero }} {% badge_facture facture %}</h1>
+    <dl class="faits">
+      <div><dt>Référence de paiement</dt><dd class="reference-paiement">{{ facture.reference_paiement }}</dd></div>
+      <div class="fait-total"><dt>Total</dt><dd>{{ facture.total|euros }}</dd></div>
+      <div><dt>Émise le</dt><dd>{{ facture.date_emission|date:"d/m/Y" }}</dd></div>
+      <div><dt>Échéance</dt><dd>{{ facture.echeance|date:"d/m/Y" }}</dd></div>
+      <div><dt>Type</dt><dd>{{ facture.get_type_display }}</dd></div>
+      <div><dt>Patient</dt><dd>{% if url_patient %}<a href="{{ url_patient }}">{{ f.patient.reference }}</a>{% else %}{{ f.patient.reference }}{% endif %}{% if f.patient.date_naissance_texte %}<br><span class="discret">né(e) le {{ f.patient.date_naissance_texte }}</span>{% endif %}</dd></div>
+      <div><dt>Destinataire</dt><dd>{% if url_destinataire %}<a href="{{ url_destinataire }}">{{ facture.destinataire_nom }}</a>{% else %}{{ facture.destinataire_nom }}{% endif %}{% for l in f.destinataire.adresse %}<br><span class="discret">{{ l }}</span>{% endfor %}</dd></div>
+    </dl>
+    <p class="actions-fiche">
+      {% if facture.document_id %}<a class="bouton bouton-principal" href="{% url 'facturation:pdf' facture.pk %}" target="_blank" rel="noopener">Ouvrir le PDF</a>{% endif %}
+    </p>
+    <p class="rappel">Facture figée : toute correction passe par un avoir.</p>
+  </header>
+
+  <section class="groupe-champs" aria-labelledby="titre-lignes">
+    <h2 id="titre-lignes">Lignes</h2>
+    <table class="tableau tableau-compact">
+      <thead><tr><th>Date</th><th>Intitulé</th><th>Cotation</th><th>Prescripteur</th><th class="nombre">Tarif</th><th class="nombre">Part CPAM</th><th class="nombre">Montant dû</th></tr></thead>
+      <tbody>
+        {% for l in f.lignes %}
+          <tr><td>{{ l.date }}</td><td>{{ l.libelle }}</td><td>{{ l.cotation }}</td><td>{{ l.prescripteur }}</td>
+            <td class="nombre">{{ l.tarif|euros }}</td><td class="nombre">{{ l.part_cpam|euros }}</td><td class="nombre">{{ l.montant_du|euros }}</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot><tr><th colspan="6">Total dû</th><th class="nombre">{{ facture.total|euros }}</th></tr></tfoot>
+    </table>
+  </section>
+
+  <section class="groupe-champs" id="envoi" aria-labelledby="titre-envoi">
+    <h2 id="titre-envoi">Envoi</h2>
+    {% if sans_coordonnees %}
+      <p class="alerte-bloc" role="alert">Le payeur n'a ni e-mail ni adresse postale : la facture ne peut pas partir.
+        {% if url_destinataire %}<a class="bouton" href="{{ url_destinataire }}">Renseigner ses coordonnées</a>{% endif %}
+        {% if tache_coordonnees %}<a class="bouton" href="{% url 'socle:taches' %}">Tâche « obtenir les coordonnées » ouverte</a>{% endif %}
+      </p>
+    {% endif %}
+    {% if envoi_en_cours %}
+      <p>Un envoi est en cours ({% badge_envoi envoi_en_cours %}).
+        <a class="bouton bouton-principal" href="{% url 'facturation:envoi' facture.pk envoi_en_cours.pk %}">Voir l'aperçu de l'envoi</a></p>
+    {% elif peut_envoyer %}
+      <form method="post" action="{% url 'facturation:preparer_envoi' facture.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="bouton bouton-principal">{% if facture.statut == "envoyee" %}Préparer un nouvel envoi{% else %}Préparer l'envoi{% endif %}</button>
+        <span class="aide">Rien ne part à cette étape : l'aperçu du message s'affiche d'abord.</span>
+      </form>
+    {% else %}
+      <p class="vide">Facture {{ facture.get_statut_display|lower }} : aucun envoi à préparer.</p>
+    {% endif %}
+
+    <h3 id="envois">Historique des envois</h3>
+    {% if envois %}
+      <table class="tableau tableau-compact">
+        <thead><tr><th>Préparé le</th><th>Canal</th><th>Adresse</th><th>Statut</th><th>Envoyé le</th></tr></thead>
+        <tbody>
+          {% for e in envois %}
+            <tr>
+              <td><a class="lien-ligne" href="{% url 'facturation:envoi' facture.pk e.pk %}">{{ e.cree_le|date:"d/m/Y H:i" }}</a></td>
+              <td>{{ e.get_canal_display }}</td>
+              <td class="adresse-envoi">{{ e.adresse|linebreaksbr }}</td>
+              <td>{% badge_envoi e %}{% if e.statut == "echec" and e.erreur %}<br><span class="discret">{{ e.erreur }}</span>{% endif %}</td>
+              <td>{{ e.envoye_le|date:"d/m/Y H:i"|default:"—" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="vide">Aucun envoi pour l'instant.</p>
+    {% endif %}
+  </section>
+
+  {% if feuille_soins %}
+    <section class="groupe-champs" id="feuille-soins" aria-labelledby="titre-feuille">
+      <h2 id="titre-feuille">Feuille de soins papier</h2>
+      <p>Après paiement d'une facture du montant total, la feuille de soins est remplie et envoyée au payeur pour son remboursement.
+        Statut actuel : <strong>{{ facture.get_statut_feuille_soins_display }}</strong>.</p>
+      <form method="post" action="{% url 'facturation:feuille_soins' facture.pk %}" class="choix-boutons">
+        {% csrf_token %}
+        {% for valeur, libelle in choix_feuille_soins %}
+          <button type="submit" name="statut" value="{{ valeur }}" class="bouton{% if facture.statut_feuille_soins == valeur %} bouton-principal{% endif %}" {% if facture.statut_feuille_soins == valeur %}aria-pressed="true"{% endif %}>{{ libelle }}</button>
+        {% endfor %}
+      </form>
+    </section>
+  {% endif %}
+
+  <section class="groupe-champs" id="avoir" aria-labelledby="titre-avoir">
+    <h2 id="titre-avoir">Avoir</h2>
+    {% for a in avoirs %}
+      <p>Avoir <strong>{{ a.numero }}</strong> du {{ a.date_emission|date:"d/m/Y" }} — {{ a.montant|euros }}. Motif : {{ a.motif }}
+        {% if a.document_id %}<a class="bouton" href="{% url 'facturation:pdf_avoir' a.pk %}" target="_blank" rel="noopener">Ouvrir le PDF de l'avoir</a>{% endif %}</p>
+    {% empty %}
+      {% if peut_avoir %}
+        <p>Pour corriger cette facture, émettez un avoir du montant total : la facture est annulée et ses actes peuvent être facturés de nouveau.</p>
+        <a class="bouton" href="{% url 'facturation:avoir' facture.pk %}">Émettre un avoir…</a>
+      {% elif facture.statut == "payee" %}
+        <p class="vide">Facture payée : un avoir ne s'émet que sur une facture émise ou envoyée, non payée.</p>
+      {% else %}
+        <p class="vide">Aucun avoir.</p>
+      {% endif %}
+    {% endfor %}
+  </section>
+
+  {% if actes %}
+    <p class="aide">Actes facturés :
+      {% for a in actes %}{% if a.url %}<a href="{{ a.url }}">acte n°{{ a.acte.pk }} du {{ a.acte.date|date:"d/m/Y" }}</a>{% else %}acte n°{{ a.acte.pk }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}.
+    </p>
+  {% endif %}
+  <p><a class="bouton" href="{% url 'facturation:tableau' %}#emises">‹ Retour au tableau</a></p>
+{% endblock %}

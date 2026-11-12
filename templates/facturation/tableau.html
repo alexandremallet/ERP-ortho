@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% load facturation_ecrans %}
+{% block titre %}Facturation{% endblock %}
+{% block contenu %}
+  {% include "facturation/_onglets.html" %}
+  <h1>Facturation des patients</h1>
+
+  <section class="groupe-champs zone-facturation" id="a-facturer" aria-labelledby="titre-a-facturer">
+    <div class="zone-entete">
+      <h2 id="titre-a-facturer">À facturer</h2>
+      {% if a_facturer %}
+        <form method="post" action="{% url 'facturation:preparer' %}">
+          {% csrf_token %}
+          <button type="submit" class="bouton bouton-principal">Préparer les factures</button>
+        </form>
+      {% endif %}
+    </div>
+    <p class="aide">Ticket modérateur (carte Vitale ou attestation, hors ALD) ou montant total (ni l'une ni l'autre). Préparer crée des brouillons sans numéro : rien n'est émis ni envoyé.</p>
+    {% for g in a_facturer %}
+      <article class="patient-a-facturer">
+        <header class="patient-a-facturer-entete">
+          <h3>{% if g.url_patient %}<a href="{{ g.url_patient }}">{{ g.patient.reference }}</a>{% else %}{{ g.patient.reference }}{% endif %}</h3>
+          <span class="nombre total-groupe">{{ g.total|euros }}</span>
+        </header>
+        <p class="destinataire-prevu">
+          {% if g.destinataire %}
+            Destinataire prévu : <strong>{{ g.destinataire }}</strong>
+            {% if not g.destinataire.joignable_comme_payeur %}<span class="badge badge-attention">ni e-mail ni adresse</span>{% endif %}
+          {% else %}
+            <span class="badge badge-alerte">aucun payeur : à renseigner</span>
+            {% if g.url_patient %}<a class="bouton" href="{{ g.url_patient }}">Renseigner le payeur sur la fiche patient</a>{% endif %}
+          {% endif %}
+        </p>
+        <table class="tableau tableau-compact">
+          <thead><tr><th>Date de l'acte</th><th>Acte</th><th>Circuit</th><th>Brouillon</th><th class="nombre">Montant dû</th></tr></thead>
+          <tbody>
+            {% for c in g.creances %}
+              <tr>
+                <td><a class="lien-ligne" href="{% url 'actes:acte' c.acte_id %}">{{ c.acte.date|date:"d/m/Y" }}</a></td>
+                <td>{{ c.acte.get_type_display }} n°{{ c.acte_id }}</td>
+                <td>{% if c.acte.circuit == "D" %}D · ticket modérateur{% elif c.acte.circuit == "F" %}F · montant total{% else %}{{ c.acte.circuit }}{% endif %}</td>
+                <td>{% if c.facture_id %}<a href="{% url 'facturation:facture' c.facture_id %}">brouillon prêt</a>{% else %}<span class="discret">à préparer</span>{% endif %}</td>
+                <td class="nombre">{{ c.montant|euros }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </article>
+    {% empty %}
+      <p class="vide">Aucun acte à facturer au payeur.</p>
+    {% endfor %}
+  </section>
+
+  <section class="groupe-champs zone-facturation" id="brouillons" aria-labelledby="titre-brouillons">
+    <h2 id="titre-brouillons">Brouillons</h2>
+    {% if brouillons %}
+      <table class="tableau">
+        <thead><tr><th>Type</th><th>Patient</th><th>Destinataire</th><th class="nombre">Total</th><th>Actions</th></tr></thead>
+        <tbody>
+          {% for b in brouillons %}
+            <tr>
+              <td>{{ b.get_type_display }}{% if b.periode_ouverte %}<br><span class="badge badge-attente">regroupement ouvert</span>{% endif %}</td>
+              <td>{{ b.patient.reference }}</td>
+              <td>{% if b.destinataire %}{{ b.destinataire }}{% else %}<span class="badge badge-alerte">aucun payeur : à renseigner</span>{% endif %}</td>
+              <td class="nombre">{{ b.total|euros }}</td>
+              <td class="actions">
+                <a class="bouton bouton-principal" href="{% url 'facturation:facture' b.pk %}">Aperçu</a>
+                <form method="post" action="{% url 'facturation:abandonner' b.pk %}">
+                  {% csrf_token %}
+                  <button type="submit" class="bouton">Abandonner le brouillon</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="aide">Un brouillon n'a pas de numéro : l'abandonner ne crée aucun trou dans la série ; ses actes reviennent dans « À facturer ».</p>
+    {% else %}
+      <p class="vide">Aucun brouillon.</p>
+    {% endif %}
+  </section>
+
+  <section class="zone-facturation" id="emises" aria-labelledby="titre-emises">
+    <h2 id="titre-emises">Factures émises</h2>
+    <form method="get" class="filtre filtre-factures" action="#emises">
+      <label class="libelle" for="{{ filtre.statut.id_for_label }}">{{ filtre.statut.label }}</label>{{ filtre.statut }}
+      <label class="libelle" for="{{ filtre.q.id_for_label }}">{{ filtre.q.label }}</label>{{ filtre.q }}
+      <button type="submit" class="bouton">Filtrer</button>
+      {% if request.GET %}<a class="bouton" href="{% url 'facturation:tableau' %}#emises">Tout afficher</a>{% endif %}
+    </form>
+    {% if page.object_list %}
+      <table class="tableau tableau-factures">
+        <thead><tr><th>Numéro</th><th>Date</th><th>Patient</th><th>Destinataire</th><th class="nombre">Total</th><th>Statut</th><th>Échéance</th></tr></thead>
+        <tbody>
+          {% for f in page.object_list %}
+            <tr>
+              <td><a class="lien-ligne" href="{% url 'facturation:facture' f.pk %}">{{ f.numero }}</a></td>
+              <td>{{ f.date_emission|date:"d/m/Y" }}</td>
+              <td>{{ f.patient.reference }}</td>
+              <td>{{ f.destinataire_nom|default:f.destinataire }}</td>
+              <td class="nombre">{{ f.total|euros }}</td>
+              <td>{% badge_facture f %}</td>
+              <td>{{ f.echeance|date:"d/m/Y" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% include "socle/_pagination.html" %}
+    {% else %}
+      <p class="vide">Aucune facture émise{% if request.GET %} pour ce filtre{% endif %}.</p>
+    {% endif %}
+  </section>
+{% endblock %}

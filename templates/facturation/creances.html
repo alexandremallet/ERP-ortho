@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% load facturation_ecrans %}
+{% block titre %}Créances ouvertes{% endblock %}
+{% block contenu %}
+  {% include "facturation/_onglets.html" %}
+  <h1>Créances ouvertes</h1>
+  <p class="aide">Lecture seule : le rapprochement bancaire et les relances arrivent avec la revue hebdomadaire. Ancienneté comptée depuis l'émission de la facture, ou depuis l'acte s'il n'est pas encore facturé.</p>
+  {% for g in groupes %}
+    <section class="groupe-champs" id="debiteur-{{ g.debiteur }}" aria-labelledby="titre-{{ g.debiteur }}">
+      <div class="zone-entete">
+        <h2 id="titre-{{ g.debiteur }}">{{ g.libelle }} <span class="discret">({{ g.lignes|length }})</span></h2>
+        <span class="nombre total-groupe">{{ g.total|euros }}</span>
+      </div>
+      {% if g.lignes %}
+        <table class="tableau tableau-compact">
+          <thead><tr><th>Patient</th><th>Acte du</th><th>Facture</th><th class="nombre">Montant</th><th>Échéance</th><th class="nombre">Ancienneté</th><th>Prochaine action</th></tr></thead>
+          <tbody>
+            {% for l in g.lignes %}
+              {% with c=l.creance %}
+              <tr>
+                <td>{{ c.patient.reference }}</td>
+                <td>{% if l.url %}<a class="lien-ligne" href="{{ l.url }}">{{ c.acte.date|date:"d/m/Y" }}</a>{% else %}{{ c.acte.date|date:"d/m/Y" }}{% endif %}</td>
+                <td>{% if c.facture_id and c.facture.numero %}{{ c.facture.numero }}{% else %}<span class="discret">—</span>{% endif %}</td>
+                <td class="nombre">{{ c.montant|euros }}</td>
+                <td>{{ c.echeance|date:"d/m/Y"|default:"—" }}</td>
+                <td class="nombre">{{ l.anciennete }} j</td>
+                <td>{{ l.action }}</td>
+              </tr>
+              {% endwith %}
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p class="vide">Aucune créance ouverte.</p>
+      {% endif %}
+    </section>
+  {% endfor %}
+{% endblock %}

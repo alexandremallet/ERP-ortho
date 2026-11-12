@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% load facturation_ecrans %}
+{% block titre %}Bascule vers l'Assurance Maladie{% endblock %}
+{% block contenu %}
+  {% include "facturation/_onglets.html" %}
+  <h1>Basculer vers l'Assurance Maladie (avoir sur la facture totale)</h1>
+  <p class="rappel">Règle encore à confirmer (brief §14) : rien n'est fait sans votre confirmation.</p>
+  <dl class="faits groupe-champs">
+    <div><dt>Patient</dt><dd>{{ demande.acte.patient.reference }}</dd></div>
+    <div><dt>Acte du</dt><dd>{{ demande.acte.date|date:"d/m/Y" }}</dd></div>
+    <div><dt>Facture totale</dt><dd><a href="{% url 'facturation:facture' facture.pk %}">{{ facture.numero }}</a> {% badge_facture facture %}</dd></div>
+    <div class="fait-total"><dt>Avoir à émettre</dt><dd>{{ facture.total|euros }}</dd></div>
+  </dl>
+  {% if erreur %}<p class="alerte-bloc" role="alert"><strong>Rien n'a été fait.</strong> {{ erreur }}</p>{% endif %}
+  <section class="groupe-champs">
+    <h2>Ce que fait la bascule</h2>
+    <ol>
+      <li>Un avoir du montant total ({{ facture.total|euros }}) annule la facture {{ facture.numero }}.</li>
+      <li>L'acte est recalculé avec l'attestation de droits : il passe vers l'Assurance Maladie (circuit C ou D, ou en attente si l'ordonnance manque).</li>
+      <li>Ses nouvelles créances apparaissent : part CPAM suivie, et ticket modérateur à facturer s'il y en a un.</li>
+    </ol>
+    <p>Pensez à prévenir le payeur que la facture totale est annulée.</p>
+    <form method="post" action="{% url 'facturation:bascule' demande.pk %}">
+      {% csrf_token %}
+      {% include "facturation/_confirmation.html" %}
+      <button type="submit" class="bouton bouton-principal">Basculer vers l'Assurance Maladie</button>
+    </form>
+  </section>
+  <p><a class="bouton" href="{% url 'facturation:attestations' %}?statut=obtenue">‹ Plus tard : retour aux attestations</a></p>
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% load edition %}
+{% block titre %}Paramètres de facturation{% endblock %}
+{% block contenu %}
+  {% include "facturation/_onglets.html" %}
+  <h1>Paramètres de facturation</h1>
+  <p class="aide">Chaque champ s'enregistre seul quand vous le quittez. Les coordonnées bancaires, l'ordre des chèques et le pied de page des factures se règlent dans les <a href="{% url 'socle:parametres' %}">paramètres du cabinet</a>.</p>
+
+  <section class="groupe-champs">
+    <h2>Numérotation des factures</h2>
+    <p class="rappel">Numérotation continue, sans trou ni réutilisation. Le numéro de départ ne change plus rien une fois la série commencée ; changer le format en cours de série ne change que l'écriture des numéros suivants, la séquence continue.</p>
+    {% if serie_factures_commencee %}<p class="alerte-bloc">Série des factures commencée : le numéro de départ n'est plus pris en compte.</p>{% endif %}
+    <p>Prochain numéro de facture (indicatif) : <strong>{{ prochaine_facture }}</strong></p>
+    {% champ parametres "format_numero" aide="Variables : {annee} et {sequence}, par exemple {annee}-{sequence:04d}." %}
+    {% champ parametres "numero_depart" aide="Ne change plus rien une fois la série commencée." %}
+  </section>
+
+  <section class="groupe-champs">
+    <h2>Numérotation des avoirs</h2>
+    {% if serie_avoirs_commencee %}<p class="alerte-bloc">Série des avoirs commencée : le numéro de départ n'est plus pris en compte.</p>{% endif %}
+    <p>Prochain numéro d'avoir (indicatif) : <strong>{{ prochain_avoir }}</strong></p>
+    {% champ parametres "format_numero_avoir" %}
+    {% champ parametres "numero_depart_avoir" aide="Ne change plus rien une fois la série commencée." %}
+  </section>
+
+  <section class="groupe-champs">
+    <h2>Échéance et regroupement</h2>
+    {% champ parametres "echeance_jours" %}
+    {% champ parametres "regroupement_jours" aide="0 : une facture par patient, payeur et jour d'acte ; N : les actes du même patient et du même payeur distants d'au plus N jours se regroupent." %}
+  </section>
+
+  <section class="groupe-champs">
+    <h2>Message d'envoi des factures</h2>
+    <p class="aide">Variables : {reference}, {montant}, {echeance}, {iban}, {bic}, {ordre_cheque}, {signature}, {numero}, {date_facture}. La référence est obligatoire dans l'objet et dans le corps. Aucune donnée clinique.</p>
+    {% champ parametres "modele_objet_facture" %}
+    {% champ parametres "modele_corps_facture" %}
+  </section>
+
+  <section class="groupe-champs">
+    <h2>Mention légale</h2>
+    {% champ parametres "mention_legale_facture" %}
+  </section>
+{% endblock %}

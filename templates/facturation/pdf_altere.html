@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block titre %}PDF indisponible{% endblock %}
+{% block contenu %}
+  {% include "facturation/_onglets.html" %}
+  <h1>PDF indisponible</h1>
+  <p class="alerte-bloc" role="alert"><strong>Le PDF archivé de la {{ objet }} ne peut pas être ouvert :</strong> {{ erreur }}</p>
+  <p>Le fichier a disparu ou a été modifié depuis son archivage : il n'est pas servi. Restaurez-le depuis la dernière sauvegarde ; l'incident est noté au journal.</p>
+  <p><a class="bouton" href="{{ retour }}">‹ Retour</a></p>
+{% endblock %}

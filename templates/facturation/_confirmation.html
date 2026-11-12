@@ -1,0 +1,10 @@
+{# Case de confirmation explicite (seconde étape) : `form` est un ConfirmationForm. #}
+{% with champ=form.confirmation %}
+<div class="champ confirmation{% if champ.errors %} champ-erreur{% endif %}">
+  <label class="libelle-case confirmation-case" for="{{ champ.id_for_label }}">
+    {{ champ }}
+    <span>{{ champ.label }}</span>
+  </label>
+  {% if champ.errors %}<ul class="erreurs">{% for e in champ.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+</div>
+{% endwith %}

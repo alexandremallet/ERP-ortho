@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% load facturation_ecrans %}
+{% block titre %}Brouillon abandonné{% endblock %}
+{% block contenu %}
+  {% include "facturation/_onglets.html" %}
+  <h1>Brouillon abandonné {% badge_facture facture %}</h1>
+  <p>Ce brouillon de {{ facture.get_type_display|lower }} ({{ facture.total|euros }}) n'a jamais été numéroté. Ses actes ont été rendus à « À facturer » ou regroupés dans un nouveau brouillon.</p>
+  <p><a class="bouton bouton-principal" href="{% url 'facturation:tableau' %}">Voir le tableau de facturation</a></p>
+{% endblock %}

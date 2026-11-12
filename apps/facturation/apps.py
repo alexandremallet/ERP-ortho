@@ -25,3 +25,10 @@ class FacturationConfig(AppConfig):
         enregistrer_modele(ParametresFacturation, champs=CHAMPS_PARAMETRES,
                            importants=IMPORTANTS_PARAMETRES)
         signals.brancher()
+
+        # Les factures et avoirs alimentent l'historique de la fiche patient.
+        from apps.referentiels.views import enregistrer_historique
+
+        from .historique import factures_du_patient
+
+        enregistrer_historique(factures_du_patient)
