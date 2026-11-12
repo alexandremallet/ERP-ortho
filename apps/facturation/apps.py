@@ -1,6 +1,27 @@
 from django.apps import AppConfig
 
+# Paramètres éditables en ligne (brief §3) ; ce sont des paramètres, pas des constantes.
+CHAMPS_PARAMETRES = (
+    "format_numero", "numero_depart", "format_numero_avoir", "numero_depart_avoir",
+    "echeance_jours", "regroupement_jours", "modele_objet_facture", "modele_corps_facture",
+    "mention_legale_facture",
+)
+IMPORTANTS_PARAMETRES = (
+    "format_numero", "echeance_jours", "modele_objet_facture", "modele_corps_facture",
+)
+
 
 class FacturationConfig(AppConfig):
     name = "apps.facturation"
     label = "facturation"
+    verbose_name = "Facturation"
+
+    def ready(self):
+        from apps.socle.edition import enregistrer_modele
+
+        from . import signals
+        from .models import ParametresFacturation
+
+        enregistrer_modele(ParametresFacturation, champs=CHAMPS_PARAMETRES,
+                           importants=IMPORTANTS_PARAMETRES)
+        signals.brancher()

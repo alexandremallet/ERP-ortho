@@ -1,0 +1,78 @@
+"""Textes des factures et des e-mails d'envoi (brief §6.5 « Envoi », §7 « Référence de
+paiement », annexe G « Envoi de facture »).
+
+Les modèles viennent de ``ParametresFacturation`` ; seules les variables de
+``models.VARIABLES_MESSAGE`` y sont permises. Aucun intitulé d'acte, aucune note de
+séance ni donnée clinique dans un message (brief §7 Factures, règle 3).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+
+from apps.socle.models import ParametresCabinet
+
+from .models import ParametresFacturation
+
+
+def euros(montant: Decimal) -> str:
+    """Decimal("1234.5") → « 1 234,50 € » (espaces insécables)."""
+    montant = Decimal(montant).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    entier, _, decimales = f"{montant:,.2f}".partition(".")
+    return f"{entier.replace(',', ' ')},{decimales} €"
+
+
+def nombre_fr(valeur: Decimal) -> str:
+    """Decimal("33.99") → « 33,99 » ; Decimal("26.0") → « 26 »."""
+    texte = format(Decimal(valeur).normalize(), "f")
+    return texte.replace(".", ",")
+
+
+def date_fr(valeur: date | None) -> str:
+    return f"{valeur:%d/%m/%Y}" if valeur else ""
+
+
+def iban_lisible(iban: str) -> str:
+    iban = "".join((iban or "").split()).upper()
+    return " ".join(iban[i:i + 4] for i in range(0, len(iban), 4))
+
+
+def signature(cabinet: ParametresCabinet) -> str:
+    """Nom du cabinet pour signer les messages (paramètres, jamais en dur)."""
+    return " ".join(p for p in (cabinet.prenom, cabinet.nom) if p).strip()
+
+
+@dataclass(frozen=True)
+class Message:
+    objet: str
+    corps: str
+
+
+def variables_facture(facture, cabinet: ParametresCabinet | None = None) -> dict[str, str]:
+    cabinet = cabinet or ParametresCabinet.charger()
+    return {
+        "reference": facture.reference_paiement,
+        "montant": euros(facture.total),
+        "echeance": date_fr(facture.echeance),
+        "iban": iban_lisible(cabinet.iban),
+        "bic": (cabinet.bic or "").upper(),
+        "ordre_cheque": cabinet.ordre_cheques,
+        "signature": signature(cabinet),
+        "numero": facture.numero,
+        "date_facture": date_fr(facture.date_emission),
+    }
+
+
+def message_envoi_facture(facture) -> Message:
+    """Objet et corps de l'e-mail d'envoi d'une facture émise."""
+    if not facture.numero or not facture.reference_paiement:
+        raise ValueError("Seule une facture émise s'envoie.")
+    parametres = ParametresFacturation.charger()
+    variables = variables_facture(facture)
+    objet = parametres.modele_objet_facture.format(**variables)
+    corps = parametres.modele_corps_facture.format(**variables)
+    # Garde-fou : la référence doit figurer dans l'objet et dans le corps (§7).
+    if facture.reference_paiement not in objet or facture.reference_paiement not in corps:
+        raise ValueError("La référence de paiement manque dans l'objet ou le corps.")
+    return Message(objet=" ".join(objet.split()), corps=corps)

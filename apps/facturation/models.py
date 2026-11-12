@@ -1,0 +1,518 @@
+"""Facturation des patients (brief §6.5, §6.6 « Créances », §7 « Factures », §8).
+
+- ``Creance`` : somme attendue de la CPAM, d'un payeur ou d'un établissement pour un
+  acte, facturée ou non. Créée et tenue à jour par ``creances.synchroniser_creances``.
+- ``Facture`` / ``LigneFacture`` : brouillon sans numéro, puis facture émise, figée
+  (numéro, PDF archivé avec son empreinte). Toute correction passe par un ``Avoir``.
+- ``DemandeAttestation`` : suivie en parallèle d'un acte facturé en totalité (circuit F).
+- ``ParametresFacturation`` et ``Compteur`` : formats, délais, textes et séries de
+  numéros ; aucune de ces valeurs n'est écrite en dur ailleurs.
+
+Règle transversale : rien ne se supprime (brief §7 « Données »).
+"""
+from __future__ import annotations
+
+import string
+from datetime import date
+from decimal import Decimal
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
+from django.db import models
+from django.db.models import Q
+
+from apps.actes.models import (
+    MESSAGE_SANS_SUPPRESSION,
+    Acte,
+    SansSuppression,
+    SansSuppressionQuerySet,
+)
+from apps.documents.models import Document
+from apps.referentiels.models import Contact, Patient
+from apps.socle import horloge
+
+
+def _montant(verbose_name, **kwargs):
+    return models.DecimalField(verbose_name, max_digits=9, decimal_places=2, **kwargs)
+
+
+class ContenuFige(ValidationError):
+    """Une facture émise, ses lignes et un avoir ne se modifient plus (brief §7 Factures, règle 2)."""
+
+
+# --- Validation des paramètres -----------------------------------------------------
+
+VARIABLES_NUMERO = frozenset({"annee", "sequence"})
+# Variables disponibles dans les modèles d'objet et de corps des e-mails de facture.
+VARIABLES_MESSAGE = frozenset({
+    "reference", "montant", "echeance", "iban", "bic", "ordre_cheque", "signature",
+    "numero", "date_facture",
+})
+
+
+def _variables(modele: str) -> set[str]:
+    try:
+        champs = [nom for _, nom, _, _ in string.Formatter().parse(modele) if nom is not None]
+    except ValueError as erreur:
+        raise ValidationError(f"Modèle mal formé : {erreur}.") from None
+    return {nom.split(".")[0].split("[")[0] for nom in champs}
+
+
+def valider_format_numero(modele: str) -> None:
+    """Le format doit contenir ``{sequence}`` et seulement ``{annee}`` / ``{sequence}``."""
+    variables = _variables(modele)
+    if "sequence" not in variables:
+        raise ValidationError("Le format doit contenir {sequence}.")
+    inconnues = variables - VARIABLES_NUMERO
+    if inconnues:
+        raise ValidationError(f"Variables inconnues : {', '.join(sorted(inconnues))}.")
+    try:
+        exemple = modele.format(annee=2026, sequence=1)
+    except (ValueError, KeyError, IndexError) as erreur:
+        raise ValidationError(f"Format inutilisable : {erreur}.") from None
+    if not exemple.strip() or len(exemple) > 40:
+        raise ValidationError("Le numéro produit doit faire 1 à 40 caractères.")
+
+
+def valider_modele_message(modele: str) -> None:
+    """Un modèle d'e-mail doit citer ``{reference}`` (brief §7 Référence de paiement, règle 2)."""
+    variables = _variables(modele)
+    inconnues = variables - VARIABLES_MESSAGE
+    if inconnues:
+        raise ValidationError(f"Variables inconnues : {', '.join(sorted(inconnues))}.")
+    if "reference" not in variables:
+        raise ValidationError("Le modèle doit contenir {reference}.")
+
+
+# --- Paramètres --------------------------------------------------------------------
+
+# DÉCISION PROVISOIRE : textes sobres écrits pour le lot 3 ; les textes définitifs
+# partiront des messages actuels de l'orthophoniste (brief §14, annexe G).
+OBJET_FACTURE_DEFAUT = "Facture {reference}"
+CORPS_FACTURE_DEFAUT = (
+    "Madame, Monsieur,\n\n"
+    "Veuillez trouver ci-joint la facture {reference}, d'un montant de {montant}, "
+    "à régler avant le {echeance}.\n\n"
+    "Moyens de paiement :\n"
+    "- par virement sur le compte IBAN {iban} (BIC {bic}) ;\n"
+    "- par chèque à l'ordre de {ordre_cheque}.\n\n"
+    "Merci de recopier la référence « {reference} » dans le libellé de votre virement "
+    "ou au dos de votre chèque : elle permet de rattacher votre paiement.\n\n"
+    "Avec mes remerciements,\n\n"
+    "{signature}"
+)
+
+
+class ParametresFacturation(SansSuppression):
+    """Paramètres de la facturation des patients : une seule ligne (pk = 1)."""
+
+    PK_UNIQUE = 1
+
+    format_numero = models.CharField(
+        "format du numéro de facture", max_length=60, default="{annee}-{sequence:04d}",
+        validators=[valider_format_numero],
+        help_text="Variables : {annee} (année d'émission), {sequence} (numéro continu).",
+    )
+    numero_depart = models.PositiveIntegerField(
+        "premier numéro de la série des factures", default=1, validators=[MinValueValidator(1)],
+        help_text="Pris en compte tant qu'aucune facture n'a été émise.",
+    )
+    format_numero_avoir = models.CharField(
+        "format du numéro d'avoir", max_length=60, default="AV-{annee}-{sequence:04d}",
+        validators=[valider_format_numero],
+    )
+    # DÉCISION PROVISOIRE : la série des avoirs a son propre numéro de départ.
+    numero_depart_avoir = models.PositiveIntegerField(
+        "premier numéro de la série des avoirs", default=1, validators=[MinValueValidator(1)],
+        help_text="Pris en compte tant qu'aucun avoir n'a été émis.",
+    )
+    echeance_jours = models.PositiveIntegerField("échéance (jours après émission)", default=30)
+    regroupement_jours = models.PositiveIntegerField(
+        "regroupement des actes (jours)", default=0,
+        help_text="0 : une facture par patient, payeur et jour d'acte ; N : les actes du "
+                  "même patient et du même payeur distants d'au plus N jours se regroupent.",
+    )
+    modele_objet_facture = models.CharField(
+        "objet de l'e-mail de facture", max_length=200, default=OBJET_FACTURE_DEFAUT,
+        validators=[valider_modele_message],
+    )
+    modele_corps_facture = models.TextField(
+        "corps de l'e-mail de facture", default=CORPS_FACTURE_DEFAUT,
+        validators=[valider_modele_message],
+    )
+    mention_legale_facture = models.TextField("mention légale des factures", blank=True)
+
+    class Meta:
+        verbose_name = "paramètres de facturation"
+        verbose_name_plural = "paramètres de facturation"
+
+    def __str__(self):
+        return "Paramètres de facturation"
+
+    @classmethod
+    def charger(cls) -> "ParametresFacturation":
+        objet, _ = cls.objects.get_or_create(pk=cls.PK_UNIQUE)
+        return objet
+
+    def save(self, *args, **kwargs):
+        self.pk = self.PK_UNIQUE
+        super().save(*args, **kwargs)
+
+
+class SerieNumero(models.TextChoices):
+    FACTURE = "facture", "Factures"
+    AVOIR = "avoir", "Avoirs"
+
+
+class Compteur(SansSuppression):
+    """Dernier numéro attribué d'une série (0 : aucun encore). Ne se modifie que par
+    ``numerotation.suivant``, dans la transaction de l'émission."""
+
+    serie = models.CharField(max_length=20, choices=SerieNumero.choices, unique=True)
+    dernier_numero = models.PositiveIntegerField("dernier numéro attribué", default=0)
+
+    class Meta:
+        verbose_name = "compteur de numéros"
+        verbose_name_plural = "compteurs de numéros"
+
+    def __str__(self):
+        return f"Série {self.serie} : {self.dernier_numero}"
+
+
+# --- Factures ----------------------------------------------------------------------
+
+
+class TypeFacture(models.TextChoices):
+    TICKET_MODERATEUR = "ticket_moderateur", "Ticket modérateur"
+    TOTAL = "total", "Montant total"
+    ETABLISSEMENT = "etablissement", "Établissement"
+
+
+class StatutFacture(models.TextChoices):
+    BROUILLON = "brouillon", "Brouillon"
+    EMISE = "emise", "Émise"
+    ENVOYEE = "envoyee", "Envoyée"
+    PAYEE = "payee", "Payée"
+    ANNULEE = "annulee", "Annulée"
+
+
+class StatutFeuilleSoins(models.TextChoices):
+    VIDE = "", "Sans objet"
+    A_FAIRE = "a_faire", "À faire"
+    ENVOYEE = "envoyee", "Envoyée"
+    PAS_BESOIN = "pas_besoin", "Pas besoin"
+
+
+# Seuls ces champs évoluent encore sur une facture émise (suivi).
+CHAMPS_SUIVI_FACTURE = frozenset({
+    "statut", "statut_feuille_soins", "envoyee_le", "payee_le", "annulee_le", "modifie_le",
+})
+
+
+class FactureQuerySet(SansSuppressionQuerySet):
+    def brouillons(self):
+        return self.filter(statut=StatutFacture.BROUILLON)
+
+    def emises(self):
+        """Factures numérotées non annulées (émises, envoyées ou payées)."""
+        return self.filter(statut__in=STATUTS_EMIS)
+
+    def update(self, **kwargs):
+        if set(kwargs) - CHAMPS_SUIVI_FACTURE:
+            raise ContenuFige("Le contenu d'une facture ne se modifie pas en masse.")
+        return super().update(**kwargs)
+
+
+class Facture(SansSuppression):
+    """Facture d'un patient à un payeur (brief §6.5). Figée dès l'émission."""
+
+    numero = models.CharField("numéro", max_length=40, blank=True, default="")
+    type = models.CharField(max_length=20, choices=TypeFacture.choices)
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="factures")
+    destinataire = models.ForeignKey(
+        Contact, on_delete=models.PROTECT, related_name="factures", null=True, blank=True
+    )
+    destinataire_nom = models.CharField("nom du destinataire (figé)", max_length=300, blank=True)
+    destinataire_adresse = models.TextField("adresse du destinataire (figée)", blank=True)
+    reference_paiement = models.CharField("référence de paiement", max_length=300, blank=True)
+    date_emission = models.DateField("date d'émission", null=True, blank=True)
+    echeance = models.DateField("échéance", null=True, blank=True)
+    total = _montant("total", default=Decimal("0.00"))
+    statut = models.CharField(
+        max_length=10, choices=StatutFacture.choices, default=StatutFacture.BROUILLON,
+        db_index=True,
+    )
+    statut_feuille_soins = models.CharField(
+        "feuille de soins papier", max_length=12, choices=StatutFeuilleSoins.choices,
+        blank=True, default=StatutFeuilleSoins.VIDE,
+    )
+    document = models.ForeignKey(
+        Document, on_delete=models.PROTECT, related_name="+", null=True, blank=True
+    )
+    empreinte_pdf = models.CharField("empreinte SHA-256 du PDF", max_length=64, blank=True)
+    emise_le = models.DateTimeField("émise le", null=True, blank=True)
+    emise_par = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+",
+        null=True, blank=True,
+    )
+    envoyee_le = models.DateTimeField("envoyée le", null=True, blank=True)
+    payee_le = models.DateTimeField("payée le", null=True, blank=True)
+    annulee_le = models.DateTimeField("annulée le", null=True, blank=True)
+
+    objects = FactureQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "facture"
+        ordering = ["-date_emission", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["numero"], condition=~Q(numero=""), name="facture_numero_unique"
+            ),
+            models.CheckConstraint(
+                condition=Q(statut="brouillon") | ~Q(numero="") | Q(emise_le__isnull=True),
+                name="facture_emise_numerotee",
+            ),
+        ]
+
+    def __str__(self):
+        # Jamais le nom du patient : peut apparaître dans un journal technique.
+        if self.numero:
+            return f"Facture {self.numero}"
+        return f"Brouillon de facture n°{self.pk}"
+
+    @property
+    def est_brouillon(self) -> bool:
+        return self.statut == StatutFacture.BROUILLON
+
+    @property
+    def est_emise(self) -> bool:
+        """Numérotée et non annulée."""
+        return self.statut in STATUTS_EMIS
+
+    def save(self, *args, **kwargs):
+        if self.pk and not self._state.adding:
+            avant = type(self).objects.filter(pk=self.pk).values().first()
+            if avant and avant["statut"] != StatutFacture.BROUILLON:
+                modifies = [
+                    champ.attname for champ in self._meta.concrete_fields
+                    if champ.attname not in CHAMPS_SUIVI_FACTURE
+                    and avant[champ.attname] != getattr(self, champ.attname)
+                ]
+                if modifies:
+                    raise ContenuFige(
+                        "Une facture émise ne se modifie plus : elle se corrige par un avoir."
+                    )
+        super().save(*args, **kwargs)
+
+
+STATUTS_EMIS = (StatutFacture.EMISE, StatutFacture.ENVOYEE, StatutFacture.PAYEE)
+
+
+class NatureLigne(models.TextChoices):
+    ACTE = "acte", "Acte"
+    INDEMNITE_FORFAITAIRE = "indemnite_forfaitaire", "Indemnité forfaitaire"
+    INDEMNITE_KILOMETRIQUE = "indemnite_kilometrique", "Indemnité kilométrique"
+
+
+class LigneFactureQuerySet(SansSuppressionQuerySet):
+    def update(self, **kwargs):
+        raise ContenuFige("Les lignes d'une facture ne se modifient pas en masse.")
+
+    def bulk_create(self, *args, **kwargs):
+        raise ContenuFige("Les lignes d'une facture se créent une à une.")
+
+
+class LigneFacture(SansSuppression):
+    """Ligne d'une facture. Aucune note de séance ni donnée clinique (brief §7 Factures, règle 3)."""
+
+    facture = models.ForeignKey(Facture, on_delete=models.PROTECT, related_name="lignes")
+    acte = models.ForeignKey(
+        Acte, on_delete=models.PROTECT, related_name="lignes_facture", null=True, blank=True
+    )
+    ordre = models.PositiveIntegerField()
+    nature = models.CharField(max_length=25, choices=NatureLigne.choices)
+    date_acte = models.DateField("date de l'acte")
+    libelle = models.CharField("intitulé", max_length=300)
+    cotation = models.CharField(max_length=40, blank=True)
+    prescripteur = models.CharField(max_length=300, blank=True)
+    tarif = _montant("tarif")
+    part_cpam = _montant("part CPAM", default=Decimal("0.00"))
+    montant_du = _montant("montant dû")
+
+    objects = LigneFactureQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "ligne de facture"
+        verbose_name_plural = "lignes de facture"
+        ordering = ["facture", "ordre"]
+        constraints = [
+            models.UniqueConstraint(fields=["facture", "ordre"], name="ligne_ordre_unique"),
+        ]
+
+    def __str__(self):
+        return f"Ligne {self.ordre} de la facture n°{self.facture_id}"
+
+    def save(self, *args, **kwargs):
+        statut = Facture.objects.filter(pk=self.facture_id).values_list("statut", flat=True).first()
+        if statut != StatutFacture.BROUILLON:
+            raise ContenuFige("Les lignes d'une facture émise ne se modifient ni ne s'ajoutent.")
+        if self.pk and not self._state.adding:
+            avant = type(self).objects.filter(pk=self.pk).values_list("facture_id", flat=True).first()
+            if avant is not None and avant != self.facture_id:
+                raise ContenuFige("Une ligne ne change pas de facture.")
+        super().save(*args, **kwargs)
+
+
+class Avoir(SansSuppression):
+    """Avoir du montant total d'une facture émise (brief §6.8, §7 Factures, règle 2). Figé."""
+
+    numero = models.CharField("numéro", max_length=40, unique=True)
+    facture = models.ForeignKey(Facture, on_delete=models.PROTECT, related_name="avoirs")
+    montant = _montant("montant")
+    motif = models.TextField()
+    date_emission = models.DateField("date d'émission")
+    document = models.ForeignKey(
+        Document, on_delete=models.PROTECT, related_name="+", null=True, blank=True
+    )
+    empreinte_pdf = models.CharField("empreinte SHA-256 du PDF", max_length=64, blank=True)
+    emis_le = models.DateTimeField("émis le", default=horloge.maintenant)
+    emis_par = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = "avoir"
+        ordering = ["-date_emission", "-pk"]
+        constraints = [
+            # Un avoir annule la facture entière : un seul par facture.
+            models.UniqueConstraint(fields=["facture"], name="un_avoir_par_facture"),
+        ]
+
+    def __str__(self):
+        return f"Avoir {self.numero}"
+
+    def save(self, *args, **kwargs):
+        if self.pk and not self._state.adding:
+            raise ContenuFige("Un avoir émis ne se modifie plus.")
+        super().save(*args, **kwargs)
+
+
+# --- Créances ----------------------------------------------------------------------
+
+
+class Debiteur(models.TextChoices):
+    CPAM = "cpam", "CPAM"
+    PAYEUR = "payeur", "Payeur"
+    ETABLISSEMENT = "etablissement", "Établissement"
+
+
+class StatutCreance(models.TextChoices):
+    OUVERTE = "ouverte", "Ouverte"
+    SOLDEE = "soldee", "Soldée"
+    ANNULEE = "annulee", "Annulée"
+    ABANDONNEE = "abandonnee", "Abandonnée"
+
+
+class Creance(SansSuppression):
+    """Somme attendue d'un débiteur pour un acte (brief §6.6, §8). Ne se supprime pas :
+    elle se solde, s'annule (avoir, circuit modifié) ou s'abandonne avec un motif."""
+
+    debiteur = models.CharField("débiteur", max_length=15, choices=Debiteur.choices)
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="creances")
+    payeur = models.ForeignKey(
+        Contact, on_delete=models.PROTECT, related_name="creances", null=True, blank=True
+    )
+    acte = models.ForeignKey(Acte, on_delete=models.PROTECT, related_name="creances")
+    facture = models.ForeignKey(
+        Facture, on_delete=models.PROTECT, related_name="creances", null=True, blank=True
+    )
+    montant = _montant("montant")
+    echeance = models.DateField("échéance", null=True, blank=True)
+    statut = models.CharField(
+        max_length=12, choices=StatutCreance.choices, default=StatutCreance.OUVERTE,
+        db_index=True,
+    )
+    motif = models.CharField(max_length=300, blank=True)
+    close_le = models.DateTimeField("close le", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "créance"
+        ordering = ["cree_le", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["acte", "debiteur"], condition=~Q(statut="annulee"),
+                name="une_creance_par_acte_et_debiteur",
+            ),
+            models.CheckConstraint(condition=Q(montant__gt=0), name="creance_montant_positif"),
+        ]
+
+    def __str__(self):
+        return f"Créance n°{self.pk} ({self.get_debiteur_display()}, {self.montant} €)"
+
+    @property
+    def date_origine(self) -> date:
+        """Point de départ de l'ancienneté.
+
+        # DÉCISION PROVISOIRE : date d'émission de la facture si la créance est
+        # facturée, sinon date de l'acte (le brief ne fixe pas l'origine).
+        """
+        if self.facture_id and self.facture.date_emission:
+            return self.facture.date_emission
+        return self.acte.date
+
+    def anciennete(self, aujourd_hui: date | None = None) -> int:
+        """Ancienneté en jours à la date ``aujourd_hui`` (horloge du socle par défaut)."""
+        aujourd_hui = aujourd_hui or horloge.aujourdhui()
+        return max(0, (aujourd_hui - self.date_origine).days)
+
+    @property
+    def est_ouverte(self) -> bool:
+        return self.statut == StatutCreance.OUVERTE
+
+
+# --- Attestation de droits --------------------------------------------------------
+
+
+class StatutAttestation(models.TextChoices):
+    DEMANDEE = "demandee", "Demandée"
+    RELANCEE = "relancee", "Relancée"
+    OBTENUE = "obtenue", "Obtenue"
+    NON_OBTENUE = "non_obtenue", "Non obtenue"
+
+
+class DemandeAttestation(SansSuppression):
+    """Demande d'attestation de droits suivie en parallèle d'un acte en circuit F (§6.5)."""
+
+    acte = models.OneToOneField(Acte, on_delete=models.PROTECT, related_name="demande_attestation")
+    payeur = models.ForeignKey(
+        Contact, on_delete=models.PROTECT, related_name="demandes_attestation",
+        null=True, blank=True,
+    )
+    statut = models.CharField(
+        max_length=12, choices=StatutAttestation.choices, default=StatutAttestation.DEMANDEE
+    )
+    demandee_le = models.DateTimeField("demandée le", default=horloge.maintenant)
+    nombre_relances = models.PositiveIntegerField(default=0)
+    derniere_relance_le = models.DateTimeField("dernière relance le", null=True, blank=True)
+    close_le = models.DateTimeField("obtenue ou abandonnée le", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "demande d'attestation de droits"
+        verbose_name_plural = "demandes d'attestation de droits"
+        ordering = ["-demandee_le", "-pk"]
+
+    def __str__(self):
+        return f"Demande d'attestation n°{self.pk} (acte n°{self.acte_id})"
+
+    @property
+    def en_cours(self) -> bool:
+        return self.statut in (StatutAttestation.DEMANDEE, StatutAttestation.RELANCEE)
+
+
+__all__ = [
+    "MESSAGE_SANS_SUPPRESSION", "ContenuFige", "ParametresFacturation", "Compteur",
+    "SerieNumero", "TypeFacture", "StatutFacture", "StatutFeuilleSoins", "Facture",
+    "LigneFacture", "NatureLigne", "Avoir", "Debiteur", "StatutCreance", "Creance",
+    "StatutAttestation", "DemandeAttestation", "STATUTS_EMIS",
+]

@@ -1,0 +1,52 @@
+{% extends "facturation/pdf/_base.html" %}
+{% block titre %}Facture{% if f.numero %} {{ f.numero }}{% endif %}{% endblock %}
+{% block titre_piece %}
+  {% if f.est_brouillon %}<div class="brouillon">BROUILLON — SANS NUMÉRO</div>{% endif %}
+  <h1>Facture</h1>
+  <div class="type">{{ f.type_libelle }}</div>
+  {% if f.numero %}N° <strong>{{ f.numero }}</strong><br>Émise le {{ f.date_emission_texte }}{% else %}Numéro attribué à l'émission{% endif %}
+{% endblock %}
+{% block contenu %}
+<p class="reference">
+  Référence à indiquer avec votre paiement :
+  {% if f.reference_paiement %}<strong>{{ f.reference_paiement }}</strong>{% else %}<strong>{{ f.reference_patient }} – n° attribué à l'émission</strong>{% endif %}<br>
+  Merci de recopier cette référence dans le libellé de votre virement ou au dos de votre chèque.
+</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Date</th><th>Intitulé</th><th>Cotation</th><th>Prescripteur</th>
+      <th class="montant">Tarif</th><th class="montant">Part CPAM</th><th class="montant">Montant dû</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for l in f.lignes %}
+    <tr>
+      <td class="date">{{ l.date }}</td>
+      <td>{{ l.libelle }}</td>
+      <td class="cotation">{{ l.cotation }}</td>
+      <td>{{ l.prescripteur }}</td>
+      <td class="montant">{{ l.tarif_texte }}</td>
+      <td class="montant">{{ l.part_cpam_texte }}</td>
+      <td class="montant">{{ l.montant_du_texte }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+  <tfoot>
+    <tr class="total"><td colspan="6">Total dû</td><td class="montant">{{ f.total_texte }}</td></tr>
+  </tfoot>
+</table>
+
+<p class="echeance">
+  {% if f.echeance_texte %}À régler avant le {{ f.echeance_texte }}.{% else %}Échéance : {{ f.echeance_jours }} jours après l'émission.{% endif %}
+</p>
+
+<div class="paiement">
+  <h2>Moyens de paiement</h2>
+  <ul>
+    <li>Virement : IBAN {{ f.paiement.iban|default:"à renseigner" }}{% if f.paiement.bic %} — BIC {{ f.paiement.bic }}{% endif %}</li>
+    <li>Chèque à l'ordre de {{ f.paiement.ordre_cheques|default:"à renseigner" }}</li>
+  </ul>
+</div>
+{% endblock %}

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>{% block titre %}{% endblock %}</title>
+<style>
+  /* Document autonome : aucune ressource externe, polices du système, styles intégrés. */
+  @page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10pt; color: #222; margin: 0;
+         padding-bottom: 14mm; }
+  .brouillon { border: 2px dashed #b00; color: #b00; text-align: center; font-weight: bold;
+               padding: 2.5mm; margin-bottom: 6mm; letter-spacing: .05em; }
+  header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8mm; }
+  .emetteur strong { font-size: 12.5pt; }
+  .emetteur .ids { color: #555; font-size: 8.5pt; margin-top: 1mm; }
+  .titre { text-align: right; }
+  .titre h1 { font-size: 19pt; margin: 0 0 1.5mm 0; }
+  .titre .type { color: #555; margin-bottom: 1.5mm; }
+  .destinataire { margin: 0 0 7mm 52%; padding: 3mm 4mm; border: 1px solid #ccc; min-height: 18mm; }
+  .patient { margin-bottom: 4mm; }
+  .reference { background: #f2f2f2; border-left: 3px solid #456; padding: 2.5mm 4mm; margin: 0 0 6mm 0; }
+  .reference strong { font-size: 11pt; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 2mm 1.6mm; border-bottom: 1px solid #ddd; vertical-align: top; }
+  th { background: #e8eef4; text-align: left; font-weight: 600; font-size: 9pt; }
+  td.date, td.cotation { white-space: nowrap; }
+  .montant { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  tfoot td { border-bottom: none; font-weight: bold; }
+  tfoot tr.total td { border-top: 2px solid #222; font-size: 11.5pt; }
+  .echeance { margin-top: 4mm; font-weight: 600; }
+  .paiement { margin-top: 7mm; }
+  .paiement h2, .motif h2 { font-size: 11pt; margin: 0 0 2mm 0; }
+  .paiement ul { margin: 0; padding-left: 5mm; }
+  .mention { margin-top: 6mm; font-size: 8.5pt; color: #444; }
+  footer { position: fixed; bottom: 0; left: 0; right: 0; text-align: center; background: #fff;
+           font-size: 8pt; color: #666; border-top: 1px solid #ccc; padding-top: 1.5mm; }
+</style>
+</head>
+<body>
+<header>
+  <div class="emetteur">
+    <strong>{{ f.cabinet.identite }}</strong><br>
+    {% for ligne in f.cabinet.adresse %}{{ ligne }}<br>{% endfor %}
+    {% if f.cabinet.telephone %}Tél. {{ f.cabinet.telephone }}<br>{% endif %}
+    {% if f.cabinet.email %}{{ f.cabinet.email }}{% endif %}
+    <div class="ids">
+      {% if f.cabinet.adeli %}ADELI {{ f.cabinet.adeli }}{% endif %}
+      {% if f.cabinet.rpps %} · RPPS {{ f.cabinet.rpps }}{% endif %}
+      {% if f.cabinet.numero_assurance_maladie %} · N° AM {{ f.cabinet.numero_assurance_maladie }}{% endif %}
+    </div>
+  </div>
+  <div class="titre">{% block titre_piece %}{% endblock %}</div>
+</header>
+
+<div class="destinataire">
+  <strong>{{ f.destinataire.nom|default:"Destinataire à renseigner" }}</strong><br>
+  {% for ligne in f.destinataire.adresse %}{{ ligne }}<br>{% endfor %}
+</div>
+
+<p class="patient">
+  Patient : <strong>{{ f.patient.reference }}</strong>{% if f.patient.date_naissance_texte %}, né(e) le {{ f.patient.date_naissance_texte }}{% endif %}
+</p>
+{% block contenu %}{% endblock %}
+{% if f.mention_legale %}<p class="mention">{{ f.mention_legale|linebreaksbr }}</p>{% endif %}
+{% if f.pied_de_page %}<footer>{{ f.pied_de_page|linebreaksbr }}</footer>{% endif %}
+</body>
+</html>

@@ -1,0 +1,36 @@
+{% extends "facturation/pdf/_base.html" %}
+{% block titre %}Avoir {{ avoir.numero }}{% endblock %}
+{% block titre_piece %}
+  <h1>Avoir</h1>
+  N° <strong>{{ avoir.numero }}</strong><br>
+  Émis le {{ avoir.date_emission_texte }}<br>
+  Sur la facture n° {{ f.numero }} du {{ f.date_emission_texte }}
+{% endblock %}
+{% block contenu %}
+<p class="reference">Référence : <strong>{{ f.reference_paiement }}</strong></p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Date</th><th>Intitulé</th><th>Cotation</th>
+      <th class="montant">Tarif</th><th class="montant">Part CPAM</th><th class="montant">Montant annulé</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for l in f.lignes %}
+    <tr>
+      <td class="date">{{ l.date }}</td><td>{{ l.libelle }}</td><td class="cotation">{{ l.cotation }}</td>
+      <td class="montant">{{ l.tarif_texte }}</td><td class="montant">{{ l.part_cpam_texte }}</td>
+      <td class="montant">− {{ l.montant_du_texte }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+  <tfoot>
+    <tr class="total"><td colspan="5">Montant de l'avoir</td><td class="montant">− {{ avoir.montant_texte }}</td></tr>
+  </tfoot>
+</table>
+
+<div class="motif"><h2>Motif</h2><p>{{ avoir.motif|linebreaksbr }}</p></div>
+
+<p class="mention">Cet avoir annule en totalité la facture n° {{ f.numero }}.</p>
+{% endblock %}
