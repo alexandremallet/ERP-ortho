@@ -10,6 +10,8 @@ from decimal import Decimal
 
 import pytest
 
+from regles.demandes_medecin import CanalMedecin, DelaisMedecin, ModeLibelle, ModeleCourrier
+from regles.ordonnances import NonConformite, ParametresControle
 from regles.rapprochement import ParametresRapprochement
 from regles.relances import CalendrierRelance, Canal, CodeEtape, EtapeCalendrier
 from regles.tarifs import GrilleTarifaire, PartsActe
@@ -102,3 +104,87 @@ def parametres_rapprochement() -> ParametresRapprochement:
         motifs_cpam=("CPAM", "C.P.A.M.", "ASSURANCE MALADIE"),
         max_creances_combinaison=40,
     )
+
+
+# --- Lot 5 : ordonnances et demandes au médecin (brief §6.3, §7 « Contrôle des
+# ordonnances », annexe G, §14) ------------------------------------------------------
+
+
+@pytest.fixture
+def parametres_controle() -> ParametresControle:
+    """Valeurs prudentes en attendant les réponses de la CPAM (§14)."""
+    return ParametresControle(
+        ordonnance_du_jour_acceptee=True,  # DÉCISION PROVISOIRE : à confirmer avec la CPAM (§7 règle 2, §14)
+        regularisation_posterieure_acceptee=False,  # DÉCISION PROVISOIRE : l'acte reste en attente (§6.3, §14)
+        ald_inconnue_suit_ordonnance=False,  # DÉCISION PROVISOIRE : la question est posée au médecin (§14)
+    )
+
+
+@pytest.fixture
+def modele_courrier() -> ModeleCourrier:
+    """Modèle d'exemple calqué sur l'annexe G du brief ; les textes définitifs partiront
+    des messages actuels (§14, pièces à joindre)."""
+    return ModeleCourrier(
+        objet="Bilans orthophoniques : demande d'ordonnances et de précisions",
+        objet_adeli_seul="Demande de votre numéro ADELI",
+        appel="Docteur,",
+        introduction_actes_realises=(
+            "À la demande de {etablissement}, j'ai réalisé les bilans orthophoniques "
+            "ci-dessous. Ces actes ont déjà été effectués, dans l'intérêt immédiat et "
+            "unique de chaque patient."
+        ),
+        phrase_regularisation=(
+            "Pour qu'ils puissent être pris en charge, pourriez-vous établir pour chaque "
+            "patient concerné une ordonnance de régularisation, datée du jour où vous la "
+            "rédigez ?"
+        ),
+        introduction_actes_a_venir=(
+            "À la demande de {etablissement}, je dois réaliser les bilans orthophoniques "
+            "ci-dessous."
+        ),
+        phrase_nouvelle_ordonnance=(
+            "Pour qu'ils puissent être pris en charge, pourriez-vous établir pour chaque "
+            "patient concerné une nouvelle ordonnance ?"
+        ),
+        gabarit_identite="{patient}, né(e) le {date_naissance}",
+        gabarit_identite_sans_naissance="{patient}",
+        gabarit_acte_realise="bilan réalisé le {date_acte}",
+        gabarit_acte_a_venir="bilan à réaliser",
+        gabarit_ordonnance_initiale="ordonnance du {date_ordonnance}",
+        gabarit_sans_ordonnance="sans ordonnance",
+        gabarit_defauts="Constaté : {defauts}.",
+        gabarit_corrections="À porter sur l'ordonnance : {corrections}.",
+        question_ald="Question : ce soin est-il en rapport avec une ALD ?",
+        demande_adeli="Pourriez-vous aussi me communiquer votre numéro ADELI ?",
+        demande_adeli_seule="Pourriez-vous me communiquer votre numéro ADELI ?",
+        gabarit_reponse="Vous pouvez me répondre par {canal}, en rappelant les noms des patients.",
+        remerciements="Avec mes remerciements,",
+        gabarit_signature="{signature}",
+        gabarit_les_deux="{libelle_ngap} : {intitule}",
+        corrections=(
+            (NonConformite.SIGNATURE_ABSENTE, "votre signature"),
+            (NonConformite.DATE_ABSENTE, "la date de rédaction"),
+            (NonConformite.PRESCRIPTEUR_NON_IDENTIFIE, "votre identification (nom, RPPS ou ADELI)"),
+            (NonConformite.PATIENT_NON_IDENTIFIE, "l'identité du patient"),
+            (NonConformite.LIBELLE_ABSENT_OU_INEXACT, "l'intitulé {intitule}"),
+            (NonConformite.MENTION_A_DOMICILE_ABSENTE, "la mention « à domicile »"),
+        ),
+        libelle_ngap="Bilan orthophonique avec rééducation si nécessaire",
+        mode_libelle=ModeLibelle.INTITULE_ACTE,  # DÉCISION PROVISOIRE : libellé à valider avec la CPAM (§14)
+        format_date="%d/%m/%Y",
+        separateur_liste=", ",
+        dernier_separateur=" et ",
+    )
+
+
+@pytest.fixture
+def delais_medecin() -> DelaisMedecin:
+    # DÉCISION PROVISOIRE : délais à confirmer (§14 « Délais d'attente du médecin ») ;
+    # valeurs de test, absentes du brief.
+    return DelaisMedecin(relance_jours=10, bascule_jours=30)
+
+
+@pytest.fixture
+def ordre_canaux_medecin() -> tuple[CanalMedecin, ...]:
+    # DÉCISION PROVISOIRE : Apicrypt avant l'e-mail, comme proposé au §6.3 (question §14).
+    return (CanalMedecin.APICRYPT, CanalMedecin.EMAIL)
