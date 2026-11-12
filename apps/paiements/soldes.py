@@ -112,9 +112,8 @@ def actualiser(creance: Creance, utilisateur=None) -> Creance:
     - toutes les créances payeur/établissement de la facture soldées : la facture passe
       « payée » (``facture_payee``) et ``paiement_rapproche`` est émis, une seule fois.
 
-    # Une facture déjà « payée » dont une créance est rouverte reste « payée » :
-    # ``apps.facturation.services`` n'offre pas de retour en arrière ; l'événement est
-    # tracé au journal (``facture_payee_a_revoir``) et ``solde_facture`` dit le reste dû.
+    Une facture déjà « payée » dont une créance est rouverte redevient « envoyée »
+    (``facture_non_payee``) : ``solde_facture`` dit le reste dû.
     """
     with transaction.atomic():
         creance = Creance.objects.select_for_update().select_related("facture").get(pk=creance.pk)
@@ -136,8 +135,10 @@ def actualiser(creance: Creance, utilisateur=None) -> Creance:
             tracer("creance_rouverte", creance, utilisateur=utilisateur,
                    debiteur=creance.debiteur, solde=solde)
             if creance.facture_id and creance.facture.statut == StatutFacture.PAYEE:
-                tracer("facture_payee_a_revoir", creance.facture, utilisateur=utilisateur,
-                       creance=creance.pk, solde=solde)
+                # Le paiement est annulé : la facture n'est plus payée, ses relances
+                # reprennent là où elles en étaient.
+                services_facturation.facture_non_payee(creance.facture, utilisateur)
+                creance.facture.refresh_from_db()
 
         facture = creance.facture
         if (facture is not None and creance.debiteur in DEBITEURS_FACTURE

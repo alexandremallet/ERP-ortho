@@ -310,3 +310,35 @@ def test_brouillon_ne_se_paie_pas(acte_d):
         facture_payee(brouillon)
     with pytest.raises(ValueError):
         marquer_feuille_soins(brouillon, "inconnu", None)
+
+
+def test_facture_non_payee_annule_le_paiement_et_la_feuille_de_soins(db):
+    """Retour en arrière de facture_payee : statut d'avant, feuille de soins sans objet."""
+    from datetime import date
+
+    from apps.facturation import services
+    from apps.facturation.models import Facture, StatutFacture, StatutFeuilleSoins, TypeFacture
+    from apps.referentiels.models import Lieu, Patient
+    from apps.socle.models import Tache
+
+    lieu = Lieu.objects.create(nom_affichage="Résidence fictive")
+    patient = Patient.objects.create(nom="Testard", prenom="Odette", lieu_de_vie=lieu)
+    facture = Facture.objects.create(
+        patient=patient, type=TypeFacture.TOTAL, statut=StatutFacture.EMISE,
+        numero="2026-9001", total="88.37", date_emission=date(2026, 3, 2),
+    )
+    services.facture_payee(facture)
+    facture.refresh_from_db()
+    assert facture.statut == StatutFacture.PAYEE
+    assert facture.statut_feuille_soins == StatutFeuilleSoins.A_FAIRE
+    cle = services.cle_tache_feuille_soins(facture.pk)
+    assert Tache.objects.filter(cle=cle, statut=Tache.Statut.A_FAIRE).exists()
+
+    services.facture_non_payee(facture)
+    facture.refresh_from_db()
+    assert facture.statut == StatutFacture.EMISE and facture.payee_le is None
+    assert facture.statut_feuille_soins == ""
+    assert not Tache.objects.filter(cle=cle, statut=Tache.Statut.A_FAIRE).exists()
+
+    # Sans effet sur une facture qui n'est pas payée.
+    assert services.facture_non_payee(facture).statut == StatutFacture.EMISE

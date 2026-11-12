@@ -165,11 +165,11 @@ def test_annulation_d_un_rapprochement(acte_d, facture, utilisateur, recus):
     assert ligne.statut == StatutLigne.A_RAPPROCHER
     assert soldes.solde_facture(facture) == D("35.35")
     assert soldes.date_dernier_paiement(facture) is None
-    # apps.facturation.services n'offre pas de retour en arrière : la facture reste
-    # « payée », l'écart est tracé pour être revu (point signalé au chef d'orchestre).
+    # Le paiement annulé, la facture n'est plus « payée » : elle retrouve son état d'avant.
     facture.refresh_from_db()
-    assert facture.statut == StatutFacture.PAYEE
-    assert Journal.objects.filter(action="facture_payee_a_revoir", objet_id=facture.pk).exists()
+    assert facture.statut in (StatutFacture.EMISE, StatutFacture.ENVOYEE)
+    assert facture.payee_le is None
+    assert Journal.objects.filter(action="facture_non_payee", objet_id=facture.pk).exists()
     assert Paiement.objects.filter(pk=paiement.pk).exists()  # rien n'est supprimé
     with pytest.raises(rapprochement.EtatInvalide):
         rapprochement.annuler_rapprochement(paiement, "deux fois", utilisateur)
@@ -178,7 +178,10 @@ def test_annulation_d_un_rapprochement(acte_d, facture, utilisateur, recus):
     rapprochement.valider(ligne, [creance], utilisateur)
     creance.refresh_from_db()
     assert creance.statut == StatutCreance.SOLDEE
-    assert recus == [facture.pk]
+    # Le signal part à chaque passage à « payée » : une fois avant l'annulation, une fois après.
+    assert recus == [facture.pk, facture.pk]
+    facture.refresh_from_db()
+    assert facture.statut == StatutFacture.PAYEE
 
 
 def test_annulation_refusee_si_trop_percu_rembourse(acte_d, facture, utilisateur):

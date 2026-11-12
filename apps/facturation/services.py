@@ -892,6 +892,28 @@ def facture_payee(facture: Facture, utilisateur=None) -> Facture:
     return facture
 
 
+def facture_non_payee(facture: Facture, utilisateur=None) -> Facture:
+    """Retour en arrière de ``facture_payee`` : le paiement a été annulé (rapprochement
+    défait, chèque saisi par erreur). La facture redevient « envoyée » (ou « émise » si
+    elle n'était jamais partie) et sa feuille de soins « à faire » n'a plus lieu d'être.
+    Une feuille de soins déjà envoyée n'est pas touchée."""
+    with transaction.atomic():
+        facture = Facture.objects.select_for_update().get(pk=facture.pk)
+        if facture.statut != StatutFacture.PAYEE:
+            return facture
+        facture.statut = StatutFacture.ENVOYEE if facture.envoyee_le else StatutFacture.EMISE
+        facture.payee_le = None
+        champs = ["statut", "payee_le", "modifie_le"]
+        if facture.statut_feuille_soins == StatutFeuilleSoins.A_FAIRE:
+            facture.statut_feuille_soins = ""
+            champs.append("statut_feuille_soins")
+            taches.clore(cle_tache_feuille_soins(facture.pk), statut=Tache.Statut.ANNULEE,
+                         utilisateur=utilisateur)
+        facture.save(update_fields=champs)
+        tracer("facture_non_payee", facture, utilisateur=utilisateur, total=facture.total)
+    return facture
+
+
 def marquer_feuille_soins(facture: Facture, statut: str, utilisateur) -> Facture:
     """Statut de la feuille de soins papier : à faire, envoyée, pas besoin."""
     if statut not in (StatutFeuilleSoins.A_FAIRE, StatutFeuilleSoins.ENVOYEE,
