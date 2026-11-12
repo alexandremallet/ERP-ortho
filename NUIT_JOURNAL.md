@@ -2,7 +2,13 @@
 
 ## Au réveil — nuit du 12/11/2026
 
-_(rempli en fin de nuit)_
+**Nuit interrompue par la limite d'utilisation du compte**, pas par un blocage.
+
+- **Fait** : 10 commits sur `nuit-2026-11-12`, dernière suite complète relancée : 536 tests verts, plus 198 tests de règles et 8 tests d'avertissements ajoutés et verts depuis. Lot 0 terminé (socle, sauvegarde chiffrée restaurée, PDF d'essai). Lot 2 : calcul terminé (88,37 € = 53,02 + 35,35 ; 61,85 € ; 277,49 € ; circuits A–F). Lot 1 : modèles. Lot 4 : règles pures (relances, rapprochement, relevés).
+- **Arrêté en cours de route, NON relu, NON commité** (fichiers présents dans le dossier de travail, à reprendre ou à jeter) : import CSV + données fictives (`apps/referentiels/importation.py`, `fictif.py`, `management/`) ; écrans du lot 1 (`apps/referentiels/views.py`, `urls.py`, `templates/referentiels/`, `templates/base.html`) ; documents, envois et connecteurs simulés (`apps/documents/models.py`, `stockage.py`, `envois.py`, `connecteurs/`). La suite de tests peut être rouge à cause de ces fichiers inachevés : `git stash -u` ou `git status` pour faire le tri.
+- **Restant** : finir le lot 1 (écrans, import), écran de saisie des actes (lot 2), lot 3 (factures, numérotation, avoirs, PDF, envoi simulé), puis lots 4 à 9.
+- **Décisions provisoires** : 12, listées dans `QUESTIONS_MATIN.md` (P1 à P12).
+- **Questions qui t'attendent** : 10 dans `QUESTIONS_MATIN.md` (Q1 à Q10). À lire en premier : Q3 (`/sync-brief` pointe vers le brief d'un autre projet) et Q1 (architecture appliquée sans validation).
 
 ---
 
@@ -46,5 +52,11 @@ _(rempli en fin de nuit)_
 | 5 | `apps/referentiels/models.py` + migration (Lieu, EntiteFacturation, Contact, Patient, liaisons) _(moi)_ | Écrit, tests à lancer quand le socle est livré |
 | 5 bis | Référentiels commités | Commit `51cf77f`, 31 tests verts |
 | 6 | `apps/sauvegarde` + `apps/documents` (sous-agent, chiffrement relu ligne à ligne) | Commit `7df4b97`, 126 tests verts. Preuves : aller-retour sauvegarde → restauration identique ; `sorties/essai.pdf` (1 page A4, 60 481 octets, produit avec Chrome, Edge absent de ce poste) |
-| 7 | `apps/actes` — Nomenclature, GrilleTarifaire, TarifActe, Visite, Acte, NoteSeance, services, `charger_grille` (sous-agent, services relus) | Livré, 52 tests verts ; commit en attente du socle (dépend de `apps/socle/horloge.py`) |
-| 8 | Sous-agents en cours : `apps/socle` ; règles pures du lot 4 (`regles/relances.py`, `rapprochement.py`, `releves.py`) | En cours |
+| 7 | `apps/socle` — premier compte, connexion, verrouillage, paramètres du cabinet, journal en ajout seul, tâches, gabarit maître-détail, édition en ligne, `manage.py lancer` sur 127.0.0.1 (sous-agent, middleware relu) | Commit `8cafeab`, 72 tests. Preuves : `sorties/lot0-accueil.png`, `sorties/lot0-parametres.png` |
+| 8 | `apps/actes` — Nomenclature, GrilleTarifaire, TarifActe, Visite, Acte, NoteSeance, services, `charger_grille` (sous-agent, services relus) | Commit `d94e4a0`, 52 tests : critères du lot 2 vérifiés en base |
+| 9 | Avertissements « disque non chiffré » et « sauvegarde en retard » branchés sur l'accueil _(moi)_ | Commit `97b9e7b` |
+| 10 | Règles pures du lot 4 : `regles/relances.py`, `rapprochement.py`, `releves.py` (sous-agent) | Commit `1976c06`, 198 tests : relances à J+30/45/60/75/90, arrêt au paiement, virement CPAM groupé retrouvé, OFX et CSV lus |
+| 11 | Sous-agents en cours : import CSV + données fictives (lot 1) ; écrans maître-détail + tâches « coordonnées manquantes » (lot 1) ; documents, envois et connecteurs simulés (lot 3a) | En cours |
+
+**Lot 0 : terminé** — l'application démarre, une sauvegarde se restaure, un PDF d'essai sort (à rejouer sur la Surface avec Edge).
+**Lot 2 : couche calcul terminée** — reste l'écran de saisie des visites et des actes.

@@ -69,6 +69,23 @@ j'applique la décision et je déplace la question dans « Traitées ».
 - **À fournir.** La première ligne de chaque onglet (sans données), ou un export aux noms
   remplacés (brief §14, pièces à joindre).
 
+### Q9 — Relances : rattrapage et cas limites
+- **Écart minimal entre deux relances.** Si la relance 1 part en retard (revue hebdomadaire
+  à J+44), la relance 2 ne part pas le lendemain : j'impose un écart minimal, 7 jours par
+  défaut. Valeur à confirmer.
+- **Mise en demeure sous le seuil.** Sous le montant minimal, l'application propose
+  l'abandon. Faut-il pouvoir envoyer quand même la mise en demeure si tu refuses l'abandon ?
+  Recommandation : oui, sur décision explicite.
+- **Prescription.** Durée (2 ans ?) et préavis de l'alerte à confirmer (brief §7, règle 7).
+- Fichier : `regles/relances.py`.
+
+### Q10 — Sécurité des comptes
+- **Tentatives de mot de passe.** Les échecs sont journalisés mais rien ne limite le nombre
+  d'essais. Recommandation : temporisation croissante après 5 échecs.
+- **Second compte.** Le premier compte créé est administrateur ; le second se crée pour
+  l'instant dans l'admin Django. Faut-il un écran dédié ?
+- Fichiers : `apps/socle/views.py`, `apps/socle/middleware.py`.
+
 ## Décisions provisoires prises cette nuit
 
 Toutes marquées `# DÉCISION PROVISOIRE` dans le code et faciles à changer.
