@@ -1,0 +1,196 @@
+/* Socle : gabarit maître-détail tactile (brief §3).
+   Surface Pro 13" 2880×1920 : environ 1440×960 px CSS à l'échelle 200 %.
+   Cibles tactiles ≥ 44 px, aucun survol indispensable, aucune ressource externe. */
+
+:root {
+  --texte: #1d2430;
+  --texte-doux: #5a6474;
+  --fond: #f6f7f9;
+  --surface: #ffffff;
+  --bord: #cfd5de;
+  --accent: #1f5fa8;
+  --accent-texte: #ffffff;
+  --ok: #1e7a3c;
+  --erreur: #b3261e;
+  --attention: #8a5a00;
+  --gris-important: #e3e6ea;
+  --cible: 44px;
+  --rayon: 6px;
+  --espace: 12px;
+  font-size: 18px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  line-height: 1.45;
+  color: var(--texte);
+  background: var(--fond);
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1 { font-size: 1.5rem; margin: 0 0 var(--espace); }
+h2 { font-size: 1.15rem; margin: calc(var(--espace) * 1.5) 0 var(--espace); }
+a { color: var(--accent); }
+
+/* --- Contrôles ----------------------------------------------------------- */
+
+.bouton, button {
+  min-height: var(--cible);
+  min-width: var(--cible);
+  padding: 8px 16px;
+  font: inherit;
+  color: var(--texte);
+  background: var(--surface);
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon);
+  cursor: pointer;
+  touch-action: manipulation;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-decoration: none;
+}
+.bouton:active, button:active { filter: brightness(0.92); }
+.bouton-principal { background: var(--accent); color: var(--accent-texte); border-color: var(--accent); }
+
+input[type="text"], input[type="email"], input[type="password"], input[type="date"],
+input[type="datetime-local"], input[type="number"], input:not([type]), select, textarea {
+  width: 100%;
+  min-height: var(--cible);
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--texte);
+  background: var(--surface);
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon);
+}
+textarea { min-height: calc(var(--cible) * 2); resize: vertical; }
+input[type="checkbox"], input[type="radio"] { width: 28px; height: 28px; margin: 0; flex: none; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+/* --- Barre du haut --------------------------------------------------------- */
+
+.barre {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; gap: var(--espace);
+  padding: 6px var(--espace);
+  background: var(--surface);
+  border-bottom: 1px solid var(--bord);
+}
+.navigation { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+.navigation a {
+  min-height: var(--cible); padding: 0 16px;
+  display: inline-flex; align-items: center;
+  border-radius: var(--rayon); text-decoration: none; color: var(--texte);
+}
+.navigation a[aria-current="page"] { background: var(--gris-important); font-weight: 600; }
+.utilisateur { color: var(--texte-doux); }
+.barre form { margin: 0; }
+
+/* --- Maître-détail : un tiers, deux tiers ------------------------------------ */
+
+.maitre-detail {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) 2fr;
+  min-height: calc(100vh - 57px);
+}
+.maitre-detail.arbre-replie { grid-template-columns: 0 1fr; }
+.arbre {
+  overflow: auto;
+  padding: var(--espace);
+  background: var(--surface);
+  border-right: 1px solid var(--bord);
+}
+.arbre-replie .arbre { visibility: hidden; padding: 0; border: 0; }
+.detail { padding: calc(var(--espace) * 1.5); overflow: auto; max-width: 1100px; }
+
+/* --- Champs ---------------------------------------------------------------------- */
+
+.champ { margin-bottom: var(--espace); padding: 6px 8px; border-radius: var(--rayon); }
+.libelle { display: block; font-weight: 600; margin-bottom: 4px; }
+.libelle-case { display: flex; align-items: center; gap: 10px; min-height: var(--cible); }
+.champ .etat { display: block; min-height: 1.2em; font-size: 0.85rem; color: var(--texte-doux); }
+.champ .aide, .aide { font-size: 0.85rem; color: var(--texte-doux); margin: 4px 0 0; }
+.aide ul { margin: 4px 0; padding-left: 20px; }
+
+/* Champ important vide : fond gris (brief §3). */
+.champ-vide-important { background: var(--gris-important); }
+.champ-vide-important input, .champ-vide-important select, .champ-vide-important textarea {
+  background: var(--gris-important);
+}
+
+/* Confirmation visuelle de la sauvegarde. */
+.champ-ok .etat { color: var(--ok); font-weight: 600; animation: estomper 4s ease-in forwards; }
+@keyframes estomper { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+.champ:has(.htmx-request) .etat::after { content: "Enregistrement…"; color: var(--texte-doux); }
+.champ-erreur input, .champ-erreur select, .champ-erreur textarea { border: 2px solid var(--erreur); }
+.champ-erreur .etat, .erreurs { color: var(--erreur); font-weight: 600; }
+.erreurs { margin: 4px 0 0; padding-left: 20px; font-size: 0.9rem; }
+.champ-non-enregistre .etat { color: var(--erreur); font-weight: 600; }
+
+.groupe-champs {
+  background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon);
+  padding: var(--espace); margin-bottom: var(--espace);
+}
+.groupe-champs h2 { margin-top: 0; }
+fieldset.choix { border: 0; padding: 0; margin: 0; }
+
+/* --- Pages sans session ------------------------------------------------------------ */
+
+.page-seule { display: flex; align-items: flex-start; justify-content: center; padding-top: 8vh; }
+.carte-seule {
+  width: min(560px, 94vw);
+  padding: calc(var(--espace) * 2);
+  background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon);
+}
+.nom-application { font-size: 1rem; color: var(--texte-doux); font-weight: 600; }
+.carte-seule .bouton-principal { width: 100%; margin-top: var(--espace); }
+.autre-compte { margin-top: calc(var(--espace) * 2); text-align: center; }
+
+/* --- Tableau de bord, tâches, messages -------------------------------------------------- */
+
+.messages, .avertissements, .taches { list-style: none; margin: 0 0 var(--espace); padding: 0; }
+.message, .avertissement {
+  padding: 10px 14px; margin-bottom: 6px; border-radius: var(--rayon);
+  border-left: 6px solid var(--accent); background: var(--surface);
+}
+.message-success { border-left-color: var(--ok); }
+.message-error, .avertissement-alerte { border-left-color: var(--erreur); }
+.avertissement-attention { border-left-color: var(--attention); }
+.avertissement a { display: block; min-height: var(--cible); line-height: var(--cible); color: inherit; }
+
+.ajout-tache { display: grid; grid-template-columns: 1fr 200px auto; gap: var(--espace);
+  align-items: end; margin-bottom: var(--espace); }
+.ajout-tache .champ { margin: 0; padding: 0; }
+
+.tache {
+  display: flex; align-items: center; gap: var(--espace);
+  padding: 8px 12px; margin-bottom: 6px;
+  background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon);
+}
+.tache-texte { flex: 1; display: flex; flex-direction: column; }
+.tache-lien { display: flex; align-items: center; min-height: var(--cible); font-weight: 600; }
+.tache-meta { font-size: 0.85rem; color: var(--texte-doux); }
+.tache-en-retard { border-left: 6px solid var(--erreur); }
+.tache-faite .tache-lien, .tache-annulee .tache-lien { text-decoration: line-through; color: var(--texte-doux); }
+.tache-actions { display: flex; gap: 6px; margin: 0; }
+
+.onglets { display: flex; gap: 4px; margin-bottom: var(--espace); flex-wrap: wrap; }
+.onglet { min-height: var(--cible); padding: 0 16px; display: inline-flex; align-items: center;
+  border: 1px solid var(--bord); border-radius: var(--rayon); text-decoration: none; color: var(--texte); background: var(--surface); }
+.onglet[aria-current="page"] { background: var(--accent); color: var(--accent-texte); border-color: var(--accent); }
+.filtre { display: flex; gap: var(--espace); align-items: center; margin-bottom: var(--espace); }
+.filtre select { width: auto; min-width: 260px; }
+.filtre .libelle { margin: 0; }
+
+.tableau { width: 100%; border-collapse: collapse; background: var(--surface); }
+.tableau th, .tableau td { padding: 10px; border-bottom: 1px solid var(--bord); text-align: left; vertical-align: top; }
+.detail-json { font-size: 0.85rem; color: var(--texte-doux); }
+.pagination { display: flex; gap: var(--espace); align-items: center; margin-top: var(--espace); }
+.vide { color: var(--texte-doux); }

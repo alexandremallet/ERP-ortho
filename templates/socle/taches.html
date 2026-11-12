@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block titre %}Tâches{% endblock %}
+{% block contenu %}
+  <h1>Tâches</h1>
+  <nav class="onglets" aria-label="Filtrer les tâches">
+    {% for cle, nom in filtres %}
+      <a href="?statut={{ cle }}{% if type %}&amp;type={{ type }}{% endif %}" class="onglet" {% if cle == filtre %}aria-current="page"{% endif %}>{{ nom }}</a>
+    {% endfor %}
+  </nav>
+  <form method="get" class="filtre">
+    <input type="hidden" name="statut" value="{{ filtre }}">
+    <label class="libelle" for="filtre-type">Type</label>
+    <select name="type" id="filtre-type" onchange="this.form.submit()">
+      <option value="">Tous les types</option>
+      {% for valeur, nom in types %}<option value="{{ valeur }}" {% if valeur == type %}selected{% endif %}>{{ nom }}</option>{% endfor %}
+    </select>
+    <noscript><button type="submit" class="bouton">Filtrer</button></noscript>
+  </form>
+
+  {% include "socle/_ajout_tache.html" %}
+
+  {% if page.object_list %}
+    <ul class="taches">{% for tache in page.object_list %}{% include "socle/_tache.html" %}{% endfor %}</ul>
+    {% include "socle/_pagination.html" %}
+  {% else %}
+    <p class="vide">Aucune tâche.</p>
+  {% endif %}
+{% endblock %}

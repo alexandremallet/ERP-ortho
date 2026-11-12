@@ -1,0 +1,7 @@
+<form method="post" action="{% url 'socle:ajouter_tache' %}" class="ajout-tache">
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ request.get_full_path }}">
+  <div class="champ"><label class="libelle" for="id_libelle">{{ form_tache.libelle.label }}</label>{{ form_tache.libelle }}</div>
+  <div class="champ"><label class="libelle" for="id_echeance">{{ form_tache.echeance.label }}</label>{{ form_tache.echeance }}</div>
+  <button type="submit" class="bouton bouton-principal">Ajouter</button>
+</form>

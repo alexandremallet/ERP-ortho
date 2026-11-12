@@ -1,0 +1,15 @@
+{% if form.non_field_errors %}<ul class="erreurs">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+{% for f in form %}
+  <div class="champ{% if f.errors %} champ-erreur{% endif %}">
+    {% if f.widget_type == "radioselect" %}
+      <fieldset class="choix"><legend class="libelle">{{ f.label }}</legend>
+        {% for r in f %}<label class="libelle-case">{{ r.tag }}<span>{{ r.choice_label }}</span></label>{% endfor %}
+      </fieldset>
+    {% else %}
+      <label class="libelle" for="{{ f.id_for_label }}">{{ f.label }}</label>
+      {{ f }}
+    {% endif %}
+    {% if f.errors %}<ul class="erreurs">{% for e in f.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    {% if f.help_text %}<div class="aide">{{ f.help_text|safe }}</div>{% endif %}
+  </div>
+{% endfor %}

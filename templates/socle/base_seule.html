@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{# Écrans hors session : premier compte, connexion, verrouillage. Ni barre ni minuteur. #}
+{% block attributs_body %}class="page-seule"{% endblock %}
+{% block page %}
+  <main class="carte-seule">
+    <h1 class="nom-application">Gestion orthophonique</h1>
+    {% block carte %}{% endblock %}
+  </main>
+{% endblock %}

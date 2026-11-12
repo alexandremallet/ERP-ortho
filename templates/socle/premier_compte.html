@@ -1,0 +1,11 @@
+{% extends "socle/base_seule.html" %}
+{% block titre %}Créer le premier compte{% endblock %}
+{% block carte %}
+  <h2>Créer le premier compte</h2>
+  <p>Aucun compte n'existe encore sur ce poste. Ce compte pourra ensuite créer le second.</p>
+  <form method="post" novalidate>
+    {% csrf_token %}
+    {% include "socle/_formulaire.html" %}
+    <button type="submit" class="bouton bouton-principal">Créer le compte</button>
+  </form>
+{% endblock %}

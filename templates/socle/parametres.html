@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% load edition %}
+{% block titre %}Paramètres du cabinet{% endblock %}
+{% block contenu %}
+  <h1>Paramètres du cabinet</h1>
+  <p class="aide">Chaque champ s'enregistre dès que vous le quittez. Les champs en gris sont à renseigner.</p>
+  {% for titre, champs in groupes %}
+    <section class="groupe-champs">
+      <h2>{{ titre }}</h2>
+      {% for nom in champs %}{% champ parametres nom %}{% endfor %}
+    </section>
+  {% endfor %}
+{% endblock %}

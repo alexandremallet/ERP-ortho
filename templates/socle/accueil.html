@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block titre %}Accueil{% endblock %}
+{% block contenu %}
+  <h1>À faire</h1>
+  {% if avertissements %}
+    <ul class="avertissements">
+      {% for a in avertissements %}
+        <li class="avertissement avertissement-{{ a.niveau }}">
+          {% if a.url %}<a href="{{ a.url }}">{{ a.message }}</a>{% else %}{{ a.message }}{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
+  {% include "socle/_ajout_tache.html" %}
+
+  {% if taches %}
+    <ul class="taches">{% for tache in taches %}{% include "socle/_tache.html" %}{% endfor %}</ul>
+  {% else %}
+    <p class="vide">Rien à faire pour le moment.</p>
+  {% endif %}
+{% endblock %}

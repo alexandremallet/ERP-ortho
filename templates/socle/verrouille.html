@@ -1,0 +1,16 @@
+{% extends "socle/base_seule.html" %}
+{% block titre %}Verrouillé{% endblock %}
+{% block carte %}
+  <h2>Session verrouillée</h2>
+  <p>Compte ouvert : <strong>{{ user.get_username }}</strong>. Saisissez le mot de passe pour reprendre.</p>
+  <form method="post" novalidate>
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    {% include "socle/_formulaire.html" %}
+    <button type="submit" class="bouton bouton-principal">Déverrouiller</button>
+  </form>
+  <form method="post" action="{% url 'socle:deconnexion' %}" class="autre-compte">
+    {% csrf_token %}
+    <button type="submit" class="bouton">Se connecter avec un autre compte</button>
+  </form>
+{% endblock %}

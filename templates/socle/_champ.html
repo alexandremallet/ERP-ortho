@@ -1,0 +1,11 @@
+<div class="champ{% if est_case %} champ-case{% endif %}{% if vide_important %} champ-vide-important{% endif %}{% if etat == 'erreur' %} champ-erreur{% elif etat == 'ok' %} champ-ok{% endif %}" id="{{ id_bloc }}">
+  {% if est_case %}
+    <label class="libelle-case" for="{{ id_controle }}">{{ controle }}<span>{{ libelle }}</span></label>
+  {% else %}
+    <label class="libelle" for="{{ id_controle }}">{{ libelle }}</label>
+    {{ controle }}
+  {% endif %}
+  <span class="etat" id="{{ id_bloc }}-etat" aria-live="polite">{% if etat == 'ok' %}Enregistré ✓{% elif etat == 'erreur' %}Non enregistré{% elif vide_important %}À renseigner{% endif %}</span>
+  {% if erreurs %}<ul class="erreurs">{% for e in erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  {% if aide %}<p class="aide">{{ aide }}</p>{% endif %}
+</div>
