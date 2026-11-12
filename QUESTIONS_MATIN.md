@@ -109,6 +109,21 @@ j'applique la décision et je déplace la question dans « Traitées ».
   fiche dit « inconnue », faut-il aussi mettre à jour la fiche patient ?
 - Fichiers : `regles/ordonnances.py`, `regles/demandes_medecin.py`.
 
+### Q8 sexies — Facturation : cinq choix à confirmer
+- **Numérotation.** La séquence continue d'une année sur l'autre ; l'année n'est qu'un
+  préfixe (`2026-0001`, puis `2027-0002`). Format et numéro de départ restent à fixer pour
+  continuer ta série actuelle (brief §14). Les avoirs ont leur propre série (`AV-…`).
+- **Avoir.** Toujours total (jamais partiel), et refusé sur une facture déjà payée (il
+  faudrait rembourser : c'est un trop-perçu).
+- **Attestation obtenue après une facture totale.** La bascule vers l'Assurance Maladie
+  (avoir puis nouvelle facturation) est proposée, jamais automatique. Si l'acte quitte le
+  circuit F autrement (carte Vitale saisie après coup), la demande d'attestation reste
+  « demandée » : faut-il un statut « sans objet » ?
+- **Regroupement.** Par défaut une facture par patient, payeur et jour d'acte ; la période
+  de regroupement est un paramètre.
+- **Textes des e-mails de facture.** Rédigés par moi en attendant tes messages actuels.
+- Fichiers : `apps/facturation/services.py`, `numerotation.py`, `messages.py`.
+
 ### Q9 — Relances : rattrapage et cas limites
 - **Écart minimal entre deux relances.** Si la relance 1 part en retard (revue hebdomadaire
   à J+44), la relance 2 ne part pas le lendemain : j'impose un écart minimal, 7 jours par

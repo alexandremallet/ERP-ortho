@@ -61,7 +61,13 @@
 | 13 | Import CSV dédoublonné + jeu de données fictives — lot 1 (sous-agent ; essai de bout en bout refait par moi dans un dossier temporaire) | Commit `c851ecc`, 38 tests : 10 + 17 + 29 lignes lues, doublons reconnus, 2 lignes écartées avec leur motif, second import sans effet |
 | 14 | Écrans maître-détail des référentiels + tâches « coordonnées manquantes » + « Médecins à appeler » — lot 1 (sous-agent, capture relue) | Commit `543b93c`, 54 tests. Preuves : `sorties/lot1-fiche-patient.png`, `lot1-fiche-lieu.png`, `lot1-fiche-medecins.png` |
 | 15 | Corrections de modèle signalées par la revue : lien archivé exclu du destinataire des factures ; rattachement contact-lieu archivable _(moi)_ | Commit `1ef8a0a` |
-| 16 | Sous-agents en cours : factures, créances, avoirs, numérotation, PDF (lot 3b) ; écrans visites, actes et tarifs (lot 2) ; règles pures du lot 5 (contrôle des ordonnances, courrier unique au médecin, suivi) | En cours |
+| 16 | Règles pures du lot 5 : contrôle des ordonnances, courrier unique par médecin, suivi (sous-agent) | Commit `b1f340d`, 130 tests : un seul courrier pour trois patients, aucune date imposée (modèle verrouillé) |
+| 17 | Écrans visites, actes, tarifs et veille mensuelle — lot 2 (sous-agent, capture relue) | Commit `b816c4f`, 54 tests. Preuves : `sorties/lot2-fiche-visite.png`, `lot2-fiche-visite-complete.png` (trois actes D, E, F ; 277,49 € ; un seul porteur) |
+| 18 | Lien « Visites » et historique des actes sur la fiche patient _(moi)_ | Commit suivant, 3 tests |
+| 19 | Factures, créances, numérotation, avoirs, PDF, envoi simulé — lot 3 (sous-agent, numérotation et émission relues) | Commit `b8e8828`, 69 tests. Preuve : `sorties/lot3-facture-fictive.pdf` (facture fictive de 40,30 € avec déplacement) |
+| 20 | Sous-agents en cours : écrans de facturation (lot 3c) ; relevés, paiements, rapprochement, chèques (lot 4a) ; modèles et services des ordonnances et des demandes aux médecins (lot 5) | En cours |
+
+**Lot 2 : terminé.** **Lot 3 : critères vérifiés** (35,35 € ; 88,37 € ; ALD sans facture avec créance CPAM de 88,37 € ; référence dans l'objet et le corps ; numéros sans trou) — écrans en cours.
 
 **Lot 1 : terminé** — import sans doublon avec rapport, édition en ligne qui survit au rechargement. Reste mineur : bouton « retirer un contact d'un lieu » (le champ existe désormais).
 
