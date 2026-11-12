@@ -1,0 +1,328 @@
+"""Rapprochement bancaire : propositions à valider (brief §6.6, §7 « Rapprochement »).
+
+Rien n'est jamais rapproché ici : chaque fonction rend des propositions que
+l'utilisatrice valide. Les motifs qui désignent un virement de l'Assurance Maladie et
+la borne de l'algorithme de combinaison arrivent dans ``ParametresRapprochement``.
+"""
+
+import unicodedata
+from collections.abc import Hashable, Iterable
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from enum import Enum
+
+from regles.argent import CENTIME, ZERO, exiger_decimal
+
+
+class TypeDebiteur(Enum):
+    """Débiteur d'une créance (§6.6, §8 Creance)."""
+
+    CPAM = "cpam"
+    PAYEUR = "payeur"
+    ETABLISSEMENT = "etablissement"
+
+
+@dataclass(frozen=True)
+class LigneReleve:
+    """Ligne du relevé bancaire ; ``montant`` positif = encaissement."""
+
+    identifiant: Hashable
+    date: date
+    libelle: str
+    montant: Decimal
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.date, date):
+            raise TypeError("date doit être une date")
+        if not isinstance(self.libelle, str):
+            raise TypeError("libelle doit être un texte")
+        exiger_decimal(self.montant, "montant")
+
+
+@dataclass(frozen=True)
+class CreanceOuverte:
+    """Créance encore ouverte ; ``date`` sert à l'ancienneté."""
+
+    identifiant: Hashable
+    debiteur: TypeDebiteur
+    solde: Decimal
+    date: date
+    nom_patient: str = ""
+    nom_payeur: str = ""
+    numero_facture: str = ""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.debiteur, TypeDebiteur):
+            raise TypeError("debiteur doit être un TypeDebiteur")
+        exiger_decimal(self.solde, "solde")
+        if not isinstance(self.date, date):
+            raise TypeError("date doit être une date")
+        for nom in ("nom_patient", "nom_payeur", "numero_facture"):
+            if not isinstance(getattr(self, nom), str):
+                raise TypeError(f"{nom} doit être un texte")
+
+
+@dataclass(frozen=True)
+class RemiseOuverte:
+    """Remise de chèques déposée, pas encore rapprochée (§7 Rapprochement, règle 3)."""
+
+    identifiant: Hashable
+    date: date
+    total: Decimal
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.date, date):
+            raise TypeError("date doit être une date")
+        exiger_decimal(self.total, "total")
+
+
+@dataclass(frozen=True)
+class ParametresRapprochement:
+    """``motifs_cpam`` : fragments de libellé d'un virement de l'Assurance Maladie.
+
+    ``max_creances_combinaison`` : nombre de créances CPAM candidates, les plus
+    anciennes, au-delà duquel la recherche de combinaison ne regarde pas.
+    """
+
+    motifs_cpam: tuple[str, ...]
+    max_creances_combinaison: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.motifs_cpam, tuple):
+            raise TypeError("motifs_cpam doit être un tuple de textes")
+        for motif in self.motifs_cpam:
+            if not isinstance(motif, str) or not normaliser_libelle(motif):
+                raise ValueError("chaque motif CPAM doit être un texte non vide")
+        borne = self.max_creances_combinaison
+        if isinstance(borne, bool) or not isinstance(borne, int):
+            raise TypeError("max_creances_combinaison doit être un entier")
+        if borne < 1:
+            raise ValueError("max_creances_combinaison doit valoir au moins 1")
+
+
+class TypeProposition(Enum):
+    """Les trois sortes de rapprochement proposé (§7 Rapprochement, règles 1 à 3)."""
+
+    DIRECTE = "directe"
+    CPAM_GROUPEE = "cpam_groupee"
+    REMISE_CHEQUES = "remise_cheques"
+
+
+@dataclass(frozen=True)
+class Proposition:
+    """Rapprochement proposé, à valider. Explication sans nom de patient."""
+
+    type: TypeProposition
+    creances: tuple[Hashable, ...]
+    remise: Hashable | None
+    explication: str
+
+
+_LIGATURES = str.maketrans({"œ": "oe", "Œ": "OE", "æ": "ae", "Æ": "AE"})
+
+
+def normaliser_libelle(texte: str) -> str:
+    """Sans accent, sans casse, ponctuation réduite à des espaces, espaces simples."""
+    if not isinstance(texte, str):
+        raise TypeError("texte doit être un texte")
+    decompose = unicodedata.normalize("NFKD", texte.translate(_LIGATURES))
+    sans_accent = "".join(c for c in decompose if not unicodedata.combining(c))
+    alphanumerique = "".join(c if c.isalnum() else " " for c in sans_accent.casefold())
+    return " ".join(alphanumerique.split())
+
+
+def _contient_mots(libelle_normalise: str, fragment: str) -> bool:
+    """Vrai si ``fragment`` figure dans le libellé en mots entiers ; vide → jamais."""
+    fragment = normaliser_libelle(fragment)
+    if not fragment:
+        return False
+    return f" {fragment} " in f" {libelle_normalise} "
+
+
+def _contient_numero(libelle_normalise: str, numero: str) -> bool:
+    """Numéro de facture en mots entiers, ou sous sa forme compacte (« 20260042 »)."""
+    if _contient_mots(libelle_normalise, numero):
+        return True
+    compact = normaliser_libelle(numero).replace(" ", "")
+    return bool(compact) and compact in libelle_normalise.split()
+
+
+def _en_centimes(montant: Decimal, nom: str) -> int:
+    montant = exiger_decimal(montant, nom)
+    if montant != montant.quantize(CENTIME):
+        raise ValueError(f"{nom} a plus de deux décimales")
+    return int(montant * 100)
+
+
+def _par_anciennete(creances: Iterable[CreanceOuverte]) -> list[CreanceOuverte]:
+    """Plus anciennes d'abord ; à date égale, l'ordre reçu (tri stable)."""
+    return sorted(creances, key=lambda c: c.date)
+
+
+# Ordre de préférence des critères d'une correspondance directe : le numéro de
+# facture est le plus sûr, le nom du payeur le moins.
+_CRITERES_DIRECTS = (
+    ("numero_facture", "numéro de facture"),
+    ("nom_patient", "nom du patient"),
+    ("nom_payeur", "nom du payeur"),
+)
+
+
+def _propositions_directes(
+    ligne: LigneReleve, creances: list[CreanceOuverte]
+) -> list[Proposition]:
+    libelle = normaliser_libelle(ligne.libelle)
+    trouvees: list[tuple[int, int, Proposition]] = []
+    for position, creance in enumerate(creances):
+        if creance.solde <= 0 or creance.solde != ligne.montant:
+            continue
+        for rang, (champ, intitule) in enumerate(_CRITERES_DIRECTS):
+            valeur = getattr(creance, champ)
+            correspond = (
+                _contient_numero(libelle, valeur)
+                if champ == "numero_facture"
+                else _contient_mots(libelle, valeur)
+            )
+            if correspond:
+                explication = f"Même montant que la créance ; {intitule} dans le libellé"
+                trouvees.append(
+                    (
+                        rang,
+                        position,
+                        Proposition(
+                            TypeProposition.DIRECTE, (creance.identifiant,), None, explication
+                        ),
+                    )
+                )
+                break
+    trouvees.sort(key=lambda t: (t[0], t[1]))
+    return [proposition for _, _, proposition in trouvees]
+
+
+def _combinaison_la_plus_ancienne(
+    montants_centimes: list[int], cible: int
+) -> list[int] | None:
+    """Indices d'une combinaison de somme ``cible``, la plus ancienne possible.
+
+    Les montants sont classés du plus ancien au plus récent. Parmi toutes les
+    combinaisons exactes, on retient celle qui inclut la plus ancienne créance
+    possible, puis, à égalité, la suivante, etc. (ordre lexicographique sur
+    l'ancienneté) : déterministe, « les plus anciennes d'abord » (§7 règle 2).
+
+    Programmation dynamique sur la somme : ``atteignables[i]`` est un ensemble de
+    bits des sommes réalisables avec les montants ``i`` et suivants, borné à ``cible``.
+    """
+    n = len(montants_centimes)
+    masque = (1 << (cible + 1)) - 1
+    atteignables = [0] * (n + 1)
+    atteignables[n] = 1  # somme nulle
+    for i in range(n - 1, -1, -1):
+        atteignables[i] = (
+            atteignables[i + 1] | (atteignables[i + 1] << montants_centimes[i])
+        ) & masque
+    if not (atteignables[0] >> cible) & 1:
+        return None
+    retenus = []
+    reste = cible
+    for i, montant in enumerate(montants_centimes):
+        if reste == 0:
+            break
+        if montant <= reste and (atteignables[i + 1] >> (reste - montant)) & 1:
+            retenus.append(i)
+            reste -= montant
+    return retenus
+
+
+def _proposition_cpam(
+    ligne: LigneReleve, creances: list[CreanceOuverte], parametres: ParametresRapprochement
+) -> Proposition | None:
+    libelle = normaliser_libelle(ligne.libelle)
+    if not any(_contient_mots(libelle, motif) for motif in parametres.motifs_cpam):
+        return None
+    candidates = _par_anciennete(
+        c for c in creances if c.debiteur is TypeDebiteur.CPAM and c.solde > 0
+    )[: parametres.max_creances_combinaison]
+    if not candidates:
+        return None
+    cible = _en_centimes(ligne.montant, "montant de la ligne")
+    montants = [_en_centimes(c.solde, "solde") for c in candidates]
+    indices = _combinaison_la_plus_ancienne(montants, cible)
+    if not indices:
+        return None
+    retenues = tuple(candidates[i].identifiant for i in indices)
+    explication = (
+        f"Virement de l'Assurance Maladie : {len(retenues)} créance(s) CPAM dont la somme "
+        "égale le montant, les plus anciennes d'abord"
+    )
+    return Proposition(TypeProposition.CPAM_GROUPEE, retenues, None, explication)
+
+
+def proposer(
+    ligne: LigneReleve,
+    creances: Iterable[CreanceOuverte],
+    remises: Iterable[RemiseOuverte],
+    parametres: ParametresRapprochement,
+) -> tuple[Proposition, ...]:
+    """Propositions de rapprochement d'une ligne du relevé, la meilleure d'abord (§7).
+
+    1. Correspondances directes : même montant et libellé citant le numéro de facture,
+       le nom du patient ou celui du payeur, en mots entiers.
+    2. Virement CPAM : combinaison de créances CPAM ouvertes de même somme.
+    3. Remise de chèques : même montant que le total d'une remise ouverte.
+    Tuple vide : la ligne va dans la file « à expliquer » (règle 5). Un montant négatif
+    ou nul ne produit jamais de proposition.
+    """
+    creances = list(creances)
+    remises = list(remises)
+    if exiger_decimal(ligne.montant, "montant") <= 0:
+        return ()
+
+    propositions = _propositions_directes(ligne, creances)
+
+    cpam = _proposition_cpam(ligne, creances, parametres)
+    if cpam is not None and all(p.creances != cpam.creances for p in propositions):
+        propositions.append(cpam)
+
+    for remise in sorted(remises, key=lambda r: r.date):
+        if remise.total > 0 and remise.total == ligne.montant:
+            propositions.append(
+                Proposition(
+                    TypeProposition.REMISE_CHEQUES,
+                    (),
+                    remise.identifiant,
+                    "Même montant que le total de la remise de chèques",
+                )
+            )
+    return tuple(propositions)
+
+
+@dataclass(frozen=True)
+class Repartition:
+    """Imputation d'un paiement : montant affecté à chaque créance, et trop-perçu."""
+
+    allocations: tuple[tuple[Hashable, Decimal], ...]
+    trop_percu: Decimal
+
+
+def repartir_paiement(
+    montant: Decimal, creances_ordonnees: Iterable[CreanceOuverte]
+) -> Repartition:
+    """Impute ``montant`` sur les créances dans l'ordre donné (§7 Rapprochement, règle 4).
+
+    Chaque créance reçoit au plus son solde ; une créance partiellement payée garde le
+    reste ouvert ; l'excédent devient un trop-perçu à traiter.
+    """
+    reste = exiger_decimal(montant, "montant")
+    if reste < 0:
+        raise ValueError("montant ne peut pas être négatif")
+    allocations = []
+    for creance in creances_ordonnees:
+        if reste <= 0:
+            break
+        if creance.solde <= 0:
+            continue
+        impute = min(reste, creance.solde)
+        allocations.append((creance.identifiant, impute))
+        reste -= impute
+    return Repartition(tuple(allocations), reste if reste > 0 else ZERO)

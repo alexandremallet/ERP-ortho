@@ -10,6 +10,8 @@ from decimal import Decimal
 
 import pytest
 
+from regles.rapprochement import ParametresRapprochement
+from regles.relances import CalendrierRelance, Canal, CodeEtape, EtapeCalendrier
 from regles.tarifs import GrilleTarifaire, PartsActe
 
 BILAN_INITIAL = Decimal("33.99")
@@ -59,4 +61,44 @@ def parts_fno_bilan() -> PartsActe:
         tarif=Decimal("88.37"),
         part_obligatoire=Decimal("53.02"),
         ticket_moderateur=Decimal("35.35"),
+    )
+
+
+# --- Lot 4 : relances et rapprochement (brief §7 « Calendrier de relance »,
+# « Règles de relance », « Rapprochement ») ------------------------------------------
+
+
+@pytest.fixture
+def calendrier_relance() -> CalendrierRelance:
+    """Calendrier proposé par le brief (§7) : J+30, J+45, J+60, J+75, J+90.
+
+    Échéance à 30 jours, mise en demeure à 15 jours, seuil de 8,32 € (coût Pingen d'un
+    recommandé avec avis de réception, §7 règle 5). Écart minimal de 7 jours entre deux
+    étapes : valeur de test, absente du brief (rythme de la revue hebdomadaire).
+    """
+    return CalendrierRelance(
+        echeance_jours=30,
+        etapes=(
+            EtapeCalendrier(CodeEtape.RELANCE_1, 30, (Canal.EMAIL, Canal.SMS), "courtois"),
+            EtapeCalendrier(CodeEtape.RELANCE_2, 45, (Canal.EMAIL, Canal.SMS), "ferme"),
+            EtapeCalendrier(
+                CodeEtape.RELANCE_3, 60, (Canal.COURRIER_SIMPLE, Canal.TACHE_APPEL)
+            ),
+            EtapeCalendrier(
+                CodeEtape.MISE_EN_DEMEURE, 75, (Canal.RECOMMANDE_AR, Canal.EMAIL)
+            ),
+            EtapeCalendrier(CodeEtape.FIN_AMIABLE, 90, (Canal.TACHE_DECISION,)),
+        ),
+        delai_mise_en_demeure_jours=15,
+        seuil_mise_en_demeure=Decimal("8.32"),
+        ecart_minimal_jours=7,
+    )
+
+
+@pytest.fixture
+def parametres_rapprochement() -> ParametresRapprochement:
+    """Motifs de libellé d'un virement de l'Assurance Maladie : valeurs de test."""
+    return ParametresRapprochement(
+        motifs_cpam=("CPAM", "C.P.A.M.", "ASSURANCE MALADIE"),
+        max_creances_combinaison=40,
     )
