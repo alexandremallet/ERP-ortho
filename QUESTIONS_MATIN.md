@@ -48,7 +48,26 @@ j'applique la décision et je déplace la question dans « Traitées ».
 
 ## Décisions provisoires prises cette nuit
 
-_(complété au fil de la nuit)_
+Toutes marquées `# DÉCISION PROVISOIRE` dans le code et faciles à changer.
+
+- **P1 — Bascule E → F jamais automatique.** Le brief §6.3 dit que l'application
+  « propose » de facturer le payeur après le second délai. Le circuit ne passe donc à F
+  que si l'utilisatrice l'a validé (`bascule_payeur_decidee`). `regles/circuits.py`.
+- **P2 — ALD en accès direct.** Sans ordonnance, il n'y a pas de zone ALD à comparer à la
+  fiche. Provisoirement : fiche « oui » + soin déclaré en rapport → circuit C ; fiche
+  « non » → D ; fiche « inconnue » → E (ALD à préciser). `regles/circuits.py`.
+- **P3 — IFN et IFS possibles en même temps** (acte AMO 15,6/15,7 dans les 35 jours après
+  une hospitalisation) : IFN retenue. Montants identiques aujourd'hui (4 €).
+  `regles/deplacement.py`.
+- **P4 — Indemnités de déplacement en circuit D** : 60 % CPAM, 40 % payeur, comme proposé
+  au brief §7 (question déjà listée au §14). Paramètre `taux_part_obligatoire_indemnites`.
+- **P5 — Clé de session Django** dans `%LOCALAPPDATA%\OrthoGestion\cle_session.txt`
+  (hors dépôt), en attendant le gestionnaire d'identifiants de Windows. `config/settings.py`.
+- **P6 — Codes de nomenclature.** La NGAP n'a pas de code d'acte et un même coefficient de
+  renouvellement (23,79) sert à deux bilans : j'ai créé des codes internes lisibles
+  (`BILAN_OMF_ORALITE`, `REEDUC_DYSPHAGIES`…). `apps/actes/donnees/grille_fno_2026-02-23.json`.
+- **P7 — Grille tarifaire d'amorçage.** Transcrite depuis l'affiche FNO citée au brief ;
+  à relire contre la source avant tout usage réel.
 
 ## Traitées
 

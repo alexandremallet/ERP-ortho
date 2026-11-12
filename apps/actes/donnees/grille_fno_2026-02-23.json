@@ -1,0 +1,372 @@
+{
+  "_commentaire": "Données d'amorçage de la nomenclature et des tarifs. Transcription de l'affiche FNO « Régime général », tarifs en vigueur au 23 février 2026. À relire contre la source avant usage réel : la mise à jour des tarifs se valide à la main (brief §7, Tarifs, règle 6).",
+  "source": "https://fno.fr/wp-content/uploads/2026/03/AffichesNGAP-RegimeGeneral-2026.pdf",
+  "date_effet": "2026-02-23",
+  "valeur_lettre_cle_amo": "2.60",
+  "indemnites": {
+    "ifd": "2.50",
+    "ifn": "4.00",
+    "ifs": "4.00",
+    "tarif_km_plaine": "0.38",
+    "tarif_km_montagne": "0.61",
+    "tarif_km_pied_ski": "3.35"
+  },
+  "coefficients_ifn": [
+    "15.6",
+    "15.7"
+  ],
+  "duree_ifs_jours": 35,
+  "taux_part_obligatoire": "0.60",
+  "parametres_hors_grille": {
+    "_commentaire": "Valeurs issues du brief, pas de l'affiche FNO.",
+    "abattement_km": "4",
+    "taux_part_obligatoire_indemnites": "0.60"
+  },
+  "actes": [
+    {
+      "code": "BILAN_PREVENTION",
+      "libelle": "Bilan de prévention et d’accompagnement parental",
+      "type": "bilan",
+      "coefficient": "20",
+      "tarif": "52.00",
+      "part_obligatoire": "31.20",
+      "ticket_moderateur": "20.80",
+      "renouvellement": null
+    },
+    {
+      "code": "BILAN_DEGLUTITION_VTT",
+      "libelle": "Bilan de la déglutition et des fonctions vélo-tubo-tympaniques",
+      "type": "bilan",
+      "coefficient": "26",
+      "tarif": "67.60",
+      "part_obligatoire": "40.56",
+      "ticket_moderateur": "27.04",
+      "renouvellement": {
+        "coefficient": "18.2",
+        "tarif": "47.32",
+        "part_obligatoire": "28.39",
+        "ticket_moderateur": "18.93"
+      }
+    },
+    {
+      "code": "BILAN_PHONATION",
+      "libelle": "Bilan de la phonation",
+      "type": "bilan",
+      "coefficient": "33.98",
+      "tarif": "88.35",
+      "part_obligatoire": "53.01",
+      "ticket_moderateur": "35.34",
+      "renouvellement": {
+        "coefficient": "23.79",
+        "tarif": "61.85",
+        "part_obligatoire": "37.11",
+        "ticket_moderateur": "24.74"
+      }
+    },
+    {
+      "code": "BILAN_OMF_ORALITE",
+      "libelle": "Bilan des fonctions oro-myo-faciales et de l’oralité",
+      "type": "bilan",
+      "coefficient": "33.99",
+      "tarif": "88.37",
+      "part_obligatoire": "53.02",
+      "ticket_moderateur": "35.35",
+      "renouvellement": {
+        "coefficient": "23.79",
+        "tarif": "61.85",
+        "part_obligatoire": "37.11",
+        "ticket_moderateur": "24.74"
+      }
+    },
+    {
+      "code": "BILAN_LANGAGE_ORAL",
+      "libelle": "Bilan de la communication et du langage oral et/ou bilan d’aptitudes à l’acquisition de la communication et du langage écrit",
+      "type": "bilan",
+      "coefficient": "34.01",
+      "tarif": "88.43",
+      "part_obligatoire": "53.06",
+      "ticket_moderateur": "35.37",
+      "renouvellement": {
+        "coefficient": "23.81",
+        "tarif": "61.91",
+        "part_obligatoire": "37.15",
+        "ticket_moderateur": "24.76"
+      }
+    },
+    {
+      "code": "BILAN_LANGAGE_ECRIT",
+      "libelle": "Bilan de la communication et du langage écrit",
+      "type": "bilan",
+      "coefficient": "34.02",
+      "tarif": "88.45",
+      "part_obligatoire": "53.07",
+      "ticket_moderateur": "35.38",
+      "renouvellement": {
+        "coefficient": "23.81",
+        "tarif": "61.91",
+        "part_obligatoire": "37.15",
+        "ticket_moderateur": "24.76"
+      }
+    },
+    {
+      "code": "BILAN_COGNITION_MATH",
+      "libelle": "Bilan de la cognition mathématique (troubles du calcul, troubles du raisonnement logico-mathématique…)",
+      "type": "bilan",
+      "coefficient": "34.03",
+      "tarif": "88.48",
+      "part_obligatoire": "53.09",
+      "ticket_moderateur": "35.39",
+      "renouvellement": {
+        "coefficient": "23.82",
+        "tarif": "61.93",
+        "part_obligatoire": "37.16",
+        "ticket_moderateur": "24.77"
+      }
+    },
+    {
+      "code": "BILAN_NEUROLOGIQUE",
+      "libelle": "Bilan des troubles d’origine neurologique",
+      "type": "bilan",
+      "coefficient": "39.99",
+      "tarif": "103.97",
+      "part_obligatoire": "62.38",
+      "ticket_moderateur": "41.59",
+      "renouvellement": {
+        "coefficient": "27.99",
+        "tarif": "72.77",
+        "part_obligatoire": "43.66",
+        "ticket_moderateur": "29.11"
+      }
+    },
+    {
+      "code": "BILAN_FLUENCE",
+      "libelle": "Bilan des bégaiements et des autres troubles de la fluence",
+      "type": "bilan",
+      "coefficient": "40.01",
+      "tarif": "104.03",
+      "part_obligatoire": "62.42",
+      "ticket_moderateur": "41.61",
+      "renouvellement": {
+        "coefficient": "28.01",
+        "tarif": "72.83",
+        "part_obligatoire": "43.70",
+        "ticket_moderateur": "29.13"
+      }
+    },
+    {
+      "code": "BILAN_HANDICAP",
+      "libelle": "Bilan de la communication et du langage dans le cadre des handicaps moteur, sensoriel et/ou déficiences intellectuelles, des paralysies cérébrales, des troubles du spectre de l’autisme, des maladies génétiques, et de la surdité",
+      "type": "bilan",
+      "coefficient": "40.02",
+      "tarif": "104.05",
+      "part_obligatoire": "62.43",
+      "ticket_moderateur": "41.62",
+      "renouvellement": {
+        "coefficient": "28.01",
+        "tarif": "72.83",
+        "part_obligatoire": "43.70",
+        "ticket_moderateur": "29.13"
+      }
+    },
+    {
+      "code": "REEDUC_ARTICULATION",
+      "libelle": "Rééducation des troubles de l’articulation, par séance",
+      "type": "seance",
+      "coefficient": "9.7",
+      "tarif": "25.22",
+      "part_obligatoire": "15.13",
+      "ticket_moderateur": "10.09",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_DEGLUTITION_DYSFONCTIONNELLE",
+      "libelle": "Rééducation de la déglutition dysfonctionnelle, par séance",
+      "type": "seance",
+      "coefficient": "9.8",
+      "tarif": "25.48",
+      "part_obligatoire": "15.29",
+      "ticket_moderateur": "10.19",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_VTT",
+      "libelle": "Rééducation vélo-tubo-tympanique, par séance",
+      "type": "seance",
+      "coefficient": "9.9",
+      "tarif": "25.74",
+      "part_obligatoire": "15.44",
+      "ticket_moderateur": "10.30",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_VOIX",
+      "libelle": "Rééducation des troubles de la voix d’origine organique ou fonctionnelle, et les dyskinésies laryngées, par séance",
+      "type": "seance",
+      "coefficient": "11.4",
+      "tarif": "29.64",
+      "part_obligatoire": "17.78",
+      "ticket_moderateur": "11.86",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_DYSPHAGIES",
+      "libelle": "Rééducation des dysphagies, par séance",
+      "type": "seance",
+      "coefficient": "12.8",
+      "tarif": "33.28",
+      "part_obligatoire": "19.97",
+      "ticket_moderateur": "13.31",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_OMF_ORALITE",
+      "libelle": "Rééducation des anomalies des fonctions oro-myo-faciales et de l’oralité, par séance",
+      "type": "seance",
+      "coefficient": "13.5",
+      "tarif": "35.10",
+      "part_obligatoire": "21.06",
+      "ticket_moderateur": "14.04",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_VOIX_TUMORALE",
+      "libelle": "Éducation et rééducation de la voix dans le cadre de pathologies tumorales (dont voix oro-œsophagiennes et/ou trachéo-œsophagienne, avec ou sans prothèse phonatoire), par séance",
+      "type": "seance",
+      "coefficient": "13",
+      "tarif": "33.80",
+      "part_obligatoire": "20.28",
+      "ticket_moderateur": "13.52",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_LANGAGE_ECRIT",
+      "libelle": "Rééducation des troubles de la communication et du langage écrit (dont dyslexie et dysorthographie), par séance",
+      "type": "seance",
+      "coefficient": "11.6",
+      "tarif": "30.16",
+      "part_obligatoire": "18.10",
+      "ticket_moderateur": "12.06",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_COGNITION_MATH",
+      "libelle": "Rééducation des troubles de la cognition mathématique (dyscalculie, troubles du raisonnement logico-mathématique…), par séance",
+      "type": "seance",
+      "coefficient": "11.7",
+      "tarif": "30.42",
+      "part_obligatoire": "18.25",
+      "ticket_moderateur": "12.17",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_GRAPHISME",
+      "libelle": "Rééducation des troubles du graphisme et de l’écriture (dont dysgraphie), par séance",
+      "type": "seance",
+      "coefficient": "11.5",
+      "tarif": "29.90",
+      "part_obligatoire": "17.94",
+      "ticket_moderateur": "11.96",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_LANGAGE_ORAL",
+      "libelle": "Rééducation des retards de parole, des troubles de la communication et du langage oral, par séance",
+      "type": "seance",
+      "coefficient": "12.1",
+      "tarif": "31.46",
+      "part_obligatoire": "18.88",
+      "ticket_moderateur": "12.58",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_LANGAGE_ORAL_3_6_ANS",
+      "libelle": "Rééducation des retards de parole, des troubles de la communication et du langage oral, par séance (de 3 à 6 ans inclus)",
+      "type": "seance",
+      "coefficient": "12.6",
+      "tarif": "32.76",
+      "part_obligatoire": "19.66",
+      "ticket_moderateur": "13.10",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_FLUENCE",
+      "libelle": "Rééducation des bégaiements et des autres troubles de la fluence, par séance",
+      "type": "seance",
+      "coefficient": "12.2",
+      "tarif": "31.72",
+      "part_obligatoire": "19.03",
+      "ticket_moderateur": "12.69",
+      "renouvellement": null
+    },
+    {
+      "code": "READAPT_SURDITE_ACQUISE",
+      "libelle": "Réadaptation à la communication dans les surdités acquises appareillées et/ou éducation à la pratique de la lecture labiale, par séance",
+      "type": "seance",
+      "coefficient": "12",
+      "tarif": "31.20",
+      "part_obligatoire": "18.72",
+      "ticket_moderateur": "12.48",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_HANDICAP",
+      "libelle": "Éducation ou rééducation de la communication et du langage dans les handicaps moteur, sensoriel et/ou les déficiences intellectuelles (inclus paralysie cérébrale, troubles du spectre de l’autisme et maladies génétiques), par séance",
+      "type": "seance",
+      "coefficient": "13.8",
+      "tarif": "35.88",
+      "part_obligatoire": "21.53",
+      "ticket_moderateur": "14.35",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_NEUROLOGIQUE",
+      "libelle": "Rééducation et/ou maintien et/ou adaptation des fonctions de communication, du langage, des troubles cognitivo-linguistiques et des fonctions oro-myo-faciales chez les patients atteints de pathologies neurologiques, par séance",
+      "type": "seance",
+      "coefficient": "15.7",
+      "tarif": "40.82",
+      "part_obligatoire": "24.49",
+      "ticket_moderateur": "16.33",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_NEURODEGENERATIF",
+      "libelle": "Rééducation et/ou maintien et/ou adaptation des fonctions de communication, du langage, des troubles cognitivo-linguistiques et des fonctions oro-myo-faciales chez les patients atteints de pathologies neuro-dégénératives, par séance",
+      "type": "seance",
+      "coefficient": "15.6",
+      "tarif": "40.56",
+      "part_obligatoire": "24.34",
+      "ticket_moderateur": "16.22",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_TND_DYSPHASIES",
+      "libelle": "Rééducation des troubles de la communication et du langage oral dans le cadre des troubles du neurodéveloppement (dysphasies), par séance",
+      "type": "seance",
+      "coefficient": "14",
+      "tarif": "36.40",
+      "part_obligatoire": "21.84",
+      "ticket_moderateur": "14.56",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_SURDITE",
+      "libelle": "Démutisation, rééducation ou conservation de la communication, du langage et de la parole dans les surdités appareillées ou non, y compris en cas d’implantation cochléaire, par séance",
+      "type": "seance",
+      "coefficient": "15.4",
+      "tarif": "40.04",
+      "part_obligatoire": "24.02",
+      "ticket_moderateur": "16.02",
+      "renouvellement": null
+    },
+    {
+      "code": "REEDUC_GROUPE",
+      "libelle": "Rééducation nécessitant des techniques de groupe, par séance et par patient, quel que soit le libellé",
+      "type": "seance",
+      "coefficient": "9",
+      "tarif": "23.40",
+      "part_obligatoire": "14.04",
+      "ticket_moderateur": "9.36",
+      "renouvellement": null
+    }
+  ]
+}

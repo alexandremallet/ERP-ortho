@@ -1,0 +1,423 @@
+"""Référentiels (brief §6.1 et §8) : lieux, entités de facturation, contacts, patients.
+
+Règle transversale : on archive, on ne supprime jamais (brief §3 et §7 « Données »).
+"""
+from django.core.exceptions import ValidationError
+from django.core.validators import RegexValidator
+from django.db import models
+from django.db.models import Q
+from django.utils import timezone
+
+from .normalisation import cle
+
+
+class ArchivableQuerySet(models.QuerySet):
+    def actifs(self):
+        return self.filter(archive_le__isnull=True)
+
+    def archives(self):
+        return self.filter(archive_le__isnull=False)
+
+    def delete(self):
+        raise ValidationError("On archive, on ne supprime jamais.")
+
+
+class Archivable(models.Model):
+    """Base des objets qui s'archivent et gardent leur historique."""
+
+    archive_le = models.DateTimeField("archivé le", null=True, blank=True, editable=False)
+    cree_le = models.DateTimeField("créé le", auto_now_add=True)
+    modifie_le = models.DateTimeField("modifié le", auto_now=True)
+
+    objects = ArchivableQuerySet.as_manager()
+
+    class Meta:
+        abstract = True
+
+    @property
+    def est_archive(self) -> bool:
+        return self.archive_le is not None
+
+    def archiver(self):
+        if self.archive_le is None:
+            self.archive_le = timezone.now()
+            self.save(update_fields=["archive_le", "modifie_le"])
+
+    def desarchiver(self):
+        if self.archive_le is not None:
+            self.archive_le = None
+            self.save(update_fields=["archive_le", "modifie_le"])
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("On archive, on ne supprime jamais.")
+
+
+# --- Lieux -----------------------------------------------------------------
+
+
+class TypeLieu(models.TextChoices):
+    EHPAD = "ehpad", "EHPAD"
+    ESAD = "esad", "ESAD"
+    SSIAD = "ssiad", "SSIAD"
+    SMR = "smr", "SMR"
+    CLINIQUE = "clinique", "Clinique"
+    HOPITAL = "hopital", "Hôpital"
+    DOMICILE = "domicile", "Domicile"
+    AUTRE = "autre", "Autre"
+
+
+class ModeFacturation(models.TextChoices):
+    """Mêmes valeurs que `regles.circuits.ModeFacturationLieu`."""
+
+    ASSURANCE_MALADIE = "assurance_maladie", "Assurance Maladie"
+    ETABLISSEMENT_PAR_PATIENT = "etablissement_par_patient", "Établissement, facture par patient"
+    ETABLISSEMENT_MENSUEL = "etablissement_mensuel", "Établissement, facture mensuelle"
+
+
+class Lieu(Archivable):
+    """Établissement ou domicile individuel où se déroulent les visites."""
+
+    nom_affichage = models.CharField("nom d'affichage", max_length=200)
+    nom_simple = models.CharField("nom simple", max_length=120, blank=True)
+    type = models.CharField(max_length=20, choices=TypeLieu.choices, default=TypeLieu.EHPAD)
+    telephone = models.CharField("téléphone", max_length=30, blank=True)
+    adresse_ligne1 = models.CharField("adresse", max_length=200, blank=True)
+    adresse_ligne2 = models.CharField("complément d'adresse", max_length=200, blank=True)
+    code_postal = models.CharField(max_length=10, blank=True)
+    ville = models.CharField(max_length=120, blank=True)
+    email = models.EmailField("e-mail", blank=True)
+    email_facturation = models.EmailField("e-mail de facturation", blank=True)
+    mode_facturation = models.CharField(
+        "mode de facturation",
+        max_length=30,
+        choices=ModeFacturation.choices,
+        default=ModeFacturation.ASSURANCE_MALADIE,
+    )
+    km_aller_retour = models.DecimalField(
+        "distance aller-retour (km)", max_digits=6, decimal_places=1, null=True, blank=True
+    )
+    notes = models.TextField(blank=True)
+    cle_rapprochement = models.CharField(max_length=260, editable=False, db_index=True)
+
+    class Meta:
+        verbose_name = "lieu"
+        verbose_name_plural = "lieux"
+        ordering = ["nom_affichage"]
+
+    def __str__(self):
+        return self.nom_affichage
+
+    def calculer_cle(self) -> str:
+        return f"{cle(self.nom_simple or self.nom_affichage)}|{cle(self.code_postal)}"
+
+    def save(self, *args, **kwargs):
+        self.cle_rapprochement = self.calculer_cle()
+        if kwargs.get("update_fields") is not None:
+            kwargs["update_fields"] = {*kwargs["update_fields"], "cle_rapprochement"}
+        super().save(*args, **kwargs)
+
+    @property
+    def en_dotation_globale(self) -> bool:
+        return self.mode_facturation != ModeFacturation.ASSURANCE_MALADIE
+
+
+class EntiteFacturation(Archivable):
+    """Destinataire de facture d'un lieu : un site peut en porter plusieurs (EHPAD, SMR)."""
+
+    lieu = models.ForeignKey(Lieu, on_delete=models.PROTECT, related_name="entites")
+    nom = models.CharField(max_length=200)
+    email_facturation = models.EmailField("e-mail de facturation", blank=True)
+    adresse_ligne1 = models.CharField("adresse", max_length=200, blank=True)
+    adresse_ligne2 = models.CharField("complément d'adresse", max_length=200, blank=True)
+    code_postal = models.CharField(max_length=10, blank=True)
+    ville = models.CharField(max_length=120, blank=True)
+
+    class Meta:
+        verbose_name = "entité de facturation"
+        verbose_name_plural = "entités de facturation"
+        ordering = ["lieu", "nom"]
+        constraints = [
+            models.UniqueConstraint(fields=["lieu", "nom"], name="entite_unique_par_lieu"),
+        ]
+
+    def __str__(self):
+        return f"{self.lieu} — {self.nom}"
+
+
+# --- Contacts ----------------------------------------------------------------
+
+
+class TypeContact(models.TextChoices):
+    MEDECIN = "medecin", "Médecin"
+    IDEC = "idec", "IDEC"
+    INFIRMIERE = "infirmiere", "Infirmière"
+    AIDANT = "aidant", "Aidant"
+    TUTEUR_CURATEUR = "tuteur_curateur", "Tuteur ou curateur"
+    SECRETARIAT = "secretariat", "Secrétariat"
+    DIETETICIENNE = "dieteticienne", "Diététicienne"
+    AUTRE = "autre", "Autre"
+
+
+class Canal(models.TextChoices):
+    NON_PRECISE = "", "Non précisé"
+    EMAIL = "email", "E-mail"
+    APICRYPT = "apicrypt", "Apicrypt"
+    MSSANTE = "mssante", "MSSanté"
+    COURRIER = "courrier", "Courrier"
+    TELEPHONE = "telephone", "Téléphone"
+
+
+valider_rpps = RegexValidator(r"^\d{11}$", "Le numéro RPPS compte 11 chiffres.")
+valider_adeli = RegexValidator(r"^\d{9}$", "Le numéro ADELI compte 9 chiffres.")
+valider_nir = RegexValidator(r"^\d{15}$", "Le numéro de sécurité sociale compte 15 chiffres.")
+
+
+class Contact(Archivable):
+    """Médecin, IDEC, aidant, tuteur, secrétariat… rattaché à zéro, un ou plusieurs lieux."""
+
+    type = models.CharField(max_length=20, choices=TypeContact.choices, default=TypeContact.AUTRE)
+    civilite = models.CharField("civilité", max_length=20, blank=True)
+    nom = models.CharField(max_length=120)
+    prenom = models.CharField("prénom", max_length=120, blank=True)
+    email = models.EmailField("e-mail", blank=True)
+    adresse_apicrypt = models.EmailField("adresse Apicrypt", blank=True)
+    adresse_mssante = models.EmailField("adresse MSSanté", blank=True)
+    telephone_portable = models.CharField("téléphone portable", max_length=30, blank=True)
+    telephone_fixe = models.CharField("téléphone fixe", max_length=30, blank=True)
+    telephone_secretariat = models.CharField("téléphone du secrétariat", max_length=30, blank=True)
+    adresse_numero = models.CharField("numéro", max_length=20, blank=True)
+    adresse_rue = models.CharField("rue", max_length=200, blank=True)
+    adresse_complement = models.CharField("complément d'adresse", max_length=200, blank=True)
+    code_postal = models.CharField(max_length=10, blank=True)
+    ville = models.CharField(max_length=120, blank=True)
+    rpps = models.CharField("RPPS", max_length=11, blank=True, validators=[valider_rpps])
+    adeli = models.CharField("ADELI", max_length=9, blank=True, validators=[valider_adeli])
+    canal_prefere = models.CharField(
+        "canal préféré", max_length=20, choices=Canal.choices, blank=True, default=Canal.NON_PRECISE
+    )
+    notes = models.TextField(blank=True)
+    lieux = models.ManyToManyField(Lieu, through="ContactLieu", related_name="contacts", blank=True)
+    cle_rapprochement = models.CharField(max_length=300, editable=False, db_index=True)
+
+    class Meta:
+        verbose_name = "contact"
+        ordering = ["nom", "prenom"]
+
+    def __str__(self):
+        return f"{self.nom.upper()} {self.prenom}".strip()
+
+    def calculer_cle(self) -> str:
+        return f"{self.type}|{cle(self.nom)}|{cle(self.prenom)}"
+
+    def save(self, *args, **kwargs):
+        self.cle_rapprochement = self.calculer_cle()
+        if kwargs.get("update_fields") is not None:
+            kwargs["update_fields"] = {*kwargs["update_fields"], "cle_rapprochement"}
+        super().save(*args, **kwargs)
+
+    @property
+    def a_adresse_postale(self) -> bool:
+        return bool(self.adresse_rue and self.code_postal and self.ville)
+
+    @property
+    def joignable_comme_payeur(self) -> bool:
+        """Un payeur doit avoir un e-mail ou une adresse postale (brief §6.1)."""
+        return bool(self.email) or self.a_adresse_postale
+
+    @property
+    def joignable_comme_medecin(self) -> bool:
+        """Un médecin doit avoir un e-mail ou une adresse Apicrypt (brief §6.1)."""
+        return bool(self.email or self.adresse_apicrypt)
+
+
+class ContactLieu(models.Model):
+    """Rattachement d'un contact à un lieu (plusieurs-à-plusieurs)."""
+
+    contact = models.ForeignKey(Contact, on_delete=models.PROTECT, related_name="rattachements")
+    lieu = models.ForeignKey(Lieu, on_delete=models.PROTECT, related_name="rattachements")
+    fonction = models.CharField(max_length=120, blank=True)
+
+    class Meta:
+        verbose_name = "rattachement contact-lieu"
+        verbose_name_plural = "rattachements contact-lieu"
+        constraints = [
+            models.UniqueConstraint(fields=["contact", "lieu"], name="contact_unique_par_lieu"),
+        ]
+
+    def __str__(self):
+        return f"{self.contact} @ {self.lieu}"
+
+
+# --- Patients ----------------------------------------------------------------
+
+
+class ALD(models.TextChoices):
+    """Mêmes valeurs que `regles.circuits.ALDPatient`."""
+
+    OUI = "oui", "Oui"
+    NON = "non", "Non"
+    INCONNUE = "inconnue", "Inconnue"
+
+
+class MesureProtection(models.TextChoices):
+    AUCUNE = "", "Aucune"
+    TUTELLE = "tutelle", "Tutelle"
+    CURATELLE = "curatelle", "Curatelle"
+    HABILITATION_FAMILIALE = "habilitation_familiale", "Habilitation familiale"
+
+
+class Patient(Archivable):
+    nom = models.CharField(max_length=120)
+    prenom = models.CharField("prénom", max_length=120)
+    date_naissance = models.DateField("date de naissance", null=True, blank=True)
+    lieu_de_vie = models.ForeignKey(
+        Lieu, on_delete=models.PROTECT, related_name="patients", verbose_name="lieu de vie"
+    )
+    # DÉCISION PROVISOIRE : rattachement direct du patient à l'entité facturée (EHPAD ou
+    # SMR) quand le site en porte plusieurs — question ouverte du brief §14.
+    entite_facturation = models.ForeignKey(
+        EntiteFacturation,
+        on_delete=models.PROTECT,
+        related_name="patients",
+        null=True,
+        blank=True,
+        verbose_name="entité de facturation",
+    )
+    medecin_traitant = models.ForeignKey(
+        Contact,
+        on_delete=models.PROTECT,
+        related_name="patients_suivis",
+        null=True,
+        blank=True,
+        verbose_name="médecin traitant",
+        limit_choices_to={"type": TypeContact.MEDECIN},
+    )
+    prescripteur_habituel = models.ForeignKey(
+        Contact,
+        on_delete=models.PROTECT,
+        related_name="patients_prescrits",
+        null=True,
+        blank=True,
+        verbose_name="prescripteur habituel",
+        limit_choices_to={"type": TypeContact.MEDECIN},
+    )
+    ald = models.CharField("ALD", max_length=10, choices=ALD.choices, default=ALD.INCONNUE)
+    ald_date = models.DateField("date de l'ALD", null=True, blank=True)
+    mutuelle = models.CharField(max_length=120, blank=True)
+    mesure_protection = models.CharField(
+        "mesure de protection",
+        max_length=30,
+        choices=MesureProtection.choices,
+        blank=True,
+        default=MesureProtection.AUCUNE,
+    )
+    date_deces = models.DateField("date de décès", null=True, blank=True)
+    numero_securite_sociale = models.CharField(
+        "numéro de sécurité sociale", max_length=15, blank=True, validators=[valider_nir]
+    )
+    contacts = models.ManyToManyField(Contact, through="ContactPatient", related_name="patients", blank=True)
+    cle_rapprochement = models.CharField(max_length=300, editable=False, db_index=True)
+
+    class Meta:
+        verbose_name = "patient"
+        ordering = ["nom", "prenom"]
+
+    def __str__(self):
+        return self.reference
+
+    @property
+    def reference(self) -> str:
+        """« NOM Prénom » : la référence de paiement portée par chaque facture et message."""
+        return f"{self.nom.upper()} {self.prenom}".strip()
+
+    def calculer_cle(self) -> str:
+        naissance = self.date_naissance.isoformat() if self.date_naissance else ""
+        return f"{cle(self.nom)}|{cle(self.prenom)}|{naissance}"
+
+    def save(self, *args, **kwargs):
+        self.cle_rapprochement = self.calculer_cle()
+        if kwargs.get("update_fields") is not None:
+            kwargs["update_fields"] = {*kwargs["update_fields"], "cle_rapprochement"}
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        super().clean()
+        if self.entite_facturation_id and self.entite_facturation.lieu_id != self.lieu_de_vie_id:
+            raise ValidationError(
+                {"entite_facturation": "L'entité de facturation doit appartenir au lieu de vie."}
+            )
+
+    @property
+    def sous_protection(self) -> bool:
+        return bool(self.mesure_protection)
+
+    @property
+    def est_decede(self) -> bool:
+        return self.date_deces is not None
+
+    def payeur_par_defaut(self):
+        lien = self.liens_contacts.filter(payeur_par_defaut=True).select_related("contact").first()
+        return lien.contact if lien else None
+
+    def representant_legal(self):
+        lien = (
+            self.liens_contacts.filter(role=RoleContact.REPRESENTANT_LEGAL)
+            .select_related("contact")
+            .order_by("pk")
+            .first()
+        )
+        return lien.contact if lien else None
+
+    def destinataire_facture(self):
+        """Sous mesure de protection, facture et relances vont au représentant légal
+        (brief §7, règles de relance, règle 4) ; sinon au payeur par défaut."""
+        if self.sous_protection:
+            return self.representant_legal() or self.payeur_par_defaut()
+        return self.payeur_par_defaut()
+
+
+class RoleContact(models.TextChoices):
+    PAYEUR = "payeur", "Payeur"
+    AIDANT = "aidant", "Aidant"
+    REFERENT_FAMILIAL = "referent_familial", "Référent familial"
+    REPRESENTANT_LEGAL = "representant_legal", "Représentant légal"
+    SECRETARIAT_EHPAD = "secretariat_ehpad", "Secrétariat d'EHPAD"
+    AUTRE = "autre", "Autre"
+
+
+class ContactPatient(models.Model):
+    """Rôle d'un contact auprès d'un patient ; un seul payeur par défaut par patient."""
+
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="liens_contacts")
+    contact = models.ForeignKey(Contact, on_delete=models.PROTECT, related_name="liens_patients")
+    role = models.CharField("rôle", max_length=30, choices=RoleContact.choices)
+    payeur_par_defaut = models.BooleanField("payeur par défaut", default=False)
+    archive_le = models.DateTimeField("archivé le", null=True, blank=True, editable=False)
+
+    class Meta:
+        verbose_name = "contact du patient"
+        verbose_name_plural = "contacts du patient"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["patient", "contact", "role"], name="role_unique_par_contact_et_patient"
+            ),
+            models.UniqueConstraint(
+                fields=["patient"],
+                condition=Q(payeur_par_defaut=True),
+                name="un_seul_payeur_par_defaut",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.contact} — {self.get_role_display()} de {self.patient}"
+
+    def definir_payeur_par_defaut(self):
+        """Fait de ce lien le payeur par défaut, à la place de l'éventuel précédent."""
+        from django.db import transaction
+
+        with transaction.atomic():
+            ContactPatient.objects.filter(patient=self.patient, payeur_par_defaut=True).exclude(
+                pk=self.pk
+            ).update(payeur_par_defaut=False)
+            self.payeur_par_defaut = True
+            self.save(update_fields=["payeur_par_defaut"])
