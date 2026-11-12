@@ -1,5 +1,6 @@
 """Avertissements du tableau de bord : disque non chiffré, sauvegarde en retard (brief §10)."""
 from django.conf import settings
+from django.urls import reverse
 
 from apps.socle import horloge
 from apps.socle.avertissements import Avertissement
@@ -30,18 +31,22 @@ def disque_non_chiffre():
 def sauvegarde_en_retard():
     """Sauvegarde quotidienne : signale l'absence de destination ou un jour sans sauvegarde."""
     etat = service.lire_etat(settings.DATA_DIR)
+    url = reverse("sauvegarde:ecran")
     if etat.destination is None:
         return Avertissement(
             "alerte",
-            "Aucune sauvegarde n'est configurée. Branchez le support externe puis lancez "
-            "« manage.py sauvegarder --destination <dossier> ».",
+            "Aucune sauvegarde n'est configurée : branchez le support externe puis choisissez "
+            "le dossier de destination et la phrase secrète.",
+            url=url,
         )
     if service.sauvegarde_due(etat.derniere_reussie, horloge.maintenant()):
+        absent = "" if etat.destination.is_dir() else " Le support externe n'est pas branché."
         if etat.derniere_reussie is None:
-            return Avertissement("alerte", "Aucune sauvegarde n'a encore réussi.")
+            return Avertissement("alerte", f"Aucune sauvegarde n'a encore réussi.{absent}", url=url)
         return Avertissement(
             "attention",
             f"Dernière sauvegarde réussie le {etat.derniere_reussie:%d/%m/%Y à %H:%M} : "
-            "celle d'aujourd'hui reste à faire.",
+            f"celle d'aujourd'hui reste à faire.{absent}",
+            url=url,
         )
     return None

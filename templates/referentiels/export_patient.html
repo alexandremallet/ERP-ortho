@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block titre %}Exporter les données · {{ patient.reference }}{% endblock %}
+{% block contenu %}
+  <h1>Exporter les données de ce patient</h1>
+  <p class="sous-titre"><a href="{% url 'referentiels:patient' patient.pk %}">{{ patient.reference }}</a> · {{ patient.lieu_de_vie }}</p>
+
+  <section class="groupe-champs">
+    <h2>Ce que contient l'export</h2>
+    <p>Une archive zip qui répond à une demande d'accès : la fiche du patient et tout ce qui s'y
+      rattache (contacts et leurs rôles, actes, <strong>notes de séance</strong>, ordonnances,
+      demandes aux médecins, <strong>bilans et comptes rendus</strong>, factures, créances,
+      paiements, relances, envois), ainsi qu'une copie de chaque document rangé dans son dossier.</p>
+    <p><strong>L'archive contient des données de santé.</strong> Remettez-la au seul patient ou à
+      son représentant légal, par un moyen sûr, et ne la laissez pas dans un dossier partagé.</p>
+    <p class="aide">Les données des autres patients (facture mensuelle d'un établissement, courrier
+      groupé à un médecin) ne sont pas exportées. L'export est noté au journal d'audit.</p>
+  </section>
+
+  <form method="post" action="{% url 'referentiels:exporter_patient' patient.pk %}" class="groupe-champs">
+    {% csrf_token %}
+    {% if erreur %}<ul class="erreurs"><li>{{ erreur }}</li></ul>{% endif %}
+    <label class="libelle-case">
+      <input type="checkbox" name="confirmer" value="oui" required>
+      <span>Je confirme l'export complet des données de ce patient, données de santé comprises.</span>
+    </label>
+    <button type="submit" class="bouton bouton-principal">Télécharger l'archive</button>
+    <a class="bouton" href="{% url 'referentiels:patient' patient.pk %}">Annuler</a>
+  </form>
+{% endblock %}

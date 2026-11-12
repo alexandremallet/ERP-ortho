@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block titre %}Sauvegarde{% endblock %}
+{% block contenu %}
+  <h1>Sauvegarde</h1>
+  <p class="aide">Chaque jour, au démarrage puis tant que l'application est ouverte, la base et
+    les documents sont copiés, chiffrés, sur le support externe choisi ci-dessous, puis relus.
+    Rien ne part sur Internet.</p>
+
+  <section class="groupe-champs" id="etat">
+    <h2>Dernière sauvegarde</h2>
+    {% if derniere %}
+      <p>Réussie le <strong>{{ derniere|date:"d/m/Y à H:i" }}</strong>{% if dernier_fichier %} · fichier <code>{{ dernier_fichier }}</code>{% endif %}.</p>
+      {% if due %}<p class="erreurs">Celle d'aujourd'hui reste à faire.</p>{% endif %}
+    {% else %}
+      <p class="erreurs">Aucune sauvegarde n'a encore réussi.</p>
+    {% endif %}
+    <form method="post" action="{% url 'sauvegarde:maintenant' %}">
+      {% csrf_token %}
+      <button type="submit" class="bouton bouton-principal">Sauvegarder maintenant</button>
+    </form>
+  </section>
+
+  <section class="groupe-champs" id="destination">
+    <h2>Choisir le dossier de destination</h2>
+    {% if destination %}
+      <p>Dossier mémorisé : <code>{{ destination }}</code> —
+        {% if destination_presente %}<strong>présent</strong>{% else %}<strong class="erreurs">absent : le support externe est-il branché ?</strong>{% endif %}</p>
+      {% if meme_disque %}<p class="erreurs">Ce dossier est sur le même disque que les données : choisissez un support externe.</p>{% endif %}
+    {% else %}
+      <p class="erreurs">Aucun dossier choisi : aucune sauvegarde ne peut se faire.</p>
+    {% endif %}
+    <form method="post" action="{% url 'sauvegarde:destination' %}">
+      {% csrf_token %}
+      {% include "socle/_formulaire.html" with form=form_destination %}
+      <button type="submit" class="bouton bouton-principal">Enregistrer ce dossier</button>
+    </form>
+  </section>
+
+  <section class="groupe-champs" id="phrase">
+    <h2>Définir la phrase secrète</h2>
+    {% if etat_phrase == "definie" %}
+      <p>Phrase secrète : <strong>définie</strong>, rangée dans le gestionnaire d'identifiants de Windows.</p>
+    {% elif etat_phrase == "indisponible" %}
+      <p class="erreurs">Le gestionnaire d'identifiants de Windows ne répond pas : impossible de savoir si la phrase est définie.</p>
+    {% else %}
+      <p class="erreurs">Phrase secrète : <strong>non définie</strong>. Aucune sauvegarde ne peut se faire.</p>
+    {% endif %}
+    <p class="champ champ-vide-important"><strong>Sans cette phrase, les sauvegardes sont illisibles : notez-la hors du poste.</strong></p>
+    <form method="post" action="{% url 'sauvegarde:phrase' %}" autocomplete="off">
+      {% csrf_token %}
+      {% include "socle/_formulaire.html" with form=form_phrase %}
+      <button type="submit" class="bouton bouton-principal">Enregistrer la phrase</button>
+    </form>
+  </section>
+
+  <section class="groupe-champs" id="restauration">
+    <h2>Restaurer une sauvegarde</h2>
+    <ol>
+      <li>Branchez le support externe et repérez le fichier <code>ortho-sauvegarde-….orthosav</code> voulu.</li>
+      <li>Dans le dossier du logiciel, lancez : <code>.venv\Scripts\python.exe {{ commande_restauration }}</code>,
+        avec un <code>DOSSIER</code> vide ou inexistant : la restauration n'écrase jamais des données.</li>
+      <li>Saisissez la phrase secrète quand elle est demandée. Chaque fichier est vérifié par son empreinte.</li>
+      <li>Faites pointer la variable <code>ORTHO_DATA_DIR</code> vers ce dossier, puis relancez l'application.</li>
+    </ol>
+  </section>
+{% endblock %}

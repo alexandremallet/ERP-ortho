@@ -51,5 +51,8 @@ def test_handle_migre_puis_sert_sans_navigateur(monkeypatch, settings):
     monkeypatch.setattr(lancer, "appliquer_migrations", lambda: appels.append("migrate"))
     monkeypatch.setattr(lancer, "servir", lambda a: appels.append(("servir", a["host"], a["port"])))
     monkeypatch.setattr(lancer, "ouvrir_fenetre", lambda url: appels.append("fenetre"))
+    # Aucun vrai planificateur d'entretien dans ce test (voir tests/socle/test_entretien.py).
+    monkeypatch.setattr(lancer, "demarrer_entretien", lambda: appels.append("entretien"))
+    monkeypatch.setattr(lancer, "arreter_entretien", lambda: appels.append("arret_entretien"))
     call_command("lancer", "--sans-navigateur", "--port", "8799")
-    assert appels == ["migrate", ("servir", "127.0.0.1", 8799)]
+    assert appels == ["migrate", "entretien", ("servir", "127.0.0.1", 8799), "arret_entretien"]

@@ -7,7 +7,10 @@
       <h1>{{ patient.reference }}</h1>
       <p class="sous-titre">Patient · <a href="{% url 'referentiels:lieu' patient.lieu_de_vie_id %}">{{ patient.lieu_de_vie }}</a></p>
     </div>
-    {% include "referentiels/_bouton_archive.html" with objet=patient modele="patient" %}
+    <div class="entete-actions" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start;">
+      <a class="bouton" href="{% url 'referentiels:exporter_patient' patient.pk %}">Exporter les données de ce patient</a>
+      {% include "referentiels/_bouton_archive.html" with objet=patient modele="patient" %}
+    </div>
   </div>
   {% include "referentiels/_bandeaux_patient.html" %}
   <p class="aide">Chaque champ s'enregistre dès que vous le quittez. Les champs en gris sont à renseigner.</p>

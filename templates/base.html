@@ -40,6 +40,8 @@
           <a href="{{ u_medecins }}" {% if request.path == u_medecins %}aria-current="page"{% endif %}>Médecins à appeler</a>
           <a href="{{ u_parametres }}" {% if request.path == u_parametres %}aria-current="page"{% endif %}>Paramètres</a>
           <a href="{{ u_journal }}" {% if request.path == u_journal %}aria-current="page"{% endif %}>Journal</a>
+          {% url 'sauvegarde:ecran' as u_sauvegarde %}
+          {% if u_sauvegarde %}<a href="{{ u_sauvegarde }}" {% if request.path == u_sauvegarde %}aria-current="page"{% endif %}>Sauvegarde</a>{% endif %}
         </div>
       </details>
     </nav>

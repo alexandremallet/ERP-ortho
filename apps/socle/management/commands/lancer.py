@@ -1,4 +1,5 @@
-"""`manage.py lancer` : migrations, serveur waitress sur la boucle locale, fenêtre applicative.
+"""`manage.py lancer` : migrations, entretien périodique, serveur waitress sur la boucle
+locale, fenêtre applicative.
 
 L'adresse d'écoute n'est pas une option : c'est settings.ADRESSE_ECOUTE, et toute
 valeur autre que la boucle locale est refusée (brief §10).
@@ -99,6 +100,20 @@ def appliquer_migrations() -> None:
     call_command("migrate", interactive=False, verbosity=1)
 
 
+def demarrer_entretien() -> None:
+    """Planificateur de l'entretien périodique (brief §11) : un passage tout de suite,
+    puis toutes les settings.ENTRETIEN_INTERVALLE_MINUTES, tant que le serveur tourne."""
+    from apps.socle import entretien
+
+    entretien.demarrer()
+
+
+def arreter_entretien() -> None:
+    from apps.socle import entretien
+
+    entretien.arreter()
+
+
 def servir(arguments: dict) -> None:
     from waitress import serve
 
@@ -115,8 +130,11 @@ class Command(BaseCommand):
                             help=f"Port local (défaut : {settings.PORT_ECOUTE}).")
         parser.add_argument("--sans-navigateur", action="store_true",
                             help="N'ouvre pas la fenêtre de l'application.")
+        parser.add_argument("--sans-entretien", action="store_true",
+                            help="Ne lance pas l'entretien périodique (envois en attente, "
+                                 "tâches, sauvegarde quotidienne).")
 
-    def handle(self, *args, port=None, sans_navigateur=False, **options):
+    def handle(self, *args, port=None, sans_navigateur=False, sans_entretien=False, **options):
         arguments = arguments_serveur(port)
         url = url_application(arguments)
         if deja_en_service(arguments):
@@ -125,7 +143,15 @@ class Command(BaseCommand):
                 ouvrir_fenetre(url)
             return
         appliquer_migrations()
+        if sans_entretien:
+            self.stdout.write("Entretien périodique désactivé (--sans-entretien).")
+        else:
+            demarrer_entretien()
         if not sans_navigateur:
             threading.Timer(1.0, ouvrir_fenetre, args=(url,)).start()
         self.stdout.write(f"Application servie sur {url} (Ctrl+C pour arrêter)")
-        servir(arguments)
+        try:
+            servir(arguments)
+        finally:
+            if not sans_entretien:
+                arreter_entretien()

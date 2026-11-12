@@ -550,6 +550,39 @@ def patient(request, pk: int):
     return render(request, "referentiels/patient.html", _contexte_patient(objet))
 
 
+def exporter_patient(request, pk: int):
+    """Export complet des données du patient (demande d'accès, brief §10) : page de
+    confirmation explicite, puis téléchargement du zip. Le nom du fichier ne porte pas
+    le nom du patient. L'archive est construite dans un dossier temporaire du dossier des
+    données, supprimé aussitôt."""
+    import tempfile
+    from pathlib import Path
+
+    from django.conf import settings
+
+    from . import export
+
+    objet = get_object_or_404(Patient.objects.select_related("lieu_de_vie"), pk=pk)
+    erreur = ""
+    if request.method == "POST":
+        if request.POST.get("confirmer") == "oui":
+            # DÉCISION PROVISOIRE : archive lue en mémoire puis dossier temporaire supprimé
+            # (pas de fichier en clair qui traîne hors du dossier des données).
+            with tempfile.TemporaryDirectory(dir=settings.DATA_DIR, prefix=".export-") as dossier:
+                chemin = export.exporter_patient(objet, Path(dossier), request.user)
+                contenu, nom = chemin.read_bytes(), chemin.name
+            reponse = HttpResponse(contenu, content_type="application/zip")
+            reponse["Content-Disposition"] = f'attachment; filename="{nom}"'
+            reponse["Cache-Control"] = "no-store"
+            return reponse
+        erreur = "Cochez la case de confirmation pour lancer l'export."
+    elif request.method != "GET":
+        return HttpResponse(status=405)
+    return render(request, "referentiels/export_patient.html", {
+        **_bandeaux(objet), "dossier_patient": objet, "erreur": erreur,
+    }, status=422 if erreur else 200)
+
+
 def _lier(request, patient_: Patient, contact: Contact, role: str) -> ContactPatient:
     lien = ContactPatient.objects.filter(patient=patient_, contact=contact, role=role).first()
     if lien is not None and lien.archive_le is None:
