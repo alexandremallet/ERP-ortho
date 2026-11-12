@@ -4,8 +4,8 @@
 
 _(résumé intermédiaire, réécrit en fin de session)_
 
-- **Fait** : 46 commits sur `nuit-2026-11-12`, rien n'est poussé. Lots 0 à 8 terminés côté code, ainsi que le module « Demandes » (brief §6.2). Suite complète relancée sur une copie isolée du dépôt avant les deux derniers commits : 1641 tests verts ; ces deux commits ont été testés avec leurs applications (349 tests facturation, paiements, relances).
-- **En cours (sous-agents)** : scénario de bout en bout et jeu de démonstration fictif ; consultation locale de l'Annuaire Santé.
+- **Fait** : 49 commits sur `nuit-2026-11-12`, rien n'est poussé. Lots 0 à 8 terminés côté code, ainsi que le module « Demandes » (brief §6.2). Suite complète relancée sur une copie isolée du dépôt avant les deux derniers commits : 1641 tests verts ; ces deux commits ont été testés avec leurs applications (349 tests facturation, paiements, relances).
+- **En cours (sous-agents)** : consultation locale de l'Annuaire Santé ; rapprochement d'une facture à plusieurs actes.
 - **Restant** : formulaire de feuille de soins (attend le formulaire PDF) ; lot 9 (options, sur décision) ; essais sur la Surface (PDF avec Edge, caméra et recadrage des ordonnances, bouton Copier).
 - **Décisions provisoires** : P1 à P12 dans `QUESTIONS_MATIN.md`, plus celles notées dans chaque question.
 - **Questions qui t'attendent** : Q1 à Q10 (une vingtaine de sous-questions). En premier : Q8 quinquies (réponse de la CPAM sur l'ordonnance de régularisation), Q3 (`/sync-brief` pointe vers un autre projet), Q1 (architecture non validée).
@@ -83,7 +83,24 @@ _(résumé intermédiaire, réécrit en fin de session)_
 | 35 | Reprise du classeur de suivi sur un classeur fictif — lot 4d (sous-agent) | Commit `93cf989`, 57 tests : 30 lignes lues, 18 factures reprises, 5 terminées non reprises, 6 écartées avec leur motif. Preuves : `sorties/lot4-classeur-fictif.xlsx`, `lot4-rapport-reprise.txt` |
 | 36 | Entretien périodique au démarrage puis toutes les 15 minutes, sauvegarde quotidienne automatique et son écran, export complet des données d'un patient (sous-agent) ; lien « Sauvegarde » dans le menu « Plus » _(moi)_ | Commit `06f2651`, 357 tests socle, sauvegarde et référentiels verts. `manage.py entretien` sur une base vide : 11 fonctions, aucune erreur |
 | 37 | Module « Demandes » (brief §6.2) : saisie rapide, bilans en attente par lieu, visite créée en choisissant un jour, e-mail d'annonce listant les pièces à préparer (sous-agent, capture relue) ; test de couverture des URL adapté et signalement des demandes anciennes branché sur l'entretien _(moi)_ | Commit `1499da8`, 37 tests. Preuves : `sorties/demandes-en-attente.png`, `demandes-annonce-visite.png` |
-| 38 | Sous-agents en cours : scénario de bout en bout sur tous les lots, parcours de toutes les pages et jeu de démonstration fictif (`manage.py demonstration`) ; consultation locale de l'Annuaire Santé (import des fichiers publics, recherche, proposition sur la fiche d'appel) | En cours |
+| 38 | Scénario de bout en bout sur tous les lots, parcours de 529 adresses sans erreur, jeu de démonstration fictif `manage.py demonstration` (sous-agent) | Commit `53a2096`, 12 tests + 5 tests en attente pour les 5 défauts d'enchaînement trouvés |
+| 39 | Trois défauts corrigés : lien « Créances et encaissements » dans le menu ; nom du payeur retiré des libellés de tâches ; jeu fictif indépendant de la date du jour _(moi)_ | Commit `654bbf9` |
+| 40 | Sous-agents en cours : consultation locale de l'Annuaire Santé ; rapprochement d'un virement avec une facture à plusieurs actes (défaut n° 1 du scénario) | En cours |
+
+**Défaut restant à traiter** (n° 2 du scénario) : une ordonnance de régularisation reçue clôt la demande mais laisse l'acte en attente sans relance ni proposition de facture totale ; après un changement du paramètre CPAM, le contrôle ne se relance pas seul. À corriger dès que l'agent de l'annuaire aura rendu `apps/ordonnances/demandes.py`.
+
+**À faire par toi** :
+- un processus `python.exe` (PID 14716), resté bloqué après un test d'un sous-agent, tourne encore : le sous-agent n'a pas eu le droit de l'arrêter et je ne l'ai pas fait à sa place. Il s'arrête par le Gestionnaire des tâches ;
+- le dossier `%LOCALAPPDATA%\OrthoGestion` existe depuis 11:58 avec une base vide et une clé de session, créées par un essai de développement : à supprimer avant le premier usage réel, pour repartir d'un dossier neuf.
+
+**Pour essayer l'application** (données entièrement fictives, jamais le dossier par défaut) :
+```
+set ORTHO_DATA_DIR=C:\Temp\ortho-demo
+.venv\Scripts\python.exe manage.py migrate
+.venv\Scripts\python.exe manage.py demonstration
+.venv\Scripts\python.exe manage.py lancer
+```
+La commande `demonstration` affiche une seule fois le mot de passe du compte « demonstration ».
 
 **Lot 4 : terminé.**
 
