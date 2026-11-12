@@ -1,0 +1,20 @@
+# Environnements et outils
+.venv/
+.idea/
+__pycache__/
+*.pyc
+.pytest_cache/
+.claude/settings.local.json
+
+# Données : rien de réel dans le dépôt (brief §1 et §10)
+*.sqlite3
+*.sqlite3-journal
+*.db
+/donnees/
+/data/
+*.log
+.env
+*.gdoc
+
+# Sorties de vérification locales
+/sorties/
