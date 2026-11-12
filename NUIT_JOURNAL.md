@@ -44,4 +44,7 @@ _(rempli en fin de nuit)_
 | 3 | HTMX 2.0.4 embarqué (`static/vendor/htmx.min.js`) ; grille FNO du 23/02/2026 transcrite dans `apps/actes/donnees/grille_fno_2026-02-23.json` (30 actes, tarif = coef × 2,60 et parts = tarif vérifiés ligne à ligne) | À commiter avec le lot 2 |
 | 4 | `regles/` — tarifs, déplacement, circuits (module pur, sous-agent, relu) | Commit `3857357`, 255 tests verts : 88,37 € = 53,02 + 35,35 ; 61,85 € ; IK 9,88 € ; 277,49 € ; circuits A–F |
 | 5 | `apps/referentiels/models.py` + migration (Lieu, EntiteFacturation, Contact, Patient, liaisons) _(moi)_ | Écrit, tests à lancer quand le socle est livré |
-| 6 | Sous-agents en cours : `apps/socle` ; `apps/sauvegarde` + `apps/documents` ; `apps/actes` (modèles, services, chargement de la grille) | En cours |
+| 5 bis | Référentiels commités | Commit `51cf77f`, 31 tests verts |
+| 6 | `apps/sauvegarde` + `apps/documents` (sous-agent, chiffrement relu ligne à ligne) | Commit `7df4b97`, 126 tests verts. Preuves : aller-retour sauvegarde → restauration identique ; `sorties/essai.pdf` (1 page A4, 60 481 octets, produit avec Chrome, Edge absent de ce poste) |
+| 7 | `apps/actes` — Nomenclature, GrilleTarifaire, TarifActe, Visite, Acte, NoteSeance, services, `charger_grille` (sous-agent, services relus) | Livré, 52 tests verts ; commit en attente du socle (dépend de `apps/socle/horloge.py`) |
+| 8 | Sous-agents en cours : `apps/socle` ; règles pures du lot 4 (`regles/relances.py`, `rapprochement.py`, `releves.py`) | En cours |

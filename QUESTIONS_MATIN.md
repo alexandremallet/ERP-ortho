@@ -46,6 +46,29 @@ j'applique la décision et je déplace la question dans « Traitées ».
   que Chrome. Le code cherche Edge puis Chrome ; l'essai PDF de cette nuit est fait avec Chrome.
 - **À faire de ton côté.** Rejouer l'essai sur la Surface (`manage.py essai_pdf`).
 
+### Q6 — Quel acte porte le déplacement quand les circuits diffèrent ?
+- **Contexte.** Le brief §7 dit : un seul déplacement par visite, porté de préférence par un
+  acte dont l'ordonnance mentionne « à domicile ». Il ne dit pas quoi faire si cet acte est
+  en attente (circuit E) alors qu'un autre acte de la visite est déjà facturable : le
+  déplacement reste alors bloqué avec l'acte en attente.
+- **Options.** (a) Ne regarder que la mention « à domicile » (fait cette nuit). (b) À mention
+  égale, préférer un acte facturable (C, D, A, B) à un acte en attente. (c) Préférer un acte
+  pris en charge par l'Assurance Maladie à un acte facturé au payeur.
+- **Recommandation.** (b). Fichiers : `regles/deplacement.py`, `apps/actes/services.py`.
+
+### Q7 — Peut-on encore corriger la saisie d'un acte déjà facturé ?
+- **Contexte.** Une facture émise est figée (brief §7). L'acte porte un champ `fige_le` : il
+  n'est plus recalculé, mais rien n'empêche encore de modifier sa saisie.
+- **Recommandation.** Bloquer la modification d'un acte figé ; toute correction passe par un
+  avoir puis une nouvelle facture. Je l'appliquerai au lot 3 sauf avis contraire.
+
+### Q8 — En-têtes réels des exports CSV du Google Sheet
+- **Contexte.** L'import initial (lot 1) doit lire les onglets Établissements, Contacts et
+  Patients. Je n'ai que les noms de champs du schéma draw.io (`Nom_Affichage`, `Nom_Simple`,
+  `Adresse_CP`, `Medecin_Traitant`…). L'import accepte ces noms et des synonymes.
+- **À fournir.** La première ligne de chaque onglet (sans données), ou un export aux noms
+  remplacés (brief §14, pièces à joindre).
+
 ## Décisions provisoires prises cette nuit
 
 Toutes marquées `# DÉCISION PROVISOIRE` dans le code et faciles à changer.
@@ -68,6 +91,20 @@ Toutes marquées `# DÉCISION PROVISOIRE` dans le code et faciles à changer.
   (`BILAN_OMF_ORALITE`, `REEDUC_DYSPHAGIES`…). `apps/actes/donnees/grille_fno_2026-02-23.json`.
 - **P7 — Grille tarifaire d'amorçage.** Transcrite depuis l'affiche FNO citée au brief ;
   à relire contre la source avant tout usage réel.
+- **P8 — Une grille chargée mais pas encore validée s'applique quand même.** Sinon aucun
+  acte ne se calculerait après le chargement. La validation manuelle (`validee_le`) reste à
+  faire dans l'écran des paramètres ; un avertissement s'affichera tant qu'elle manque.
+  `apps/actes/models.py`.
+- **P9 — Acte saisi sans visite** : rattaché à la visite du jour au lieu de vie du patient.
+  `apps/actes/services.py`.
+- **P10 — Décompte de l'IFS** : le jour de sortie d'hospitalisation est J0, l'IFS court
+  jusqu'à J+35 inclus. `regles/deplacement.py`.
+- **P11 — Seul le tarif kilométrique de plaine est chargé** (montagne et « à pied, à ski »
+  ignorés). `apps/actes/management/commands/charger_grille.py`.
+- **P12 — Sauvegarde.** Phrase secrète d'au moins 12 caractères, gardée dans le gestionnaire
+  d'identifiants de Windows ; aucune rotation (aucune ancienne sauvegarde supprimée) ; la
+  commande refuse une destination absente plutôt que de la créer (support externe débranché).
+  `apps/sauvegarde/`.
 
 ## Traitées
 

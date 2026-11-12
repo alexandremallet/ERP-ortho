@@ -129,6 +129,9 @@ WHITENOISE_USE_FINDERS = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# Vérification du chiffrement du disque à l'accueil (brief §10). Coupée dans les tests.
+CONTROLE_DISQUE_ACTIF = True
+
 # --- Connecteurs externes (brief §9) --------------------------------------
 # Tout flux sortant passe par une interface ; la simulation est le mode par
 # défaut. Le mode réel s'active service par service, jamais dans les tests.

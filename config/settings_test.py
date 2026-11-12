@@ -9,6 +9,7 @@ from .settings import *  # noqa: E402,F401,F403
 
 DEBUG = False
 CONNECTEURS_MODE_SIMULATION = True
+CONTROLE_DISQUE_ACTIF = False  # pas de PowerShell pendant les tests
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]  # tests rapides
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
