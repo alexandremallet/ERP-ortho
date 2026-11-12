@@ -30,7 +30,10 @@ def test_tache_soins2000_apres_le_delai_puis_close_au_paiement(actes_d, utilisat
     assert verifier_creances_cpam(date(2026, 3, 21)) == 0  # 20 jours après l'acte
     assert verifier_creances_cpam(date(2026, 3, 22)) == 4  # délai de 21 jours atteint
     assert verifier_creances_cpam(date(2026, 3, 23)) == 0  # idempotente
-    taches = Tache.objects.filter(type=Tache.Type.SOINS2000, statut="a_faire")
+    # Seules les tâches de vérification CPAM comptent ici : chaque acte a aussi sa tâche
+    # « fiche Soins 2000 à saisir », ouverte par apps.soins2000.
+    taches = Tache.objects.filter(type=Tache.Type.SOINS2000, statut="a_faire",
+                                  cle__startswith="cpam:creance:")
     assert taches.count() == 4
     noms = {a.patient.nom for a in (ancre, *actes)}
     for tache in taches:
@@ -45,7 +48,8 @@ def test_tache_soins2000_apres_le_delai_puis_close_au_paiement(actes_d, utilisat
     tache = Tache.objects.filter(cle=cle_tache_cpam(creance.pk)).get()
     assert tache.statut == "faite"
     assert verifier_creances_cpam(date(2026, 3, 30)) == 0
-    assert Tache.objects.filter(type=Tache.Type.SOINS2000, statut="a_faire").count() == 3
+    assert Tache.objects.filter(type=Tache.Type.SOINS2000, statut="a_faire",
+                                cle__startswith="cpam:creance:").count() == 3
 
 
 def test_delai_cpam_parametrable(actes_d):

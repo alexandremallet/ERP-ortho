@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% load actes_ecrans edition %}
+{% block titre %}Fiche de saisie Soins 2000{% endblock %}
+{% block contenu %}
+  {% include "soins2000/_entete.html" with actif="fiche" %}
+  <div class="s2000-titre">
+    <h1>Fiche de saisie Soins 2000 · {{ acte.patient.reference }}</h1>
+    <span class="s2000-statut s2000-statut-{{ saisie.statut }}" id="statut-saisie">{{ saisie.get_statut_display }}</span>
+  </div>
+  <p class="s2000-resume">
+    Acte du {{ acte.date|date:"d/m/Y" }} · {{ acte.visite.lieu }} · {{ cotation }}
+    {% if not saisie.dans_la_liste %}<span class="badge badge-attention">Hors de la liste du soir : l'acte ne passe plus par l'Assurance Maladie</span>{% endif %}
+  </p>
+  {% if manques %}
+    <section class="s2000-a-completer" aria-label="Ce qui manque">
+      <h2>Ce qui manque</h2>
+      <ul class="s2000-manques">{% for m in manques %}<li>{{ m }}</li>{% endfor %}</ul>
+    </section>
+  {% endif %}
+  {% if sans_carte %}<p class="aide">Carte Vitale non lue le jour de l'acte : voir la consigne de l'étape 14.</p>{% endif %}
+
+  <div class="s2000-actions-haut">
+    {% if image %}
+      <form method="post" action="{% url 'soins2000:ouvrir_dossier' acte.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="bouton">Ouvrir le dossier de l'ordonnance</button>
+      </form>
+    {% endif %}
+  </div>
+
+  <ol class="s2000-etapes" id="etapes">
+    {% for e in etapes %}
+      <li class="etape" id="etape-{{ e.numero }}" data-etape="{{ e.numero }}">
+        <span class="etape-numero" aria-hidden="true">{{ e.numero }}</span>
+        <div class="etape-corps">
+          <p class="etape-geste"><span class="visuellement-cache">Étape {{ e.numero }} : </span>{{ e.geste }}</p>
+          {% if e.valeurs %}
+            <dl class="etape-valeurs">
+              {% for v in e.valeurs %}
+                <div class="valeur{% if v.manquante %} valeur-manquante{% endif %}" data-valeur>
+                  <dt>{{ v.libelle }}</dt>
+                  <dd>
+                    <span class="valeur-texte" data-texte>{{ v.texte }}</span>
+                    {% if v.copiable %}<button type="button" class="bouton bouton-copier" data-copier aria-label="Copier : {{ v.libelle }}">Copier</button><span class="copie-etat" role="status" aria-live="polite"></span>{% endif %}
+                  </dd>
+                </div>
+              {% endfor %}
+            </dl>
+          {% else %}
+            <p class="etape-aucune">Aucune valeur à saisir</p>
+          {% endif %}
+          {% if e.note %}<p class="etape-note" id="mention-brouillon">{{ e.note }}</p>{% endif %}
+        </div>
+      </li>
+    {% endfor %}
+  </ol>
+
+  <section class="groupe-champs s2000-suivi">
+    <h2>Après la saisie dans Soins 2000</h2>
+    {% if saisie.facture_le %}<p>Facturé dans Soins 2000 le {{ saisie.facture_le|date:"d/m/Y à H:i" }}.</p>{% endif %}
+    {% if saisie.paye_le %}<p>Paiement CPAM rapproché le {{ saisie.paye_le|date:"d/m/Y" }}.</p>{% endif %}
+    {% if saisie.rejete_le %}<p>Rejeté le {{ saisie.rejete_le|date:"d/m/Y à H:i" }} : {{ saisie.motif_rejet }}</p>{% endif %}
+    <div class="s2000-boutons">
+      {% if peut_facturer %}
+        <form method="post" action="{% url 'soins2000:marquer_facture' acte.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="bouton bouton-principal">Facturé dans Soins 2000</button>
+        </form>
+      {% endif %}
+      {% if peut_rejeter %}
+        <form method="post" action="{% url 'soins2000:marquer_rejete' acte.pk %}" class="s2000-rejet">
+          {% csrf_token %}
+          {% if form_rejet.non_field_errors %}<ul class="erreurs">{% for e in form_rejet.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+          <div class="champ{% if form_rejet.motif.errors %} champ-erreur{% endif %}">
+            <label class="libelle" for="{{ form_rejet.motif.id_for_label }}">{{ form_rejet.motif.label }}</label>
+            {{ form_rejet.motif }}
+            {% if form_rejet.motif.errors %}<ul class="erreurs">{% for e in form_rejet.motif.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+          </div>
+          <button type="submit" class="bouton">Rejeté</button>
+        </form>
+      {% endif %}
+    </div>
+    {% champ saisie "note" libelle="Note libre" aide="Note de travail ; aucune donnée clinique." %}
+  </section>
+{% endblock %}

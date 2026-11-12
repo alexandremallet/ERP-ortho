@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% load actes_ecrans %}
+{% block titre %}Liste du soir · Soins 2000{% endblock %}
+{% block contenu %}
+  {% include "soins2000/_entete.html" with actif="liste" %}
+  <div class="s2000-titre">
+    <h1>Liste du soir : actes à passer dans Soins 2000</h1>
+    <p class="s2000-compteur" id="compteur-prets"><strong>{{ prets }}</strong> prêt{{ prets|pluralize }} à facturer</p>
+  </div>
+  <p class="aide">L'application prépare la saisie ; la lecture de la carte, la facturation et la télétransmission se font dans Soins 2000.</p>
+
+  <form method="get" class="filtre s2000-filtre">
+    <label class="libelle" for="{{ filtre.statut.id_for_label }}">Statut</label>
+    <select name="statut" id="{{ filtre.statut.id_for_label }}" onchange="this.form.submit()">
+      {% for valeur, libelle in filtre.fields.statut.choices %}
+        <option value="{{ valeur }}" {% if valeur == choisi %}selected{% endif %}>{{ libelle }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="bouton">Filtrer</button>
+  </form>
+
+  {% if groupes %}
+    {% for groupe in groupes %}
+      <section class="s2000-visite" data-visite="{{ groupe.visite.pk }}">
+        <h2>{{ groupe.visite.date|date:"d/m/Y" }} · {{ groupe.visite.lieu }}</h2>
+        <table class="tableau s2000-tableau">
+          <thead><tr><th>Patient</th><th>Acte</th><th>Statut</th><th>Ce qui manque</th><th class="nombre">Attendu</th><th></th></tr></thead>
+          <tbody>
+          {% for l in groupe.lignes %}
+            <tr data-acte="{{ l.acte.pk }}">
+              <td><a class="lien-ligne" href="{% url 'soins2000:fiche' l.acte.pk %}">{{ l.acte.patient.reference }}</a></td>
+              <td>{{ l.cotation }}</td>
+              <td><span class="s2000-statut s2000-statut-{{ l.saisie.statut }}">{{ l.saisie.get_statut_display }}</span></td>
+              <td>
+                {% if l.manques %}<ul class="s2000-manques">{% for m in l.manques %}<li>{{ m }}</li>{% endfor %}</ul>
+                {% else %}<span class="s2000-complet">Rien</span>{% endif %}
+              </td>
+              <td class="nombre">
+                {% if l.part_cpam_connue %}<span class="s2000-part">CPAM {{ l.acte.part_cpam|euros }}</span><br>{% endif %}
+                <span class="s2000-total">Total {{ l.total|euros }}</span>
+              </td>
+              <td><a class="bouton bouton-principal" href="{% url 'soins2000:fiche' l.acte.pk %}">Fiche</a></td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </section>
+    {% endfor %}
+  {% else %}
+    <p class="vide">Aucun acte pour le filtre « {{ libelle_filtre }} ».</p>
+  {% endif %}
+{% endblock %}

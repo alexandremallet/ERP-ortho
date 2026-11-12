@@ -1,0 +1,56 @@
+/* Soins 2000 (lot 8) : liste du soir et fiche de saisie, au doigt (cibles ≥ 44 px),
+   lisibles à 1440 × 960. Variables du socle (socle.css). */
+.s2000-titre { display: flex; align-items: center; gap: var(--espace); flex-wrap: wrap; }
+.s2000-titre h1 { margin: 0; }
+.s2000-compteur { margin: 0; font-size: 1.1rem; padding: 6px 14px; border-radius: var(--rayon);
+  background: var(--surface); border: 1px solid var(--bord); }
+.s2000-compteur strong { font-size: 1.4rem; color: var(--accent); }
+.s2000-filtre { display: flex; align-items: center; gap: var(--espace); margin: var(--espace) 0; }
+.s2000-visite h2 { margin-bottom: 6px; }
+.s2000-tableau td { vertical-align: middle; }
+.s2000-tableau .bouton { display: inline-flex; align-items: center; justify-content: center; }
+.s2000-manques { margin: 0; padding-left: 18px; color: var(--attention); }
+.s2000-complet { color: var(--ok); }
+.s2000-total { font-weight: 600; }
+
+.s2000-statut { display: inline-block; padding: 4px 10px; border-radius: 999px; font-weight: 600;
+  border: 1px solid var(--bord); background: var(--surface); white-space: nowrap; }
+.s2000-statut-pret_a_facturer { background: #e4efff; border-color: var(--accent); color: var(--accent); }
+.s2000-statut-carte_lue_sans_ordonnance { background: #fff4df; border-color: var(--attention); color: var(--attention); }
+.s2000-statut-facture { background: #eef1f4; }
+.s2000-statut-paye { background: #e3f4e8; border-color: var(--ok); color: var(--ok); }
+.s2000-statut-rejete { background: #fde8e7; border-color: var(--erreur); color: var(--erreur); }
+
+.s2000-resume { font-size: 1.05rem; margin: 6px 0 var(--espace); }
+.s2000-a-completer { border-left: 4px solid var(--attention); background: var(--surface);
+  padding: 8px var(--espace); margin-bottom: var(--espace); }
+.s2000-a-completer h2 { margin: 0 0 4px; font-size: 1rem; }
+.s2000-actions-haut { display: flex; gap: var(--espace); margin-bottom: var(--espace); }
+
+.s2000-etapes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.etape { display: grid; grid-template-columns: 52px 1fr; gap: var(--espace); align-items: start;
+  background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); padding: 10px; }
+.etape-numero { width: 44px; height: 44px; border-radius: 50%; background: var(--accent);
+  color: var(--accent-texte); display: inline-flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 1.2rem; }
+.etape-geste { margin: 0 0 6px; color: var(--texte-doux); }
+.etape-aucune { margin: 0; color: var(--texte-doux); font-style: italic; }
+.etape-note { margin: 8px 0 0; padding: 8px 10px; border-left: 4px solid var(--attention);
+  background: #fff8ea; font-weight: 600; }
+.etape-valeurs { margin: 0; display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.valeur { min-width: 180px; }
+.valeur dt { font-size: 0.85rem; color: var(--texte-doux); }
+.valeur dd { margin: 2px 0 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.valeur-texte { font-size: 1.35rem; font-weight: 600; word-break: break-all; user-select: all; }
+.valeur-manquante .valeur-texte { color: var(--erreur); font-style: italic; font-weight: 500;
+  background: var(--gris-important); padding: 0 6px; border-radius: var(--rayon); user-select: auto; }
+.bouton-copier { min-width: 88px; }
+.bouton-copier.copie-ok { border-color: var(--ok); color: var(--ok); }
+.copie-etat { color: var(--ok); font-weight: 600; min-width: 4em; }
+.copie-etat.erreur { color: var(--erreur); }
+
+.s2000-suivi { margin-top: calc(var(--espace) * 2); }
+.s2000-boutons { display: flex; gap: calc(var(--espace) * 2); align-items: flex-end; flex-wrap: wrap;
+  margin-bottom: var(--espace); }
+.s2000-rejet { display: flex; gap: var(--espace); align-items: flex-end; }
+.s2000-rejet textarea { min-width: 320px; }

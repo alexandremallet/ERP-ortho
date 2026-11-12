@@ -1,0 +1,6 @@
+{% load static %}<link rel="stylesheet" href="{% static 'css/soins2000.css' %}">
+<script src="{% static 'js/soins2000.js' %}" defer></script>
+{# base.html n'a pas de bloc d'en-tête : feuille de style et script de Soins 2000 chargés ici. #}
+<nav class="onglets" aria-label="Soins 2000">
+  <a class="onglet" href="{% url 'soins2000:liste' %}" {% if actif == "liste" %}aria-current="page"{% endif %}>Liste du soir</a>
+</nav>
