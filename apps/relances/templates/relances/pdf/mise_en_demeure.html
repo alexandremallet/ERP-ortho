@@ -1,0 +1,14 @@
+{% extends "relances/pdf/_lettre.html" %}
+{% block titre %}Mise en demeure{% endblock %}
+{% block contenu %}
+<p class="envoi">Lettre recommandée avec avis de réception</p>
+<p class="mention">MISE EN DEMEURE</p>
+<p class="objet"><strong>Objet : {{ objet }}</strong></p>
+<p>Madame, Monsieur,</p>
+{% for paragraphe in demande %}<p>{{ paragraphe|linebreaksbr }}</p>
+{% endfor %}
+<p class="delai">Délai de paiement : {{ delai_jours }} jours, soit au plus tard le {{ date_limite }}.</p>
+{% for paragraphe in suite %}<p>{{ paragraphe|linebreaksbr }}</p>
+{% endfor %}
+<p>Veuillez agréer, Madame, Monsieur, l'expression de mes salutations distinguées.</p>
+{% endblock %}

@@ -1,0 +1,7 @@
+{% extends "relances/pdf/_lettre.html" %}
+{% block titre %}{{ objet }}{% endblock %}
+{% block contenu %}
+<p class="objet"><strong>Objet : {{ objet }}</strong></p>
+{% for paragraphe in paragraphes %}<p>{{ paragraphe|linebreaksbr }}</p>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,201 @@
+"""Textes des relances et de la mise en demeure (brief §6.7 « Contenu », §7 « Référence de
+paiement », règle 6 de relance, annexe G).
+
+Les modèles viennent de ``ParametresRelances`` ; seules les variables de
+``models.VARIABLES_*`` y sont permises. Chaque message porte la référence « NOM Prénom du
+patient – n° de facture », le montant, la date de la facture et les moyens de paiement ;
+aucun intitulé d'acte, aucune note de séance ni donnée clinique (brief §7 Factures,
+règle 3). Les lettres (relance par courrier, mise en demeure) sont rendues en HTML
+autonome depuis ``templates/relances/pdf/``.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from django.template.loader import render_to_string
+
+from apps.documents.envois import adresse_postale_du_contact
+from apps.facturation.messages import date_fr, euros, iban_lisible, signature
+from apps.socle.models import ParametresCabinet
+from regles.relances import CodeEtape
+
+from .models import ParametresRelances
+
+
+@dataclass(frozen=True)
+class Message:
+    objet: str
+    corps: str
+
+
+def _une_ligne(texte: str) -> str:
+    """Une seule ligne ; les espaces insécables des montants sont gardés."""
+    return re.sub(r"[ \t\r\n]+", " ", texte).strip()
+
+
+class ReferenceAbsente(ValueError):
+    """Garde-fou : la référence de paiement manque dans un message (§7, règle 1)."""
+
+
+def variables(facture, solde: Decimal, *, cabinet: ParametresCabinet | None = None,
+              parametres: ParametresRelances | None = None, date_lettre: date | None = None,
+              date_limite: date | None = None, delai_jours: int | None = None) -> dict[str, str]:
+    """Valeurs des variables des modèles : rien que la facture, son solde et le cabinet."""
+    cabinet = cabinet or ParametresCabinet.charger()
+    parametres = parametres or ParametresRelances.charger()
+    total = Decimal(facture.total)
+    return {
+        "reference": facture.reference_paiement,
+        "numero": facture.numero,
+        "date_facture": date_fr(facture.date_emission),
+        "montant": euros(total),
+        "solde": euros(solde),
+        "deja_regle": euros(total - Decimal(solde)),
+        "echeance": date_fr(facture.echeance),
+        "iban": iban_lisible(cabinet.iban),
+        "bic": (cabinet.bic or "").upper(),
+        "ordre_cheque": cabinet.ordre_cheques,
+        "signature": signature(cabinet),
+        "telephone": parametres.telephone_rappel or cabinet.telephone,
+        "date_lettre": date_fr(date_lettre),
+        "date_limite": date_fr(date_limite),
+        "delai_jours": str(delai_jours) if delai_jours is not None else "",
+    }
+
+
+def _exiger_reference(facture, *textes: str) -> None:
+    reference = facture.reference_paiement
+    if not reference or any(reference not in t for t in textes):
+        raise ReferenceAbsente("La référence de paiement manque dans le message.")
+
+
+def message_relance(facture, code: CodeEtape, solde: Decimal,
+                    parametres: ParametresRelances | None = None) -> Message:
+    """Objet et corps de l'e-mail (ou du courrier) d'une relance 1, 2 ou 3."""
+    if code not in (CodeEtape.RELANCE_1, CodeEtape.RELANCE_2, CodeEtape.RELANCE_3):
+        raise ValueError("Seules les relances 1 à 3 ont un message de relance.")
+    parametres = parametres or ParametresRelances.charger()
+    modele_objet, modele_corps = parametres.modeles_etape(code)
+    valeurs = variables(facture, solde, parametres=parametres)
+    objet = _une_ligne(modele_objet.format(**valeurs))
+    corps = modele_corps.format(**valeurs)
+    _exiger_reference(facture, objet, corps)
+    return Message(objet=objet, corps=corps)
+
+
+def texte_sms(facture, solde: Decimal, parametres: ParametresRelances | None = None) -> str:
+    """SMS : référence et montant seulement, aucune donnée de santé."""
+    parametres = parametres or ParametresRelances.charger()
+    valeurs = {"reference": facture.reference_paiement, "solde": euros(solde),
+               "montant": euros(facture.total)}
+    texte = _une_ligne(parametres.texte_sms.format(**valeurs))
+    _exiger_reference(facture, texte)
+    return texte
+
+
+def _cabinet(cabinet: ParametresCabinet) -> dict:
+    identite = " ".join(p for p in (cabinet.civilite, cabinet.prenom, cabinet.nom) if p)
+    ville = " ".join(p for p in (cabinet.code_postal, cabinet.ville) if p)
+    return {
+        "identite": identite,
+        "adresse": [l for l in (cabinet.adresse_ligne1, cabinet.adresse_ligne2, ville) if l],
+        "telephone": cabinet.telephone,
+        "email": cabinet.email,
+        "adeli": cabinet.numero_adeli,
+        "rpps": cabinet.numero_rpps,
+        "ville": cabinet.ville,
+        "signature": cabinet.signature_comptes_rendus or signature(cabinet),
+    }
+
+
+def _destinataire(contact) -> dict:
+    adresse = adresse_postale_du_contact(contact) if contact is not None else None
+    if adresse is None:
+        nom = str(contact) if contact is not None else ""
+        return {"nom": nom, "adresse": []}
+    lignes = adresse.en_texte().splitlines()
+    return {"nom": lignes[0], "adresse": lignes[1:]}
+
+
+def _rappel_facture(facture, solde: Decimal, cabinet: ParametresCabinet) -> dict:
+    """Résumé de la facture, sans ses lignes : aucun intitulé d'acte (§7 Factures, règle 3)."""
+    total = Decimal(facture.total)
+    return {
+        "numero": facture.numero,
+        "reference": facture.reference_paiement,
+        "date": date_fr(facture.date_emission),
+        "echeance": date_fr(facture.echeance),
+        "montant": euros(total),
+        "deja_regle": euros(total - Decimal(solde)),
+        "solde": euros(solde),
+        "iban": iban_lisible(cabinet.iban),
+        "bic": (cabinet.bic or "").upper(),
+        "ordre_cheques": cabinet.ordre_cheques,
+    }
+
+
+def _paragraphes(texte: str) -> list[str]:
+    return [p.strip() for p in texte.split("\n\n") if p.strip()]
+
+
+def html_courrier_relance(facture, code: CodeEtape, solde: Decimal, destinataire, *,
+                          date_lettre: date,
+                          parametres: ParametresRelances | None = None) -> str:
+    """Lettre de relance et rappel de la facture, rendus ensemble : un seul PDF par
+    courrier (``apps.documents.envois`` : un courrier porte exactement un PDF)."""
+    parametres = parametres or ParametresRelances.charger()
+    cabinet = ParametresCabinet.charger()
+    message = message_relance(facture, code, solde, parametres)
+    return render_to_string("relances/pdf/relance.html", {
+        "cabinet": _cabinet(cabinet),
+        "destinataire": _destinataire(destinataire),
+        "date_lettre": date_fr(date_lettre),
+        "objet": message.objet,
+        "paragraphes": _paragraphes(message.corps),
+        "rappel": _rappel_facture(facture, solde, cabinet),
+        "pied_de_page": cabinet.pied_de_page_factures,
+    })
+
+
+def html_mise_en_demeure(facture, solde: Decimal, destinataire, *, date_lettre: date,
+                         date_limite: date, parametres: ParametresRelances | None = None) -> str:
+    """Lettre de mise en demeure (§7 Règles de relance, règle 6) : date, coordonnées du
+    créancier et du débiteur, mention « MISE EN DEMEURE », résumé de la créance, demande
+    de paiement, délai précis et date limite en clair, suite envisagée, signature."""
+    parametres = parametres or ParametresRelances.charger()
+    cabinet = ParametresCabinet.charger()
+    delai = int(parametres.delai_mise_en_demeure_jours)
+    valeurs = variables(facture, solde, cabinet=cabinet, parametres=parametres,
+                        date_lettre=date_lettre, date_limite=date_limite, delai_jours=delai)
+    demande = parametres.corps_mise_en_demeure.format(**valeurs)
+    suite = parametres.suite_mise_en_demeure.format(**valeurs)
+    objet = _une_ligne(parametres.objet_mise_en_demeure.format(**valeurs))
+    _exiger_reference(facture, demande, objet)
+    return render_to_string("relances/pdf/mise_en_demeure.html", {
+        "cabinet": _cabinet(cabinet),
+        "destinataire": _destinataire(destinataire),
+        "date_lettre": date_fr(date_lettre),
+        "objet": objet,
+        "demande": _paragraphes(demande),
+        "suite": _paragraphes(suite),
+        "delai_jours": delai,
+        "date_limite": date_fr(date_limite),
+        "rappel": _rappel_facture(facture, solde, cabinet),
+        "pied_de_page": cabinet.pied_de_page_factures,
+    })
+
+
+def message_copie_mise_en_demeure(facture, solde: Decimal, *, date_lettre: date,
+                                  date_limite: date,
+                                  parametres: ParametresRelances | None = None) -> Message:
+    parametres = parametres or ParametresRelances.charger()
+    valeurs = variables(facture, solde, parametres=parametres, date_lettre=date_lettre,
+                        date_limite=date_limite,
+                        delai_jours=int(parametres.delai_mise_en_demeure_jours))
+    objet = _une_ligne(parametres.objet_mise_en_demeure.format(**valeurs))
+    corps = parametres.corps_copie_mise_en_demeure.format(**valeurs)
+    _exiger_reference(facture, objet, corps)
+    return Message(objet=objet, corps=corps)
