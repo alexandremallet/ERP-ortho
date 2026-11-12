@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% load dossiers %}
+{% block titre %}{{ titre }}{% endblock %}
+{% block contenu %}
+  <h1>{{ titre }}</h1>
+  <p class="aide">Saisissez l'essentiel ; la fiche s'ouvre ensuite pour compléter le reste en ligne.</p>
+  {% if doublons %}
+    <section class="bandeau bandeau-attention" role="alert">
+      <h2>Existe peut-être déjà :</h2>
+      <ul class="liste-doublons">
+        {% for d in doublons %}
+          <li>
+            <a href="{{ d|fiche }}">{{ d }}</a>{% if d.lieu_de_vie %} · {{ d.lieu_de_vie }}{% endif %}{% if d.date_naissance %} · né(e) le {{ d.date_naissance|date:"d/m/Y" }}{% endif %}{% if d.get_type_display %} · {{ d.get_type_display }}{% endif %}{% if d.est_archive %} · archivé{% endif %}
+            {% if lier_action and not d.est_archive %}
+              <form method="post" action="{{ lier_action }}" class="en-ligne">
+                {% csrf_token %}
+                <input type="hidden" name="contact" value="{{ d.pk }}">
+                {% for k, v in lier_valeurs.items %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+                <button type="submit" class="bouton bouton-principal">Utiliser celui-ci</button>
+              </form>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+  <form method="post" {% if action %}action="{{ action }}"{% endif %} class="groupe-champs formulaire-creation">
+    {% csrf_token %}
+    {% include "socle/_formulaire.html" %}
+    {% if doublons %}
+      <button type="submit" name="creer_quand_meme" value="1" class="bouton">Créer quand même</button>
+    {% else %}
+      <button type="submit" class="bouton bouton-principal">Créer</button>
+    {% endif %}
+  </form>
+{% endblock %}

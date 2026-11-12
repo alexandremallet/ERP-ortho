@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% load dossiers %}
+{% block titre %}Contacts{% endblock %}
+{% block contenu %}
+  <div class="entete-fiche">
+    <h1>Contacts</h1>
+    <a class="bouton bouton-principal" href="{% url 'referentiels:creer_contact' %}{% if type %}?type={{ type }}{% endif %}">+ Contact</a>
+  </div>
+  <form method="get" class="filtre filtre-contacts">
+    <label class="visuellement-cache" for="contacts-q">Rechercher</label>
+    <input type="search" name="q" id="contacts-q" value="{{ q }}" placeholder="Nom, prénom…" autocomplete="off">
+    <label class="visuellement-cache" for="contacts-type">Type</label>
+    <select name="type" id="contacts-type" onchange="this.form.submit()">
+      <option value="">Tous les types</option>
+      {% for v, n in types %}<option value="{{ v }}" {% if v == type %}selected{% endif %}>{{ n }}</option>{% endfor %}
+    </select>
+    <label class="libelle-case"><input type="checkbox" name="archives" value="1" {% if archives %}checked{% endif %} onchange="this.form.submit()"><span>Archivés</span></label>
+    <button type="submit" class="bouton">Filtrer</button>
+  </form>
+  {% if page.object_list %}
+    <table class="tableau">
+      <thead><tr><th>Nom</th><th>Type</th><th>E-mail</th><th>Téléphone</th></tr></thead>
+      <tbody>
+        {% for c in page.object_list %}
+          <tr>
+            <td><a href="{% url 'referentiels:contact' c.pk %}" class="lien-ligne">{{ c }}</a>{% if c.est_archive %} <span class="pastille">archivé</span>{% endif %}</td>
+            <td>{{ c.get_type_display }}</td>
+            <td>{{ c.email|default:"—" }}</td>
+            <td>{% if c.telephone_portable %}<a href="tel:{{ c.telephone_portable|tel }}">{{ c.telephone_portable }}</a>{% elif c.telephone_fixe %}<a href="tel:{{ c.telephone_fixe|tel }}">{{ c.telephone_fixe }}</a>{% elif c.telephone_secretariat %}<a href="tel:{{ c.telephone_secretariat|tel }}">{{ c.telephone_secretariat }}</a>{% else %}—{% endif %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% include "socle/_pagination.html" %}
+  {% else %}
+    <p class="vide">Aucun contact.</p>
+  {% endif %}
+{% endblock %}

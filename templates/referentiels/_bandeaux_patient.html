@@ -1,0 +1,13 @@
+<div id="bandeaux-patient"{% if oob %} hx-swap-oob="true"{% endif %}>
+  {% if patient.est_archive %}
+    <p class="bandeau">Patient archivé le {{ patient.archive_le|date:"d/m/Y" }} : la fiche n'est plus modifiable.</p>
+  {% endif %}
+  {% if patient.est_decede %}
+    <p class="bandeau bandeau-alerte">Décédé(e) le {{ patient.date_deces|date:"d/m/Y" }}.</p>
+  {% endif %}
+  {% if patient.sous_protection %}
+    <p class="bandeau bandeau-attention">{{ patient.get_mesure_protection_display }} : factures et relances au représentant légal :
+      {% for r in representants %}<a href="{% url 'referentiels:contact' r.pk %}">{{ r }}</a>{% if not forloop.last %}, {% endif %}{% empty %}<strong>aucun représentant légal enregistré</strong> — ajoutez-le dans « Contacts du patient ».{% endfor %}
+    </p>
+  {% endif %}
+</div>

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% load dossiers %}
+{% block titre %}Médecins à appeler{% endblock %}
+{% block contenu %}
+  <h1>Médecins à appeler</h1>
+  <p class="aide">Médecins sans e-mail ni adresse Apicrypt, du plus grand nombre de patients concernés au plus petit. Saisissez pendant l'appel : chaque champ s'enregistre seul.</p>
+  {% if medecins %}
+    <ul class="liste-appels">
+      {% for m in medecins %}
+        <li class="appel groupe-champs">
+          <div class="entete-fiche">
+            <h2><a href="{% url 'referentiels:contact' m.pk %}">Dr {{ m }}</a></h2>
+            <span class="pastille pastille-accent">{{ m.nb_patients }} patient{{ m.nb_patients|pluralize }}</span>
+          </div>
+          <p class="appels">
+            {% if m.telephone_secretariat %}<a class="bouton bouton-appel" href="tel:{{ m.telephone_secretariat|tel }}">Secrétariat {{ m.telephone_secretariat }}</a>{% endif %}
+            {% if m.telephone_fixe %}<a class="bouton bouton-appel" href="tel:{{ m.telephone_fixe|tel }}">Fixe {{ m.telephone_fixe }}</a>{% endif %}
+            {% if m.telephone_portable %}<a class="bouton bouton-appel" href="tel:{{ m.telephone_portable|tel }}">Portable {{ m.telephone_portable }}</a>{% endif %}
+            {% if not m.telephone_secretariat and not m.telephone_fixe and not m.telephone_portable %}<span class="manque">Aucun numéro connu</span>{% endif %}
+          </p>
+          <div class="grille-champs">
+            {% champ_ref m "email" %}
+            {% champ_ref m "adresse_apicrypt" %}
+            {% champ_ref m "adeli" %}
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="vide">Aucun médecin à appeler : tous ceux qui suivent un patient ont un e-mail ou une adresse Apicrypt.</p>
+  {% endif %}
+{% endblock %}

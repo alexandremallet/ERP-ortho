@@ -7,8 +7,10 @@
   <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"409","swap":true,"error":false},{"code":"422","swap":true,"error":false},{"code":"[45]..","swap":false,"error":true}],"includeIndicatorStyles":false,"historyCacheSize":0}'>
   <title>{% block titre %}Accueil{% endblock %} · Gestion orthophonique</title>
   <link rel="stylesheet" href="{% static 'css/socle.css' %}">
+  <link rel="stylesheet" href="{% static 'css/referentiels.css' %}">
   <script src="{% static 'vendor/htmx.min.js' %}" defer></script>
   <script src="{% static 'js/socle.js' %}" defer></script>
+  <script src="{% static 'js/referentiels.js' %}" defer></script>
 </head>
 <body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
       {% block attributs_body %}{% if user.is_authenticated and verrouillage_minutes %}data-verrouillage-minutes="{{ verrouillage_minutes }}" data-url-activite="{% url 'socle:activite' %}"{% endif %}{% endblock %}>
@@ -21,6 +23,9 @@
       {% url 'socle:parametres' as u_parametres %}{% url 'socle:journal' as u_journal %}
       <a href="{{ u_accueil }}" {% if request.path == u_accueil %}aria-current="page"{% endif %}>Accueil</a>
       <a href="{{ u_taches }}" {% if request.path == u_taches %}aria-current="page"{% endif %}>Tâches</a>
+      {% url 'referentiels:contacts' as u_contacts %}{% url 'referentiels:medecins_a_appeler' as u_medecins %}
+      <a href="{{ u_contacts }}" {% if request.path == u_contacts %}aria-current="page"{% endif %}>Contacts</a>
+      <a href="{{ u_medecins }}" {% if request.path == u_medecins %}aria-current="page"{% endif %}>Médecins à appeler</a>
       <a href="{{ u_parametres }}" {% if request.path == u_parametres %}aria-current="page"{% endif %}>Paramètres</a>
       <a href="{{ u_journal }}" {% if request.path == u_journal %}aria-current="page"{% endif %}>Journal</a>
     </nav>
@@ -32,7 +37,7 @@
   </header>
   <div class="maitre-detail" id="maitre-detail">
     <aside class="arbre" id="arbre" aria-label="Établissements et patients">
-      {% block arbre %}<p class="vide">Arborescence Établissement › Patient › Historique : à venir (lot 1).</p>{% endblock %}
+      {% block arbre %}{% load dossiers %}{% arbre_dossiers %}{% endblock %}
     </aside>
     <main class="detail" id="detail">
       {% if messages %}<ul class="messages">{% for m in messages %}<li class="message message-{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>{% endif %}

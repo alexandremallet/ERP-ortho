@@ -1,0 +1,26 @@
+{% if q %}
+  {% if resultats %}
+    <ul class="resultats-contacts">
+      {% for c in resultats %}
+        <li>
+          <form method="post" action="{{ action }}" class="resultat-contact">
+            {% csrf_token %}
+            <input type="hidden" name="contact" value="{{ c.pk }}">
+            <span class="lien-texte"><a href="{% url 'referentiels:contact' c.pk %}">{{ c }}</a> <span class="pastille">{{ c.get_type_display }}</span></span>
+            {% if pour == "patient" %}
+              <label class="visuellement-cache" for="role-{{ c.pk }}">Rôle</label>
+              <select name="role" id="role-{{ c.pk }}">{% for v, n in roles %}<option value="{{ v }}">{{ n }}</option>{% endfor %}</select>
+              <button type="submit" class="bouton bouton-principal">Lier</button>
+            {% else %}
+              <label class="visuellement-cache" for="fonction-{{ c.pk }}">Fonction</label>
+              <input type="text" name="fonction" id="fonction-{{ c.pk }}" placeholder="Fonction (facultatif)" autocomplete="off">
+              <button type="submit" class="bouton bouton-principal">Rattacher</button>
+            {% endif %}
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="vide">Aucun contact actif pour « {{ q }} » : créez-le à côté.</p>
+  {% endif %}
+{% endif %}

@@ -1,0 +1,26 @@
+{% if connecte %}
+<div class="arbre-outils" id="arbre-recherche">
+  <input type="hidden" name="courant" value="{{ courant }}">
+  <label class="visuellement-cache" for="arbre-q">Rechercher un lieu ou un patient</label>
+  <input type="search" name="q" id="arbre-q" value="{{ q }}" autocomplete="off"
+         placeholder="Rechercher un lieu ou un patient"
+         hx-get="{% url 'referentiels:arbre' %}" hx-trigger="input changed delay:250ms, search"
+         hx-target="#arbre-liste" hx-include="#arbre-recherche">
+  <label class="libelle-case arbre-archives">
+    <input type="checkbox" name="archives" value="1" id="arbre-archives" {% if archives %}checked{% endif %}
+           hx-get="{% url 'referentiels:arbre' %}" hx-trigger="change"
+           hx-target="#arbre-liste" hx-include="#arbre-recherche">
+    <span>Voir les archivés</span>
+  </label>
+  <div class="arbre-boutons">
+    <a class="bouton" href="{% url 'referentiels:creer_lieu' %}">+ Lieu</a>
+    <a class="bouton" href="{% url 'referentiels:creer_patient' %}{% if lieu_courant %}?lieu={{ lieu_courant }}{% endif %}">+ Patient</a>
+    <a class="bouton" href="{% url 'referentiels:creer_contact' %}">+ Contact</a>
+    <a class="bouton" href="{% url 'referentiels:contacts' %}">Contacts</a>
+  </div>
+</div>
+<div id="arbre-liste" hx-get="{% url 'referentiels:arbre' %}" hx-trigger="dossiers-modifies from:body"
+     hx-include="#arbre-recherche">
+  {% include "referentiels/_arbre_liste.html" %}
+</div>
+{% endif %}

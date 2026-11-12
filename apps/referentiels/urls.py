@@ -1,5 +1,33 @@
-"""URL de l'application referentiels."""
+"""URL de l'application referentiels (montées sous /dossiers/).
+
+Aucune URL de suppression : on archive, on ne supprime jamais (brief §3).
+"""
+from django.urls import path
+
+from . import views
 
 app_name = "referentiels"
 
-urlpatterns = []
+urlpatterns = [
+    path("arbre/", views.arbre, name="arbre"),
+    path("lieux/nouveau/", views.creer_lieu, name="creer_lieu"),
+    path("lieux/<int:pk>/", views.lieu, name="lieu"),
+    path("lieux/<int:pk>/entites/ajouter/", views.ajouter_entite, name="ajouter_entite"),
+    path("lieux/<int:pk>/contacts/rattacher/", views.rattacher_contact, name="rattacher_contact"),
+    path("lieux/<int:pk>/contacts/creer/", views.creer_contact_rattache,
+         name="creer_contact_rattache"),
+    path("patients/nouveau/", views.creer_patient, name="creer_patient"),
+    path("patients/<int:pk>/", views.patient, name="patient"),
+    path("patients/<int:pk>/contacts/lier/", views.lier_contact, name="lier_contact"),
+    path("patients/<int:pk>/contacts/creer/", views.creer_contact_lie, name="creer_contact_lie"),
+    path("liens/<int:pk>/payeur-par-defaut/", views.payeur_par_defaut, name="payeur_par_defaut"),
+    path("liens/<int:pk>/retirer/", views.retirer_lien, name="retirer_lien"),
+    path("contacts/", views.contacts, name="contacts"),
+    path("contacts/nouveau/", views.creer_contact, name="creer_contact"),
+    path("contacts/chercher/", views.chercher_contacts, name="chercher_contacts"),
+    path("contacts/<int:pk>/", views.contact, name="contact"),
+    path("medecins-a-appeler/", views.medecins_a_appeler, name="medecins_a_appeler"),
+    path("<slug:modele>/<int:pk>/archiver/", views.archiver, name="archiver"),
+    path("<slug:modele>/<int:pk>/desarchiver/", views.desarchiver, name="desarchiver"),
+    path("edition/<slug:modele>/<int:pk>/<slug:champ>/", views.edition, name="edition"),
+]

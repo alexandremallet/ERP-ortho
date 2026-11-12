@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% load dossiers %}
+{% block titre %}{{ patient.reference }}{% endblock %}
+{% block contenu %}
+  <div class="entete-fiche">
+    <div>
+      <h1>{{ patient.reference }}</h1>
+      <p class="sous-titre">Patient · <a href="{% url 'referentiels:lieu' patient.lieu_de_vie_id %}">{{ patient.lieu_de_vie }}</a></p>
+    </div>
+    {% include "referentiels/_bouton_archive.html" with objet=patient modele="patient" %}
+  </div>
+  {% include "referentiels/_bandeaux_patient.html" %}
+  <p class="aide">Chaque champ s'enregistre dès que vous le quittez. Les champs en gris sont à renseigner.</p>
+
+  <div class="grille-groupes">
+    <section class="groupe-champs">
+      <h2>Identité</h2>
+      {% champ_ref patient "nom" %}
+      {% champ_ref patient "prenom" %}
+      {% champ_ref patient "date_naissance" %}
+      {% champ_ref patient "numero_securite_sociale" aide="Facultatif, 15 chiffres." %}
+    </section>
+    <section class="groupe-champs">
+      <h2>Lieu de vie et facturation</h2>
+      {% champ_ref patient "lieu_de_vie" %}
+      {% champ_ref patient "entite_facturation" aide="Seulement si le site facture séparément (EHPAD, SMR…)." %}
+      {% champ_ref patient "mutuelle" %}
+    </section>
+    <section class="groupe-champs">
+      <h2>Médecins</h2>
+      {% champ_ref patient "medecin_traitant" %}
+      {% if patient.medecin_traitant %}<p class="lien-fiche"><a href="{% url 'referentiels:contact' patient.medecin_traitant_id %}">Fiche du Dr {{ patient.medecin_traitant }}</a></p>{% endif %}
+      {% champ_ref patient "prescripteur_habituel" %}
+      {% if patient.prescripteur_habituel %}<p class="lien-fiche"><a href="{% url 'referentiels:contact' patient.prescripteur_habituel_id %}">Fiche du Dr {{ patient.prescripteur_habituel }}</a></p>{% endif %}
+      <p class="lien-fiche"><a href="{% url 'referentiels:creer_contact' %}?type=medecin">+ Nouveau médecin</a></p>
+    </section>
+    <section class="groupe-champs">
+      <h2>Prise en charge et situation</h2>
+      {% champ_ref patient "ald" aide="« Inconnue » reste à préciser." %}
+      {% champ_ref patient "ald_date" %}
+      {% champ_ref patient "mesure_protection" %}
+      {% champ_ref patient "date_deces" %}
+    </section>
+  </div>
+
+  <section class="groupe-champs" id="contacts">
+    <h2>Contacts du patient</h2>
+    {% if liens %}
+      <ul class="liste-liens">
+        {% for lien in liens %}
+          <li class="lien-contact">
+            <div class="lien-texte">
+              <a href="{% url 'referentiels:contact' lien.contact_id %}" class="lien-nom">{{ lien.contact }}</a>
+              <span class="pastille">{{ lien.get_role_display }}</span>
+              {% if lien.payeur_par_defaut %}<span class="pastille pastille-accent">Payeur par défaut</span>{% endif %}
+              {% if lien.contact.est_archive %}<span class="pastille">contact archivé</span>{% endif %}
+              <span class="lien-coordonnees">
+                {% if lien.contact.email %}<a href="mailto:{{ lien.contact.email }}">{{ lien.contact.email }}</a>{% endif %}
+                {% if lien.contact.telephone_portable %}<a href="tel:{{ lien.contact.telephone_portable|tel }}">{{ lien.contact.telephone_portable }}</a>{% endif %}
+                {% if lien.contact.telephone_fixe %}<a href="tel:{{ lien.contact.telephone_fixe|tel }}">{{ lien.contact.telephone_fixe }}</a>{% endif %}
+                {% if not lien.contact.email and not lien.contact.a_adresse_postale %}<span class="manque">ni e-mail ni adresse</span>{% endif %}
+              </span>
+            </div>
+            {% if not patient.est_archive %}
+            <div class="lien-actions">
+              {% if not lien.payeur_par_defaut %}
+                <form method="post" action="{% url 'referentiels:payeur_par_defaut' lien.pk %}">{% csrf_token %}<button type="submit" class="bouton">Payeur par défaut</button></form>
+              {% endif %}
+              <form method="post" action="{% url 'referentiels:retirer_lien' lien.pk %}">{% csrf_token %}<button type="submit" class="bouton">Retirer</button></form>
+            </div>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vide">Aucun contact lié : ajoutez au moins le payeur.</p>
+    {% endif %}
+    {% if liens_retires %}
+      <details class="liens-retires"><summary>Liens retirés ({{ liens_retires|length }})</summary>
+        <ul>{% for lien in liens_retires %}<li>{{ lien.contact }} · {{ lien.get_role_display }} · retiré le {{ lien.archive_le|date:"d/m/Y" }}</li>{% endfor %}</ul>
+      </details>
+    {% endif %}
+
+    {% if not patient.est_archive %}
+    <div class="ajout-contacts">
+      <div class="ajout-colonne">
+        <h3>Lier un contact existant</h3>
+        <label class="libelle" for="chercher-contact">Rechercher par nom</label>
+        <input type="search" id="chercher-contact" name="q" autocomplete="off" placeholder="Nom, prénom…"
+               hx-get="{% url 'referentiels:chercher_contacts' %}?pour=patient&amp;cible={{ patient.pk }}"
+               hx-trigger="input changed delay:250ms, search" hx-target="#resultats-contacts">
+        <div id="resultats-contacts"></div>
+      </div>
+      <form method="post" action="{% url 'referentiels:creer_contact_lie' patient.pk %}" class="ajout-colonne">
+        <h3>Nouveau contact</h3>
+        {% csrf_token %}
+        {% include "socle/_formulaire.html" with form=form_contact %}
+        <button type="submit" class="bouton bouton-principal">Créer et lier</button>
+      </form>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="groupe-champs" id="historique">
+    <h2>Historique</h2>
+    {% if historique %}
+      <ul class="liste-historique">
+        {% for quand, libelle, url in historique %}<li><a href="{{ url }}">{{ quand|date:"d/m/Y" }} · {{ libelle }}</a></li>{% endfor %}
+      </ul>
+    {% else %}
+      <p class="vide">Aucun élément pour l'instant : actes, factures et courriers s'afficheront ici.</p>
+    {% endif %}
+  </section>
+{% endblock %}

@@ -1,0 +1,39 @@
+{% load dossiers %}
+{% if noeuds %}
+<ul class="arbre-lieux">
+  {% for n in noeuds %}
+    <li>
+      <details data-lieu="{{ n.lieu.pk }}" {% if n.ouvert %}open{% endif %}>
+        <summary class="arbre-lieu{% if n.lieu.pk == lieu_courant and not patient_courant %} arbre-courant{% endif %}">
+          <a href="{% url 'referentiels:lieu' n.lieu.pk %}">{{ n.lieu.nom_affichage }}</a>
+          <span class="arbre-meta">{{ n.lieu.get_type_display }} · {{ n.patients|length }}{% if n.lieu.est_archive %} · archivé{% endif %}</span>
+        </summary>
+        {% if n.patients %}
+        <ul class="arbre-patients">
+          {% for p in n.patients %}
+            <li>
+              <a href="{% url 'referentiels:patient' p.pk %}" class="arbre-patient{% if p.pk == patient_courant.pk %} arbre-courant{% endif %}{% if p.est_archive %} arbre-archive{% endif %}"{% if p.pk == patient_courant.pk %} aria-current="page"{% endif %}>{{ p.reference }}{% if p.date_naissance %} <span class="arbre-meta">{{ p.date_naissance|date:"Y" }}</span>{% endif %}{% if p.est_archive %} <span class="arbre-meta">archivé</span>{% endif %}</a>
+              {% if p.pk == patient_courant.pk %}
+                <ul class="arbre-historique" aria-label="Historique">
+                  {% for quand, libelle, url in historique|slice:":10" %}
+                    <li><a href="{{ url }}">{{ quand|date:"d/m/Y" }} · {{ libelle }}</a></li>
+                  {% empty %}
+                    <li class="vide">Historique vide</li>
+                  {% endfor %}
+                </ul>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+          <p class="vide arbre-vide">Aucun patient</p>
+        {% endif %}
+      </details>
+    </li>
+  {% endfor %}
+</ul>
+{% elif q %}
+  <p class="vide">Aucun lieu ni patient pour « {{ q }} ».</p>
+{% else %}
+  <p class="vide">Aucun lieu. Commencez par « + Lieu ».</p>
+{% endif %}

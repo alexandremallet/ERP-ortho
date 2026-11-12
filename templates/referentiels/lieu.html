@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% load dossiers %}
+{% block titre %}{{ lieu.nom_affichage }}{% endblock %}
+{% block contenu %}
+  <div class="entete-fiche">
+    <div>
+      <h1>{{ lieu.nom_affichage }}</h1>
+      <p class="sous-titre">Lieu · {{ lieu.get_type_display }} · {{ lieu.get_mode_facturation_display }}</p>
+    </div>
+    {% include "referentiels/_bouton_archive.html" with objet=lieu modele="lieu" %}
+  </div>
+  {% if lieu.est_archive %}<p class="bandeau">Lieu archivé le {{ lieu.archive_le|date:"d/m/Y" }} : la fiche n'est plus modifiable.</p>{% endif %}
+  <p class="aide">Chaque champ s'enregistre dès que vous le quittez. Les champs en gris sont à renseigner.</p>
+
+  <div class="grille-groupes">
+    <section class="groupe-champs">
+      <h2>Identité</h2>
+      {% champ_ref lieu "nom_affichage" %}
+      {% champ_ref lieu "nom_simple" aide="Nom court pour les recherches et les dossiers." %}
+      {% champ_ref lieu "type" %}
+    </section>
+    <section class="groupe-champs">
+      <h2>Facturation et déplacement</h2>
+      {% champ_ref lieu "mode_facturation" %}
+      {% champ_ref lieu "email_facturation" %}
+      {% champ_ref lieu "km_aller_retour" aide="Depuis l'adresse professionnelle." %}
+    </section>
+    <section class="groupe-champs">
+      <h2>Adresse</h2>
+      {% champ_ref lieu "adresse_ligne1" %}
+      {% champ_ref lieu "adresse_ligne2" %}
+      {% champ_ref lieu "code_postal" %}
+      {% champ_ref lieu "ville" %}
+    </section>
+    <section class="groupe-champs">
+      <h2>Coordonnées</h2>
+      {% champ_ref lieu "telephone" %}
+      {% if lieu.telephone %}<p class="lien-fiche"><a class="bouton" href="tel:{{ lieu.telephone|tel }}">Appeler {{ lieu.telephone }}</a></p>{% endif %}
+      {% champ_ref lieu "email" %}
+      {% champ_ref lieu "notes" %}
+    </section>
+  </div>
+
+  <section class="groupe-champs" id="entites">
+    <h2>Entités de facturation</h2>
+    <p class="aide">Quand le site facture séparément plusieurs entités (EHPAD, SMR…).</p>
+    {% for entite in entites %}
+      <div class="sous-groupe{% if entite.est_archive %} sous-groupe-archive{% endif %}" id="entite-{{ entite.pk }}">
+        <div class="entete-fiche">
+          <h3>{{ entite.nom }}{% if entite.est_archive %} <span class="pastille">archivée</span>{% endif %}</h3>
+          {% if not lieu.est_archive %}{% include "referentiels/_bouton_archive.html" with objet=entite modele="entite" %}{% endif %}
+        </div>
+        <div class="grille-champs">
+          {% champ_ref entite "nom" %}
+          {% champ_ref entite "email_facturation" %}
+          {% champ_ref entite "adresse_ligne1" %}
+          {% champ_ref entite "adresse_ligne2" %}
+          {% champ_ref entite "code_postal" %}
+          {% champ_ref entite "ville" %}
+        </div>
+      </div>
+    {% empty %}
+      <p class="vide">Aucune entité distincte : le lieu est facturé sous son propre nom.</p>
+    {% endfor %}
+    {% if not lieu.est_archive %}
+      <form method="post" action="{% url 'referentiels:ajouter_entite' lieu.pk %}" class="ajout-ligne">
+        {% csrf_token %}
+        {% include "socle/_formulaire.html" with form=form_entite %}
+        <button type="submit" class="bouton bouton-principal">Ajouter l'entité</button>
+      </form>
+    {% endif %}
+  </section>
+
+  <section class="groupe-champs" id="contacts">
+    <h2>Contacts rattachés</h2>
+    {% if rattachements %}
+      <ul class="liste-liens">
+        {% for r in rattachements %}
+          <li class="lien-contact">
+            <div class="lien-texte">
+              <a href="{% url 'referentiels:contact' r.contact_id %}" class="lien-nom">{{ r.contact }}</a>
+              <span class="pastille">{{ r.contact.get_type_display }}</span>
+              {% if r.contact.est_archive %}<span class="pastille">archivé</span>{% endif %}
+              <span class="lien-coordonnees">
+                {% if r.contact.email %}<a href="mailto:{{ r.contact.email }}">{{ r.contact.email }}</a>{% endif %}
+                {% if r.contact.telephone_portable %}<a href="tel:{{ r.contact.telephone_portable|tel }}">{{ r.contact.telephone_portable }}</a>{% endif %}
+                {% if r.contact.telephone_fixe %}<a href="tel:{{ r.contact.telephone_fixe|tel }}">{{ r.contact.telephone_fixe }}</a>{% endif %}
+              </span>
+            </div>
+            <div class="lien-champ">{% champ_ref r "fonction" %}</div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vide">Aucun contact rattaché (IDEC, secrétariat, médecins…).</p>
+    {% endif %}
+    {% if not lieu.est_archive %}
+    <div class="ajout-contacts">
+      <div class="ajout-colonne">
+        <h3>Rattacher un contact existant</h3>
+        <label class="libelle" for="chercher-contact">Rechercher par nom</label>
+        <input type="search" id="chercher-contact" name="q" autocomplete="off" placeholder="Nom, prénom…"
+               hx-get="{% url 'referentiels:chercher_contacts' %}?pour=lieu&amp;cible={{ lieu.pk }}"
+               hx-trigger="input changed delay:250ms, search" hx-target="#resultats-contacts">
+        <div id="resultats-contacts"></div>
+      </div>
+      <form method="post" action="{% url 'referentiels:creer_contact_rattache' lieu.pk %}" class="ajout-colonne">
+        <h3>Nouveau contact</h3>
+        {% csrf_token %}
+        {% include "socle/_formulaire.html" with form=form_rattache %}
+        <button type="submit" class="bouton bouton-principal">Créer et rattacher</button>
+      </form>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="groupe-champs" id="patients">
+    <div class="entete-fiche">
+      <h2>Patients</h2>
+      {% if not lieu.est_archive %}<a class="bouton" href="{% url 'referentiels:creer_patient' %}?lieu={{ lieu.pk }}">+ Patient ici</a>{% endif %}
+    </div>
+    {% if patients %}
+      <ul class="liste-simple">
+        {% for p in patients %}
+          <li><a href="{% url 'referentiels:patient' p.pk %}">{{ p.reference }}</a>{% if p.date_naissance %} · né(e) le {{ p.date_naissance|date:"d/m/Y" }}{% endif %}{% if p.est_archive %} <span class="pastille">archivé</span>{% endif %}</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vide">Aucun patient.</p>
+    {% endif %}
+  </section>
+{% endblock %}

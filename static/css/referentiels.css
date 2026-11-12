@@ -1,0 +1,113 @@
+/* Référentiels : arborescence, fiches, contacts. Complète socle.css (mêmes variables). */
+
+.visuellement-cache {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+input[type="search"] {
+  width: 100%; min-height: var(--cible); padding: 8px 10px; font: inherit;
+  color: var(--texte); background: var(--surface);
+  border: 1px solid var(--bord); border-radius: var(--rayon);
+}
+
+/* --- Arborescence ------------------------------------------------------------ */
+.arbre-outils { display: flex; flex-direction: column; gap: 8px; margin-bottom: var(--espace); }
+.arbre-boutons { display: flex; flex-wrap: wrap; gap: 6px; }
+.arbre-boutons .bouton { padding: 8px 12px; }
+.arbre-lieux, .arbre-patients, .arbre-historique { list-style: none; margin: 0; padding: 0; }
+.arbre-lieux > li { border-bottom: 1px solid var(--bord); }
+.arbre-lieu {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+  min-height: var(--cible); padding: 4px 0; cursor: pointer; touch-action: manipulation;
+}
+.arbre-lieu { list-style: none; }
+.arbre-lieu::-webkit-details-marker { display: none; }
+.arbre-lieu::before {
+  content: "▸"; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; min-height: var(--cible); color: var(--texte-doux);
+}
+details[open] > .arbre-lieu::before { content: "▾"; }
+.arbre-lieu a { font-weight: 600; text-decoration: none; min-height: var(--cible);
+  display: inline-flex; align-items: center; }
+.arbre-meta { font-size: 0.8rem; color: var(--texte-doux); font-weight: normal; }
+.arbre-patients { padding-left: 18px; padding-bottom: 6px; }
+.arbre-patient {
+  display: flex; align-items: center; gap: 8px; min-height: var(--cible);
+  padding: 0 8px; border-radius: var(--rayon); text-decoration: none; color: var(--texte);
+}
+.arbre-courant, .arbre-patient.arbre-courant { background: var(--gris-important); font-weight: 600; }
+.arbre-archive { color: var(--texte-doux); font-style: italic; }
+.arbre-historique { padding-left: 18px; font-size: 0.85rem; }
+.arbre-historique a { display: flex; align-items: center; min-height: var(--cible); }
+.arbre-vide { margin: 0 0 6px 18px; }
+
+/* --- Fiches ------------------------------------------------------------------------ */
+.entete-fiche { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--espace); }
+.entete-fiche h1, .entete-fiche h2, .entete-fiche h3 { margin-bottom: 4px; }
+.sous-titre { margin: 0 0 var(--espace); color: var(--texte-doux); }
+.action-archive { margin: 0; }
+.grille-groupes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--espace); }
+.grille-champs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--espace); }
+.sous-groupe { border-top: 1px solid var(--bord); padding-top: 8px; margin-top: 8px; }
+.sous-groupe-archive { opacity: 0.7; }
+.lien-fiche { margin: -6px 0 var(--espace) 8px; }
+.lien-fiche a:not(.bouton) { display: inline-flex; align-items: center; min-height: var(--cible); }
+
+.bandeau {
+  padding: 10px 14px; margin: 0 0 var(--espace); border-radius: var(--rayon);
+  border-left: 6px solid var(--texte-doux); background: var(--surface); font-weight: 600;
+}
+.bandeau h2 { margin: 0 0 6px; font-size: 1rem; }
+.bandeau-attention { border-left-color: var(--attention); }
+.bandeau-alerte { border-left-color: var(--erreur); }
+.liste-doublons { margin: 0; padding-left: 20px; font-weight: normal; }
+.liste-doublons li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: var(--cible); }
+.en-ligne { display: inline; margin: 0; }
+.formulaire-creation { max-width: 640px; }
+
+.pastille {
+  display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.8rem;
+  background: var(--gris-important); color: var(--texte); font-weight: normal;
+}
+.pastille-accent { background: var(--accent); color: var(--accent-texte); }
+.manque { color: var(--attention); font-size: 0.85rem; }
+
+/* Liens contact ↔ patient / lieu */
+.liste-liens, .liste-simple, .resultats-contacts, .liste-historique, .liste-appels { list-style: none; margin: 0; padding: 0; }
+.liste-simple li, .liste-historique li { min-height: var(--cible); display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  border-bottom: 1px solid var(--bord); }
+.lien-contact { display: flex; align-items: center; justify-content: space-between; gap: var(--espace);
+  padding: 8px 0; border-bottom: 1px solid var(--bord); flex-wrap: wrap; }
+.lien-texte { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; flex: 1; }
+.lien-nom { font-weight: 600; }
+.lien-coordonnees { display: flex; flex-wrap: wrap; gap: 4px 14px; width: 100%; font-size: 0.9rem; }
+.lien-coordonnees a { min-height: var(--cible); display: inline-flex; align-items: center; }
+.lien-actions { display: flex; gap: 6px; }
+.lien-actions form { margin: 0; }
+.lien-champ { min-width: 280px; }
+.lien-champ .champ { margin: 0; }
+.liens-retires { margin-top: 8px; color: var(--texte-doux); }
+.liens-retires summary { min-height: var(--cible); display: flex; align-items: center; cursor: pointer; }
+
+.ajout-contacts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--espace);
+  margin-top: var(--espace); padding-top: var(--espace); border-top: 1px solid var(--bord); }
+.ajout-colonne h3 { margin: 0 0 8px; font-size: 1rem; }
+.ajout-colonne .champ { padding: 0; }
+.resultat-contact { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 0;
+  border-bottom: 1px solid var(--bord); margin: 0; }
+.resultat-contact select, .resultat-contact input[type="text"] { width: auto; flex: 1; min-width: 160px; }
+.ajout-ligne { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--espace); }
+.ajout-ligne .champ { flex: 1; margin: 0; padding: 0; }
+
+/* Appels */
+.appels { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 var(--espace); }
+.bouton-appel { font-size: 1.25rem; font-weight: 600; min-height: 56px; }
+.appel h2 { margin: 0; }
+
+.filtre-contacts { flex-wrap: wrap; }
+.filtre-contacts input[type="search"] { width: auto; flex: 1; min-width: 220px; }
+.lien-ligne { display: inline-flex; align-items: center; min-height: var(--cible); font-weight: 600; }
+
+@media (max-width: 1100px) {
+  .grille-groupes, .ajout-contacts { grid-template-columns: 1fr; }
+}

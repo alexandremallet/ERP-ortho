@@ -1,0 +1,10 @@
+{# Paramètres : objet, modele ("lieu", "patient", "contact", "entite"). Aucune suppression. #}
+{% if objet.est_archive %}
+  <form method="post" action="{% url 'referentiels:desarchiver' modele objet.pk %}" class="action-archive">
+    {% csrf_token %}<button type="submit" class="bouton">Désarchiver</button>
+  </form>
+{% else %}
+  <form method="post" action="{% url 'referentiels:archiver' modele objet.pk %}" class="action-archive">
+    {% csrf_token %}<button type="submit" class="bouton">Archiver</button>
+  </form>
+{% endif %}

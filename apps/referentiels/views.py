@@ -1,0 +1,714 @@
+"""Écrans des référentiels (brief §3, §6.1, §6.11) : arborescence Établissement › Patient ›
+Historique, fiches lieu, patient et contact en édition en ligne, création rapide,
+archivage, médecins à appeler.
+
+Aucune vue de suppression : on archive, on ne supprime jamais (brief §3 et §7).
+"""
+import logging
+from collections.abc import Callable
+from datetime import date
+
+from django.contrib import messages
+from django.core.exceptions import ImproperlyConfigured
+from django.core.paginator import Paginator
+from django.db import IntegrityError, transaction
+from django.db.models import Q
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.safestring import mark_safe
+from django.views.decorators.http import require_GET, require_POST
+
+from apps.socle import edition as ed
+from apps.socle.journal import tracer
+from apps.socle.models import Tache
+
+from . import coordonnees
+from .forms import (CreationContactForm, CreationContactLieForm, CreationContactRattacheForm,
+                    CreationLieuForm, CreationPatientForm, EntiteForm, LienPatientForm,
+                    RattachementForm, doublons_probables)
+from .models import (ALD, Contact, ContactLieu, ContactPatient, EntiteFacturation, Lieu,
+                     Patient, RoleContact, TypeContact)
+from .normalisation import cle
+
+logger = logging.getLogger("ortho.referentiels")
+
+
+def url_fiche(objet) -> str:
+    if isinstance(objet, Lieu):
+        return reverse("referentiels:lieu", args=[objet.pk])
+    if isinstance(objet, Patient):
+        return reverse("referentiels:patient", args=[objet.pk])
+    if isinstance(objet, Contact):
+        return reverse("referentiels:contact", args=[objet.pk])
+    if isinstance(objet, EntiteFacturation):
+        return reverse("referentiels:lieu", args=[objet.lieu_id]) + f"#entite-{objet.pk}"
+    raise TypeError(type(objet))
+
+
+# =====================================================================================
+# Historique d'un patient : point d'extension pour les lots suivants
+# =====================================================================================
+
+#: Fonctions `fournisseur(patient) -> list[(date, libellé, url)]`, ajoutées par les
+#: lots actes, factures, ordonnances… via `enregistrer_historique`.
+FOURNISSEURS_HISTORIQUE: list[Callable[[Patient], list[tuple[date, str, str]]]] = []
+
+
+def enregistrer_historique(fournisseur):
+    """Ajoute un fournisseur d'historique (utilisable en décorateur ; sans doublon)."""
+    if fournisseur not in FOURNISSEURS_HISTORIQUE:
+        FOURNISSEURS_HISTORIQUE.append(fournisseur)
+    return fournisseur
+
+
+def historique_patient(patient: Patient) -> list[tuple[date, str, str]]:
+    """Éléments d'historique du patient, du plus récent au plus ancien."""
+    elements = []
+    for fournisseur in FOURNISSEURS_HISTORIQUE:
+        elements.extend(fournisseur(patient))
+    return sorted(elements, key=lambda e: e[0], reverse=True)
+
+
+# =====================================================================================
+# Édition en ligne des référentiels
+# =====================================================================================
+# Le socle (apps/socle/edition.py) déclare l'importance d'un champ par modèle, une fois
+# pour toutes. Ici elle dépend de l'objet (type de contact, lieu en dotation globale,
+# ALD « inconnue »), et certaines listes se limitent à l'objet (entités du lieu de vie).
+# Contournement : ce rendu et cette vue reprennent les fonctions publiques du socle
+# (formulaire, gabarit socle/_champ.html, config_pour, tracer) avec ces deux ajouts.
+
+CHAMPS_MEDECIN = ("email", "adresse_apicrypt", "adeli", "rpps", "telephone_secretariat")
+CHAMPS_AUTRE_CONTACT = ("email", "telephone_portable")
+
+
+def _config(objet):
+    config = ed.config_pour(objet._meta.app_label, objet._meta.model_name)
+    if config is None:
+        raise ImproperlyConfigured(f"{objet._meta.label} n'est pas déclaré pour l'édition.")
+    return config
+
+
+def importants(objet) -> set[str]:
+    """Champs importants de cet objet (signalés en gris quand ils sont vides)."""
+    noms = set(_config(objet).importants)
+    if isinstance(objet, Lieu) and objet.en_dotation_globale:
+        noms.add("email_facturation")
+    elif isinstance(objet, EntiteFacturation) and objet.lieu.en_dotation_globale:
+        noms.add("email_facturation")
+    elif isinstance(objet, Contact):
+        noms.update(CHAMPS_MEDECIN if objet.type == TypeContact.MEDECIN else CHAMPS_AUTRE_CONTACT)
+    return noms
+
+
+def _vide(objet, champ: str) -> bool:
+    if isinstance(objet, Contact) and objet.type == TypeContact.MEDECIN \
+            and champ in ("email", "adresse_apicrypt"):
+        return not objet.joignable_comme_medecin  # l'un OU l'autre suffit (brief §6.1)
+    if isinstance(objet, Patient) and champ == "ald":
+        return objet.ald == ALD.INCONNUE
+    return ed.est_vide(objet._meta.get_field(champ).value_from_object(objet))
+
+
+def _actif_ou(qs, pk):
+    return qs.filter(Q(archive_le__isnull=True) | Q(pk=pk))
+
+
+def _formulaire(objet, champ: str, data=None):
+    form = ed.formulaire(objet, champ, data=data)
+    f = form.fields[champ]
+    if isinstance(objet, Patient):
+        if champ == "lieu_de_vie":
+            f.queryset = _actif_ou(Lieu.objects.all(), objet.lieu_de_vie_id)
+        elif champ == "entite_facturation":
+            f.queryset = _actif_ou(EntiteFacturation.objects.filter(lieu_id=objet.lieu_de_vie_id),
+                                   objet.entite_facturation_id)
+            f.empty_label = "Aucune (lieu sans entité distincte)"
+        elif champ in ("medecin_traitant", "prescripteur_habituel"):
+            f.queryset = _actif_ou(f.queryset, getattr(objet, f"{champ}_id"))
+    return form
+
+
+def id_bloc(objet, champ: str) -> str:
+    meta = objet._meta
+    return f"champ-{meta.app_label}-{meta.model_name}-{objet.pk}-{champ}"
+
+
+def url_edition(objet, champ: str) -> str:
+    return reverse("referentiels:edition", args=[objet._meta.model_name, objet.pk, champ])
+
+
+def rendre_champ(objet, champ: str, *, form=None, etat: str = "", erreurs=(),
+                 persistant=None, libelle: str | None = None, aide: str = "",
+                 oob: bool = False) -> str:
+    """Fragment HTML d'un champ éditable (même balisage que le socle)."""
+    config = _config(objet)
+    if champ not in config.champs:
+        raise ImproperlyConfigured(f"{objet._meta.label}.{champ} n'est pas éditable.")
+    form = form or _formulaire(objet, champ)
+    lie = form[champ]
+    bloc = id_bloc(objet, champ)
+    reference = persistant or objet
+    # Le socle n'affiche pas les erreurs « hors champ » (Model.clean) : on les ajoute.
+    erreurs = list(erreurs) + list(lie.errors) + list(form.non_field_errors())
+    attrs = {
+        "hx-post": url_edition(objet, champ),
+        "hx-trigger": "change",
+        "hx-target": f"#{bloc}",
+        "hx-swap": "outerHTML",
+        "hx-sync": "this:replace",
+        "aria-describedby": f"{bloc}-etat",
+    }
+    if erreurs:
+        attrs["aria-invalid"] = "true"
+    if config.modifiable and not config.modifiable(reference):
+        attrs["disabled"] = True
+    important = champ in importants(reference)
+    contexte = {
+        "id_bloc": bloc,
+        "id_controle": lie.id_for_label,
+        "libelle": libelle or (lie.label or champ),
+        "aide": aide,
+        "controle": lie.as_widget(attrs=attrs),
+        "est_case": lie.widget_type == "checkbox",
+        "important": important,
+        "vide_important": important and _vide(reference, champ),
+        "etat": etat,
+        "erreurs": erreurs,
+    }
+    html = render_to_string("socle/_champ.html", contexte)
+    if oob:
+        html = html.replace('<div class="champ', '<div hx-swap-oob="true" class="champ', 1)
+    return mark_safe(html)
+
+
+#: Champs à re-rendre (hors bande, hx-swap-oob) quand un champ change.
+def _dependants(objet, champ: str) -> list[tuple[object, str]]:
+    if isinstance(objet, Lieu) and champ == "mode_facturation":
+        return [(objet, "email_facturation")] + [
+            (e, "email_facturation") for e in objet.entites.select_related("lieu")]
+    if isinstance(objet, Contact):
+        if champ == "type":
+            return [(objet, c) for c in (*CHAMPS_MEDECIN, "telephone_portable")]
+        if champ in ("email", "adresse_apicrypt"):
+            return [(objet, "adresse_apicrypt" if champ == "email" else "email")]
+    if isinstance(objet, Patient) and champ == "lieu_de_vie":
+        return [(objet, "entite_facturation")]
+    return []
+
+
+#: Champs dont le changement modifie l'arborescence de gauche.
+CHAMPS_ARBRE = {"lieu": {"nom_affichage", "nom_simple", "type"},
+                "patient": {"nom", "prenom", "lieu_de_vie", "date_naissance"}}
+
+
+@require_POST
+def edition(request, modele: str, pk: int, champ: str) -> HttpResponse:
+    config = ed.config_pour("referentiels", modele)
+    if config is None or champ not in config.champs:
+        raise Http404("Champ non éditable.")
+    gestionnaire = config.modele._default_manager
+    objet = get_object_or_404(gestionnaire, pk=pk)
+
+    if config.modifiable and not config.modifiable(objet):
+        return HttpResponse(rendre_champ(objet, champ, etat="erreur",
+                                         erreurs=["Cet élément est archivé : il n'est plus modifiable."]),
+                            status=409)
+
+    if isinstance(objet, Patient) and champ == "lieu_de_vie" and objet.entite_facturation_id:
+        # DÉCISION PROVISOIRE : changer de lieu de vie retire l'entité de facturation
+        # de l'ancien lieu (elle doit appartenir au lieu de vie).
+        if str(objet.entite_facturation.lieu_id) != request.POST.get("lieu_de_vie", ""):
+            objet.entite_facturation = None
+
+    form = _formulaire(objet, champ, data=request.POST)
+    if not form.is_valid():
+        persistant = gestionnaire.get(pk=pk)
+        return HttpResponse(rendre_champ(objet, champ, form=form, etat="erreur",
+                                         persistant=persistant), status=422)
+
+    change = form.has_changed()
+    if change:
+        try:
+            with transaction.atomic():
+                form.save()
+                tracer("modification", objet, utilisateur=request.user, champ=champ)
+        except IntegrityError:
+            persistant = gestionnaire.get(pk=pk)
+            return HttpResponse(rendre_champ(
+                objet, champ, form=form, etat="erreur", persistant=persistant,
+                erreurs=["Cette valeur est déjà utilisée par un autre élément."]), status=422)
+        logger.info("edition objet=%s#%s champ=%s", objet._meta.label_lower, objet.pk, champ)
+
+    objet = gestionnaire.get(pk=pk)
+    morceaux = [rendre_champ(objet, champ, etat="ok")]
+    if change:
+        morceaux += [rendre_champ(o, c, oob=True) for o, c in _dependants(objet, champ)]
+        if isinstance(objet, Patient) and champ in ("mesure_protection", "date_deces"):
+            morceaux.append(render_to_string("referentiels/_bandeaux_patient.html",
+                                             {**_bandeaux(objet), "oob": True}))
+    reponse = HttpResponse("".join(morceaux))
+    if change and champ in CHAMPS_ARBRE.get(modele, ()):
+        reponse["HX-Trigger"] = "dossiers-modifies"
+    return reponse
+
+
+# =====================================================================================
+# Arborescence Établissement › Patient › Historique
+# =====================================================================================
+
+def _jetons(q: str) -> list[str]:
+    return cle(q).split()
+
+
+def _correspond(cle_rapprochement: str, jetons: list[str]) -> bool:
+    return all(j in cle_rapprochement for j in jetons)
+
+
+def donnees_arbre(q: str = "", archives: bool = False, lieu_courant: int | None = None,
+                  patient_courant: int | None = None) -> list[dict]:
+    """Lieux et patients de l'arborescence : deux requêtes, quel que soit leur nombre."""
+    jetons = _jetons(q)
+    lieux = Lieu.objects.all()
+    patients = Patient.objects.all()
+    if not archives:
+        lieux = lieux.filter(Q(archive_le__isnull=True) | Q(pk=lieu_courant))
+        patients = patients.filter(Q(archive_le__isnull=True) | Q(pk=patient_courant))
+    if jetons:
+        q_lieu, q_patient = Q(), Q()
+        for j in jetons:
+            q_lieu &= Q(cle_rapprochement__contains=j)
+            q_patient &= Q(cle_rapprochement__contains=j)
+        lieux_trouves = lieux.filter(q_lieu)
+        patients_trouves = patients.filter(q_patient)
+        lieux = lieux.filter(Q(pk__in=lieux_trouves.values("pk"))
+                             | Q(pk__in=patients_trouves.values("lieu_de_vie_id")))
+        patients = patients.filter(q_patient | Q(lieu_de_vie__in=lieux_trouves.values("pk")))
+    lieux = list(lieux.only("pk", "nom_affichage", "type", "archive_le", "cle_rapprochement")
+                 .order_by("nom_affichage", "pk"))
+    par_lieu: dict[int, list[Patient]] = {}
+    for p in patients.only("pk", "nom", "prenom", "lieu_de_vie_id", "archive_le",
+                           "date_naissance", "cle_rapprochement").order_by("nom", "prenom", "pk"):
+        par_lieu.setdefault(p.lieu_de_vie_id, []).append(p)
+    resultat = []
+    for lieu in lieux:
+        siens = par_lieu.get(lieu.pk, [])
+        ouvert = lieu.pk == lieu_courant or any(p.pk == patient_courant for p in siens)
+        if jetons and not _correspond(lieu.cle_rapprochement, jetons):
+            siens = [p for p in siens if _correspond(p.cle_rapprochement, jetons)]
+            ouvert = True
+        resultat.append({"lieu": lieu, "patients": siens, "ouvert": ouvert})
+    return resultat
+
+
+def contexte_arbre(q="", archives=False, lieu=None, patient=None) -> dict:
+    lieu_id = lieu.pk if lieu else (patient.lieu_de_vie_id if patient else None)
+    return {
+        "noeuds": donnees_arbre(q, archives, lieu_id, patient.pk if patient else None),
+        "q": q,
+        "archives": archives,
+        "lieu_courant": lieu_id,
+        "patient_courant": patient,
+        "historique": historique_patient(patient) if patient else [],
+        "courant": f"patient:{patient.pk}" if patient else (f"lieu:{lieu.pk}" if lieu else ""),
+    }
+
+
+@require_GET
+def arbre(request):
+    """Fragment HTMX de l'arborescence filtrée (`?q=…&archives=1&courant=patient:12`)."""
+    lieu = patient = None
+    genre, _, ident = request.GET.get("courant", "").partition(":")
+    if ident.isdigit():
+        if genre == "patient":
+            patient = Patient.objects.filter(pk=int(ident)).first()
+        elif genre == "lieu":
+            lieu = Lieu.objects.filter(pk=int(ident)).first()
+    contexte = contexte_arbre(request.GET.get("q", "").strip()[:100],
+                              request.GET.get("archives") == "1", lieu, patient)
+    return render(request, "referentiels/_arbre_liste.html", contexte)
+
+
+# =====================================================================================
+# Création rapide
+# =====================================================================================
+
+def _creation(request, form, *, titre: str, gabarit_aide: str = "", apres=None):
+    """Valide, signale les doublons probables, crée puis ouvre la fiche."""
+    doublons = []
+    if request.method == "POST" and form.is_valid():
+        doublons = list(doublons_probables(form.instance)[:10])
+        if not doublons or request.POST.get("creer_quand_meme") == "1":
+            with transaction.atomic():
+                objet = form.save()
+                if apres:
+                    apres(objet, form)
+                tracer("creation", objet, utilisateur=request.user,
+                       doublon_signale=bool(doublons))
+            messages.success(request, "Créé : complétez la fiche, chaque champ s'enregistre seul.")
+            return redirect(url_fiche(objet))
+    return render(request, "referentiels/creation.html", {
+        "titre": titre, "form": form, "doublons": doublons, "aide": gabarit_aide,
+    })
+
+
+def creer_lieu(request):
+    form = CreationLieuForm(request.POST or None)
+    return _creation(request, form, titre="Nouveau lieu")
+
+
+def creer_patient(request):
+    initial = {}
+    lieu = request.GET.get("lieu", "")
+    if lieu.isdigit():
+        initial["lieu_de_vie"] = int(lieu)
+    form = CreationPatientForm(request.POST or None, initial=initial)
+    return _creation(request, form, titre="Nouveau patient")
+
+
+def creer_contact(request):
+    initial = {}
+    if request.GET.get("type") in TypeContact.values:
+        initial["type"] = request.GET["type"]
+    form = CreationContactForm(request.POST or None, initial=initial)
+    return _creation(request, form, titre="Nouveau contact")
+
+
+# =====================================================================================
+# Archivage (jamais de suppression)
+# =====================================================================================
+
+MODELES_ARCHIVABLES = {"lieu": Lieu, "patient": Patient, "contact": Contact,
+                       "entite": EntiteFacturation}
+
+
+def _objet_archivable(modele: str, pk: int):
+    classe = MODELES_ARCHIVABLES.get(modele)
+    if classe is None:
+        raise Http404("Type d'objet inconnu.")
+    return get_object_or_404(classe, pk=pk)
+
+
+@require_POST
+def archiver(request, modele: str, pk: int):
+    objet = _objet_archivable(modele, pk)
+    if isinstance(objet, Lieu):
+        actifs = objet.patients.actifs().count()
+        if actifs:
+            # DÉCISION PROVISOIRE : un lieu qui loge encore des patients actifs ne
+            # s'archive pas, pour qu'aucun patient ne disparaisse de l'arborescence.
+            messages.error(request, f"Ce lieu a encore {actifs} patient(s) actif(s) : "
+                                    "archivez-les ou changez leur lieu de vie d'abord.")
+            return redirect(url_fiche(objet))
+    if not objet.est_archive:
+        with transaction.atomic():
+            objet.archiver()
+            tracer("archivage", objet, utilisateur=request.user)
+        messages.success(request, "Archivé. L'historique est conservé ; « Désarchiver » le rétablit.")
+    return redirect(url_fiche(objet))
+
+
+@require_POST
+def desarchiver(request, modele: str, pk: int):
+    objet = _objet_archivable(modele, pk)
+    if objet.est_archive:
+        with transaction.atomic():
+            objet.desarchiver()
+            tracer("desarchivage", objet, utilisateur=request.user)
+        messages.success(request, "Désarchivé.")
+    return redirect(url_fiche(objet))
+
+
+def _refuser_si_archive(request, *objets) -> bool:
+    if any(o.est_archive for o in objets):
+        messages.error(request, "Élément archivé : désarchivez-le pour le modifier.")
+        return True
+    return False
+
+
+# =====================================================================================
+# Fiche lieu
+# =====================================================================================
+
+def _contexte_lieu(lieu: Lieu, **extra) -> dict:
+    return {
+        "lieu": lieu,
+        "entites": lieu.entites.select_related("lieu").order_by("archive_le", "nom"),
+        "rattachements": (lieu.rattachements.select_related("contact", "lieu")
+                          .order_by("contact__nom", "contact__prenom")),
+        "patients": lieu.patients.order_by("archive_le", "nom", "prenom"),
+        "form_entite": extra.pop("form_entite", None) or EntiteForm(lieu=lieu),
+        "form_rattache": extra.pop("form_rattache", None) or CreationContactRattacheForm(
+            auto_id="nouveau-contact-%s"),
+        "dossier_lieu": lieu,
+        **extra,
+    }
+
+
+def lieu(request, pk: int):
+    objet = get_object_or_404(Lieu, pk=pk)
+    return render(request, "referentiels/lieu.html", _contexte_lieu(objet))
+
+
+@require_POST
+def ajouter_entite(request, pk: int):
+    objet = get_object_or_404(Lieu, pk=pk)
+    if _refuser_si_archive(request, objet):
+        return redirect(url_fiche(objet))
+    form = EntiteForm(request.POST, lieu=objet)
+    if not form.is_valid():
+        return render(request, "referentiels/lieu.html",
+                      _contexte_lieu(objet, form_entite=form), status=422)
+    with transaction.atomic():
+        entite = form.save(commit=False)
+        entite.lieu = objet
+        entite.save()
+        tracer("creation", entite, utilisateur=request.user)
+    messages.success(request, "Entité de facturation ajoutée.")
+    return redirect(url_fiche(entite))
+
+
+def _rattacher(request, lieu_: Lieu, contact: Contact, fonction: str) -> None:
+    lien, cree = ContactLieu.objects.get_or_create(contact=contact, lieu=lieu_,
+                                                   defaults={"fonction": fonction})
+    if cree:
+        tracer("rattachement", lieu_, utilisateur=request.user, contact_id=contact.pk)
+        messages.success(request, f"{contact} est rattaché(e) à ce lieu.")
+    else:
+        messages.info(request, f"{contact} était déjà rattaché(e) à ce lieu.")
+
+
+@require_POST
+def rattacher_contact(request, pk: int):
+    objet = get_object_or_404(Lieu, pk=pk)
+    form = RattachementForm(request.POST)
+    if not _refuser_si_archive(request, objet) and form.is_valid():
+        _rattacher(request, objet, form.cleaned_data["contact"], form.cleaned_data["fonction"])
+    elif form.errors:
+        messages.error(request, "Choisissez un contact actif.")
+    return redirect(url_fiche(objet) + "#contacts")
+
+
+@require_POST
+def creer_contact_rattache(request, pk: int):
+    objet = get_object_or_404(Lieu, pk=pk)
+    if _refuser_si_archive(request, objet):
+        return redirect(url_fiche(objet))
+    form = CreationContactRattacheForm(request.POST, auto_id="nouveau-contact-%s")
+    if form.is_valid():
+        doublons = list(doublons_probables(form.instance)[:10])
+        if not doublons or request.POST.get("creer_quand_meme") == "1":
+            with transaction.atomic():
+                contact = form.save()
+                tracer("creation", contact, utilisateur=request.user, doublon_signale=bool(doublons))
+                _rattacher(request, objet, contact, form.cleaned_data["fonction"])
+            return redirect(url_fiche(objet) + "#contacts")
+        return render(request, "referentiels/creation.html", {
+            "titre": f"Nouveau contact pour {objet}", "form": form, "doublons": doublons,
+            "action": reverse("referentiels:creer_contact_rattache", args=[objet.pk]),
+            "lier_action": reverse("referentiels:rattacher_contact", args=[objet.pk]),
+            "lier_valeurs": {"fonction": form.cleaned_data["fonction"]},
+            "dossier_lieu": objet,
+        })
+    return render(request, "referentiels/lieu.html", _contexte_lieu(objet, form_rattache=form),
+                  status=422)
+
+
+# =====================================================================================
+# Fiche patient
+# =====================================================================================
+
+def _bandeaux(patient: Patient) -> dict:
+    representants = [lien.contact for lien in patient.liens_contacts.filter(
+        role=RoleContact.REPRESENTANT_LEGAL, archive_le__isnull=True,
+        contact__archive_le__isnull=True).select_related("contact").order_by("pk")]
+    return {"patient": patient, "representants": representants}
+
+
+def _contexte_patient(patient: Patient, **extra) -> dict:
+    liens = list(patient.liens_contacts.select_related("contact")
+                 .order_by("-payeur_par_defaut", "role", "contact__nom", "pk"))
+    return {
+        **_bandeaux(patient),
+        "liens": [lien for lien in liens if lien.archive_le is None],
+        "liens_retires": [lien for lien in liens if lien.archive_le is not None],
+        "roles": RoleContact.choices,
+        "form_contact": extra.pop("form_contact", None) or CreationContactLieForm(
+            auto_id="nouveau-contact-%s"),
+        "historique": historique_patient(patient),
+        "dossier_patient": patient,
+        **extra,
+    }
+
+
+def patient(request, pk: int):
+    objet = get_object_or_404(Patient.objects.select_related(
+        "lieu_de_vie", "medecin_traitant", "prescripteur_habituel", "entite_facturation"), pk=pk)
+    return render(request, "referentiels/patient.html", _contexte_patient(objet))
+
+
+def _lier(request, patient_: Patient, contact: Contact, role: str) -> ContactPatient:
+    lien = ContactPatient.objects.filter(patient=patient_, contact=contact, role=role).first()
+    if lien is not None and lien.archive_le is None:
+        messages.info(request, f"{contact} a déjà ce rôle auprès du patient.")
+        return lien
+    with transaction.atomic():
+        sans_payeur = not patient_.liens_contacts.filter(
+            payeur_par_defaut=True, archive_le__isnull=True).exists()
+        if lien is not None:  # lien retiré puis rétabli : l'unicité (patient, contact, rôle)
+            lien.archive_le = None
+            lien.save(update_fields=["archive_le"])
+        else:
+            lien = ContactPatient.objects.create(patient=patient_, contact=contact, role=role)
+        tracer("lien_contact", patient_, utilisateur=request.user, lien_id=lien.pk, role=role)
+        if role == RoleContact.PAYEUR and sans_payeur:
+            # DÉCISION PROVISOIRE : le premier payeur ajouté devient le payeur par défaut.
+            lien.definir_payeur_par_defaut()
+    messages.success(request, f"{contact} est lié(e) au patient ({lien.get_role_display()}).")
+    return lien
+
+
+@require_POST
+def lier_contact(request, pk: int):
+    objet = get_object_or_404(Patient, pk=pk)
+    form = LienPatientForm(request.POST)
+    if not _refuser_si_archive(request, objet):
+        if form.is_valid():
+            _lier(request, objet, form.cleaned_data["contact"], form.cleaned_data["role"])
+        else:
+            messages.error(request, "Choisissez un contact actif et un rôle.")
+    return redirect(url_fiche(objet) + "#contacts")
+
+
+@require_POST
+def creer_contact_lie(request, pk: int):
+    objet = get_object_or_404(Patient, pk=pk)
+    if _refuser_si_archive(request, objet):
+        return redirect(url_fiche(objet))
+    form = CreationContactLieForm(request.POST, auto_id="nouveau-contact-%s")
+    if form.is_valid():
+        doublons = list(doublons_probables(form.instance)[:10])
+        if not doublons or request.POST.get("creer_quand_meme") == "1":
+            with transaction.atomic():
+                contact = form.save()
+                tracer("creation", contact, utilisateur=request.user, doublon_signale=bool(doublons))
+                _lier(request, objet, contact, form.cleaned_data["role"])
+            return redirect(url_fiche(objet) + "#contacts")
+        return render(request, "referentiels/creation.html", {
+            "titre": "Nouveau contact du patient", "form": form, "doublons": doublons,
+            "action": reverse("referentiels:creer_contact_lie", args=[objet.pk]),
+            "lier_action": reverse("referentiels:lier_contact", args=[objet.pk]),
+            "lier_valeurs": {"role": form.cleaned_data["role"]},
+            "dossier_patient": objet,
+        })
+    return render(request, "referentiels/patient.html", _contexte_patient(objet, form_contact=form),
+                  status=422)
+
+
+@require_POST
+def payeur_par_defaut(request, pk: int):
+    lien = get_object_or_404(ContactPatient.objects.select_related("patient", "contact"), pk=pk)
+    if not _refuser_si_archive(request, lien.patient):
+        if lien.archive_le is not None:
+            messages.error(request, "Ce lien a été retiré.")
+        elif not lien.payeur_par_defaut:
+            precedents = list(ContactPatient.objects.filter(
+                patient=lien.patient, payeur_par_defaut=True).values_list("contact_id", flat=True))
+            with transaction.atomic():
+                lien.definir_payeur_par_defaut()
+                tracer("payeur_par_defaut", lien.patient, utilisateur=request.user, lien_id=lien.pk)
+            # Le précédent payeur est désigné par update() : pas de signal, on revérifie.
+            for contact in Contact.objects.filter(pk__in=precedents):
+                coordonnees.verifier_contact(contact)
+            messages.success(request, f"{lien.contact} est le payeur par défaut.")
+    return redirect(url_fiche(lien.patient) + "#contacts")
+
+
+@require_POST
+def retirer_lien(request, pk: int):
+    """Retire un contact du patient : le lien est archivé, jamais supprimé."""
+    lien = get_object_or_404(ContactPatient.objects.select_related("patient", "contact"), pk=pk)
+    if not _refuser_si_archive(request, lien.patient) and lien.archive_le is None:
+        with transaction.atomic():
+            lien.archive_le = timezone.now()
+            lien.payeur_par_defaut = False
+            lien.save(update_fields=["archive_le", "payeur_par_defaut"])
+            tracer("retrait_lien", lien.patient, utilisateur=request.user, lien_id=lien.pk)
+        messages.success(request, f"{lien.contact} n'est plus lié(e) au patient "
+                                  f"({lien.get_role_display()}). Le lien reste dans l'historique.")
+    return redirect(url_fiche(lien.patient) + "#contacts")
+
+
+# =====================================================================================
+# Contacts
+# =====================================================================================
+
+def _filtrer_contacts(qs, q: str):
+    for j in _jetons(q):
+        qs = qs.filter(cle_rapprochement__contains=j)
+    return qs
+
+
+def contacts(request):
+    type_ = request.GET.get("type", "")
+    q = request.GET.get("q", "").strip()[:100]
+    archives = request.GET.get("archives") == "1"
+    qs = Contact.objects.all() if archives else Contact.objects.actifs()
+    if type_ in TypeContact.values:
+        qs = qs.filter(type=type_)
+    qs = _filtrer_contacts(qs, q).order_by("nom", "prenom", "pk")
+    page = Paginator(qs, 50).get_page(request.GET.get("page"))
+    return render(request, "referentiels/contacts.html", {
+        "page": page, "q": q, "type": type_, "archives": archives,
+        "types": TypeContact.choices,
+    })
+
+
+def contact(request, pk: int):
+    objet = get_object_or_404(Contact, pk=pk)
+    liens = (objet.liens_patients.select_related("patient")
+             .order_by("archive_le", "patient__nom", "patient__prenom"))
+    suivis = Patient.objects.filter(Q(medecin_traitant=objet) | Q(prescripteur_habituel=objet)) \
+        .select_related("lieu_de_vie").order_by("nom", "prenom")
+    return render(request, "referentiels/contact.html", {
+        "contact": objet,
+        "est_medecin": objet.type == TypeContact.MEDECIN,
+        "rattachements": objet.rattachements.select_related("lieu", "contact").order_by("lieu__nom_affichage"),
+        "liens": liens,
+        "suivis": suivis,
+        "taches": Tache.objects.filter(objet_type=objet._meta.label_lower, objet_id=objet.pk,
+                                       statut=Tache.Statut.A_FAIRE).order_by("cree_le"),
+    })
+
+
+@require_GET
+def chercher_contacts(request):
+    """Fragment : contacts actifs à lier à un patient (`pour=patient`) ou à rattacher à
+    un lieu (`pour=lieu`)."""
+    pour = request.GET.get("pour")
+    cible = request.GET.get("cible", "")
+    if pour not in ("patient", "lieu") or not cible.isdigit():
+        raise Http404("Recherche sans destination.")
+    q = request.GET.get("q", "").strip()[:100]
+    resultats = []
+    if _jetons(q):
+        resultats = list(_filtrer_contacts(Contact.objects.actifs(), q)
+                         .order_by("nom", "prenom", "pk")[:20])
+    if pour == "patient":
+        action = reverse("referentiels:lier_contact", args=[int(cible)])
+    else:
+        action = reverse("referentiels:rattacher_contact", args=[int(cible)])
+    return render(request, "referentiels/_resultats_contacts.html", {
+        "resultats": resultats, "q": q, "pour": pour, "action": action,
+        "roles": RoleContact.choices,
+    })
+
+
+def medecins_a_appeler(request):
+    return render(request, "referentiels/medecins_a_appeler.html", {
+        "medecins": list(coordonnees.medecins_a_appeler()),
+    })
+
