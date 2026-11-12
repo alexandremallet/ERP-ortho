@@ -145,6 +145,30 @@ j'applique la décision et je déplace la question dans « Traitées ».
   correspondance « montant de la facture + numéro de facture ».
 - Fichiers : `apps/facturation/etablissements.py`, `regles/rapprochement.py`.
 
+### Q8 nonies — Compte rendu de bilan : ce que j'ai dû poser provisoirement
+- **E-mail ordinaire pour un CRBO.** Le brief §10 vise Apicrypt ou MSSanté, sinon le
+  courrier. L'e-mail ordinaire est proposé en dernier, avec un avertissement et une case de
+  confirmation à cocher deux fois ; dans ce cas ni l'objet ni le corps ne nomment le
+  patient. Faut-il l'interdire tout à fait ?
+- **Listes absentes du brief.** Sévérité de la dysphagie : légère / modérée / sévère.
+  Trois textures : normale / hachée / mixée. À remplacer par tes libellés.
+- **« Transport laryngé »** (défauts retenus, annexe B) : recopié tel quel ; à vérifier, ce
+  pourrait être « transport lingual ».
+- **Correspondance bilan → fiche-patient.** Les douze rubriques de la fiche sont réparties
+  entre les dix stratégies du bilan (autres boissons = aides à la boisson ; manœuvres =
+  commentaires spécifiques ; autres stratégies = aides au repas, autonomie, plaisir
+  alimentaire). À valider par l'orthophoniste.
+- **Pièces attendues.** Le modèle de CRBO (la mise en page actuelle est sobre, pas encore
+  fidèle au modèle) et les images des pictogrammes (vignettes provisoires en attendant).
+- Fichiers : `apps/bilans/schema.py`, `apps/bilans/fiche.py`.
+
+### Q8 octies — Soins 2000 : deux cas que l'annexe A ne décrit pas
+- **Accès direct.** Sans ordonnance ni prescripteur, que saisir aux étapes 4, 5, 6 et 8 ?
+  La fiche affiche « Accès direct : sans ordonnance » en attendant.
+- **Attestation de droits sans carte Vitale.** Les étapes 1 à 3 supposent une lecture de
+  carte ; la fiche n'affiche que la consigne SCOR de l'étape 14. Quelle est la saisie réelle ?
+- Fichier : `apps/soins2000/fiche.py`.
+
 ### Q9 — Relances : rattrapage et cas limites
 - **Payeur sans e-mail aux relances 1 et 2.** Le calendrier ne prévoit que l'e-mail (et le
   SMS) : la relance est signalée et le courrier postal proposé, envoyé seulement si tu le
