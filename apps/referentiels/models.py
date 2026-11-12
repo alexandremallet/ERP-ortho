@@ -236,6 +236,7 @@ class ContactLieu(models.Model):
     contact = models.ForeignKey(Contact, on_delete=models.PROTECT, related_name="rattachements")
     lieu = models.ForeignKey(Lieu, on_delete=models.PROTECT, related_name="rattachements")
     fonction = models.CharField(max_length=120, blank=True)
+    archive_le = models.DateTimeField("archivé le", null=True, blank=True, editable=False)
 
     class Meta:
         verbose_name = "rattachement contact-lieu"
@@ -356,12 +357,16 @@ class Patient(Archivable):
         return self.date_deces is not None
 
     def payeur_par_defaut(self):
-        lien = self.liens_contacts.filter(payeur_par_defaut=True).select_related("contact").first()
+        lien = (
+            self.liens_contacts.filter(payeur_par_defaut=True, archive_le__isnull=True)
+            .select_related("contact")
+            .first()
+        )
         return lien.contact if lien else None
 
     def representant_legal(self):
         lien = (
-            self.liens_contacts.filter(role=RoleContact.REPRESENTANT_LEGAL)
+            self.liens_contacts.filter(role=RoleContact.REPRESENTANT_LEGAL, archive_le__isnull=True)
             .select_related("contact")
             .order_by("pk")
             .first()

@@ -249,3 +249,28 @@ def test_cle_de_rapprochement_du_patient(patient):
     assert doublon.calculer_cle() == patient.cle_rapprochement
     homonyme = Patient(nom="Testard", prenom="Odette", date_naissance=date(1940, 1, 1))
     assert homonyme.calculer_cle() != patient.cle_rapprochement
+
+
+def test_un_lien_archive_ne_recoit_plus_les_factures(patient):
+    from django.utils import timezone
+
+    payeur, tuteur = contact("Payeur"), contact("Tuteur", type=TypeContact.TUTEUR_CURATEUR)
+    lien_payeur = ContactPatient.objects.create(
+        patient=patient, contact=payeur, role=RoleContact.PAYEUR, payeur_par_defaut=True
+    )
+    lien_tuteur = ContactPatient.objects.create(
+        patient=patient, contact=tuteur, role=RoleContact.REPRESENTANT_LEGAL
+    )
+    patient.mesure_protection = MesureProtection.TUTELLE
+    patient.save()
+    assert patient.destinataire_facture() == tuteur
+
+    lien_tuteur.archive_le = timezone.now()
+    lien_tuteur.save()
+    assert patient.representant_legal() is None
+    assert patient.destinataire_facture() == payeur
+
+    lien_payeur.archive_le = timezone.now()
+    lien_payeur.save()
+    assert patient.payeur_par_defaut() is None
+    assert patient.destinataire_facture() is None
