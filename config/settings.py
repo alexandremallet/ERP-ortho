@@ -142,6 +142,25 @@ CONTROLE_DISQUE_ACTIF = True
 # défaut. Le mode réel s'active service par service, jamais dans les tests.
 CONNECTEURS_MODE_SIMULATION = os.environ.get("ORTHO_CONNECTEURS_REELS") != "1"
 
+# --- Entretien périodique (brief §11 « Tâches planifiées ») ------------------
+# Fonctions sans argument, idempotentes, lancées au démarrage puis à intervalle régulier
+# tant que l'application tourne : rien ne tourne quand elle est fermée, tout se rattrape
+# à l'ouverture. Une fonction absente ou en échec n'empêche pas les autres.
+ENTRETIEN_INTERVALLE_MINUTES = 15
+ENTRETIEN_FONCTIONS = [
+    "apps.documents.envois.expedier_en_attente",
+    "apps.facturation.services.synchroniser_envois",
+    "apps.ordonnances.demandes.synchroniser_envois",
+    "apps.relances.services.synchroniser_envois",
+    "apps.paiements.cpam.verifier_creances_cpam",
+    "apps.relances.services.ouvrir_taches_decision",
+    "apps.relances.services.alertes_prescription",
+    "apps.relances.revue.ouvrir_tache_revue",
+    "apps.actes.veille.ouvrir_tache_de_veille_du_jour",
+    "apps.referentiels.coordonnees.verifier_tout",
+    "apps.sauvegarde.automatique.sauvegarder_si_due",
+]
+
 # --- Journaux techniques : ni nom de patient ni contenu de document -------
 LOGGING = {
     "version": 1,
