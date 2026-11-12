@@ -2,14 +2,13 @@
 
 ## Au réveil — session du 12/11/2026
 
-**Arrêt sur la limite d'utilisation du compte** (deuxième fois), pas sur un blocage.
+_(résumé intermédiaire, réécrit en fin de session)_
 
-- **Fait** : 39 commits sur `nuit-2026-11-12`, rien n'est poussé. Lots 0, 1, 2, 3, 5, 6, 7 et 8 terminés côté code ; lot 4 : règles, paiements, rapprochement, relances faits. Chaque livraison a été testée avant son commit ; la suite complète n'a PAS été relancée en une fois sur le dernier commit (dernière exécution complète verte rapportée par un sous-agent : 1640 tests sauf un, corrigé depuis).
-- **Arrêté en route, NON relu, NON commité** (fichiers présents dans le dossier de travail) : écrans de la revue hebdomadaire (`apps/paiements/views.py`, `apps/relances/views.py`, `templates/paiements/`, `templates/relances/`) ; entretien périodique, sauvegarde automatique et son écran, export patient (`apps/socle/entretien.py`, `apps/sauvegarde/automatique.py`, `views.py`, `apps/referentiels/export.py`) ; reprise du classeur de suivi (`apps/facturation/reprise.py`). La suite peut être rouge à cause d'eux : `git stash -u` les met de côté.
-- **Restant** : finir ces trois chantiers ; module « Demandes » (brief §6.2) ; formulaire de feuille de soins ; lot 9 (options, sur décision).
-- **Décisions provisoires** : listées dans `QUESTIONS_MATIN.md` (P1 à P12, plus celles notées dans chaque question).
-- **Questions qui t'attendent** : une vingtaine (Q1 à Q10). En premier : Q8 quinquies (réponse de la CPAM sur l'ordonnance de régularisation), Q3 (`/sync-brief` pointe vers un autre projet), Q1 (architecture non validée).
-- **À essayer sur la Surface** : PDF avec Edge, caméra et recadrage des ordonnances, bouton Copier de la fiche Soins 2000.
+- **Fait** : 42 commits sur `nuit-2026-11-12`, rien n'est poussé. Lots 0 à 8 terminés côté code. Suite complète relancée sur une copie isolée du dépôt avant les deux derniers commits : 1641 tests verts ; ces deux commits ont été testés avec leurs applications (349 tests facturation, paiements, relances).
+- **En cours (sous-agents)** : entretien périodique, sauvegarde quotidienne automatique et son écran, export des données d'un patient ; module « Demandes » (brief §6.2) avec l'e-mail d'annonce de visite.
+- **Restant** : formulaire de feuille de soins (attend le formulaire PDF) ; lot 9 (options, sur décision) ; essais sur la Surface (PDF avec Edge, caméra et recadrage des ordonnances, bouton Copier).
+- **Décisions provisoires** : P1 à P12 dans `QUESTIONS_MATIN.md`, plus celles notées dans chaque question.
+- **Questions qui t'attendent** : Q1 à Q10 (une vingtaine de sous-questions). En premier : Q8 quinquies (réponse de la CPAM sur l'ordonnance de régularisation), Q3 (`/sync-brief` pointe vers un autre projet), Q1 (architecture non validée).
 
 ---
 
@@ -78,7 +77,13 @@
 | 29 | Navigation sur une ligne (menu « Plus »), lien Soins 2000, test de paiements ajusté, liste des fonctions d'entretien périodique dans les réglages _(moi)_ | Commits `f9fffb3`, `0846712`, `ff0171d` |
 | 30 | CRBO de déglutition : formulaire tactile, schéma versionné, PDF, envoi, fiche-patient — lot 7 (sous-agent, capture relue) | Commit `983e07e`, 141 tests : toutes les rubriques de l'annexe B dans le PDF ; pictogrammes entourés exactement ceux choisis. Preuves : `sorties/lot7-crbo-fictif.pdf`, `lot7-fiche-patient-fictive.pdf`, `lot7-formulaire-bilan.png` |
 | 31 | `openpyxl` installé pour lire les couleurs du classeur de suivi _(moi)_ | Commit `13ebd73` |
-| 32 | Sous-agents en cours : écrans de la revue hebdomadaire, des paiements et des relances (lot 4c) ; entretien périodique, sauvegarde quotidienne automatique, export des données d'un patient (compléments du lot 0) ; reprise du classeur de suivi sur un classeur fictif (lot 4d) | En cours |
+| 32 | Seconde interruption (limite d'utilisation) puis reprise des trois sous-agents arrêtés | Rien de perdu |
+| 33 | Suite complète sur une copie isolée du dépôt _(moi)_ | 1641 tests verts |
+| 34 | Écrans de la revue hebdomadaire, des créances, des encaissements, des paiements et des réglages — lot 4c (sous-agent, capture relue) | Commit `d95a7bf`, 34 tests. Preuves : `sorties/lot4-revue-hebdomadaire.png`, `lot4-rapprochement.png`, `lot4-relances-a-valider.png` |
+| 35 | Reprise du classeur de suivi sur un classeur fictif — lot 4d (sous-agent) | Commit `93cf989`, 57 tests : 30 lignes lues, 18 factures reprises, 5 terminées non reprises, 6 écartées avec leur motif. Preuves : `sorties/lot4-classeur-fictif.xlsx`, `lot4-rapport-reprise.txt` |
+| 36 | Sous-agents en cours : entretien périodique, sauvegarde automatique, export patient ; module « Demandes » (§6.2) | En cours |
+
+**Lot 4 : terminé.**
 
 **Lots 7 et 8 : terminés.** Le lot 7 attend trois pièces de ta part : le modèle de CRBO, les images des pictogrammes, les libellés des trois textures.
 

@@ -145,6 +145,22 @@ j'applique la décision et je déplace la question dans « Traitées ».
   correspondance « montant de la facture + numéro de facture ».
 - Fichiers : `apps/facturation/etablissements.py`, `regles/rapprochement.py`.
 
+### Q8 decies — Reprise du classeur de suivi : quatre points
+- **Relancer une facture reprise par e-mail.** Une facture reprise n'a pas de PDF dans le
+  logiciel ; les relances 1 et 2 (par e-mail, facture jointe) ne peuvent donc pas partir.
+  Options : (a) joindre le PDF d'origine à la main sur la facture reprise ; (b) envoyer
+  l'e-mail sans pièce jointe ; (c) produire un récapitulatif. Recommandation : (a), sinon (b).
+- **Type des factures du classeur.** Ticket modérateur ou montant total ? Le classeur ne le
+  dit pas ; la tâche « feuille de soins » ne s'ouvre donc pas au paiement d'une facture reprise.
+- **Rose pâle et gris clair** (question du brief §14) : reprises avec leurs relances
+  suspendues et une tâche « statut à préciser ».
+- **« PAYE SS » ou une date dans la colonne « payée »** : la ligne n'est pas reprise, même
+  si elle est rouge ou orange. À confirmer.
+- **En-têtes du vrai classeur** : lus par synonymes ; à vérifier au premier essai en
+  `--dry-run` (`manage.py reprendre_classeur FICHIER --dry-run`).
+- Fichier : `apps/facturation/reprise.py`. Preuves : `sorties/lot4-classeur-fictif.xlsx`,
+  `sorties/lot4-rapport-reprise.txt`.
+
 ### Q8 nonies — Compte rendu de bilan : ce que j'ai dû poser provisoirement
 - **E-mail ordinaire pour un CRBO.** Le brief §10 vise Apicrypt ou MSSanté, sinon le
   courrier. L'e-mail ordinaire est proposé en dernier, avec un avertissement et une case de
