@@ -156,7 +156,7 @@ ENTRETIEN_FONCTIONS = [
     "apps.relances.services.ouvrir_taches_decision",
     "apps.relances.services.alertes_prescription",
     "apps.relances.revue.ouvrir_tache_revue",
-    "apps.actes.veille.ouvrir_tache_de_veille_du_jour",
+    "apps.actes.veille.ouvrir_tache_de_veille",
     "apps.referentiels.coordonnees.verifier_tout",
     "apps.sauvegarde.automatique.sauvegarder_si_due",
 ]
