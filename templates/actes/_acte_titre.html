@@ -1,0 +1,7 @@
+{% load actes_ecrans %}<header class="acte-titre" id="acte-{{ acte.pk }}-titre"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <h2>{{ acte.patient.reference }}<span class="acte-code"> · {{ acte.nomenclature.libelle }}</span></h2>
+  <span class="acte-circuit">{% pastille_circuit acte.circuit %}</span>
+  {% if acte.porte_deplacement %}<span class="badge badge-deplacement">porte le déplacement</span>{% endif %}
+  {% if acte.est_fige %}<span class="badge badge-fige">facturé</span>{% endif %}
+  {% if not acte.est_realise %}<span class="badge badge-attention">{{ acte.get_realisation_display|lower }}</span>{% endif %}
+</header>

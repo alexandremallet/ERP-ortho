@@ -6,6 +6,7 @@ stocke les résultats. Point d'entrée des écrans : ``enregistrer_acte``.
 from datetime import date
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Max
 
@@ -28,6 +29,11 @@ from .models import (
 
 # Signalements rendus par recalculer_visite (pas d'exception : le calcul continue).
 SIGNAL_KM_INCONNU = "km_aller_retour_inconnu"
+
+# Refus de modifier un acte figé (enregistrer_acte) ; ``code`` permet aux écrans de
+# répondre 409 plutôt que 422.
+MESSAGE_ACTE_FIGE = "Acte déjà facturé : la correction passe par un avoir."
+CODE_ACTE_FIGE = "acte_fige"
 
 _ETAT_BASE_ORDONNANCE = {
     EtatOrdonnance.ABSENTE: regles_circuits.EtatBase.ORDONNANCE_ABSENTE,
@@ -249,8 +255,18 @@ def enregistrer_acte(acte: Acte) -> Acte:
     Sans visite, l'acte est rattaché à la visite du jour au lieu de vie du patient.
     Si la date de l'acte a changé, il passe à la visite du même lieu à la nouvelle date
     et l'ancienne visite est recalculée aussi.
+
+    Un acte figé en base (``fige_le`` posé) est refusé : ``ValidationError`` de code
+    ``CODE_ACTE_FIGE``. Ses notes de séance restent modifiables (elles ne touchent pas
+    la facture et ne passent pas par ici).
     """
     with transaction.atomic():
+        # DÉCISION PROVISOIRE (question posée à l'utilisateur) : un acte figé par sa
+        # facture ne se modifie plus ; la correction passe par un avoir (brief §7 Factures).
+        if acte.pk is not None and Acte.objects.filter(
+            pk=acte.pk, fige_le__isnull=False
+        ).exists():
+            raise ValidationError(MESSAGE_ACTE_FIGE, code=CODE_ACTE_FIGE)
         ancienne_visite = None
         if acte.visite_id is None:
             # DÉCISION PROVISOIRE : sans visite précisée, le lieu de l'acte est le lieu

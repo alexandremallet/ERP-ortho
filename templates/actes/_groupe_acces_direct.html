@@ -1,0 +1,3 @@
+{% load actes_ecrans %}<div class="groupe-conditionnel" id="acte-{{ acte.pk }}-groupe-acces-direct"{% if oob %} hx-swap-oob="true"{% endif %}{% if acte.base_prise_en_charge != "acces_direct" %} hidden{% endif %}>
+  {% champ_acte acte "ald_en_rapport_declare" %}
+</div>

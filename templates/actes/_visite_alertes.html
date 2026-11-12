@@ -1,0 +1,9 @@
+<div class="visite-alertes" id="visite-alertes"{% if oob %} hx-swap-oob="true"{% endif %}>
+  {% if alertes %}
+    <ul class="avertissements">
+      {% for a in alertes %}
+        <li class="avertissement avertissement-{{ a.niveau }}">{% if a.url %}<a href="{{ a.url }}">{{ a.message }}</a>{% else %}{{ a.message }}{% endif %}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</div>

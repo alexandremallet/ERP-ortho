@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% load actes_ecrans %}
+{% block titre %}Visite du {{ visite.date|date:"d/m/Y" }}{% endblock %}
+{% block contenu %}
+  {% include "actes/_onglets.html" with actif="visites" %}
+  <div class="zone-actes">
+    {% include "actes/_visite_entete.html" %}
+    {% include "actes/_visite_alertes.html" %}
+    {% for acte in actes %}
+      {% include "actes/_acte.html" %}
+    {% empty %}
+      <p class="vide">Aucun acte pour cette visite : ajoutez-en un ci-dessous.</p>
+    {% endfor %}
+  </div>
+  {% include "actes/_ajout_acte.html" %}
+{% endblock %}

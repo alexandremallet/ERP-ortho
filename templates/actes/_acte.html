@@ -1,0 +1,33 @@
+{% load actes_ecrans %}
+<article class="acte{% if acte.est_fige %} acte-fige{% endif %}" id="acte-{{ acte.pk }}" aria-labelledby="acte-{{ acte.pk }}-titre">
+  {% include "actes/_acte_titre.html" %}
+  {% if acte.est_fige %}<p class="bandeau-fige">Facturé : lecture seule. La correction passe par un avoir.</p>{% endif %}
+  <div class="acte-corps">
+    <div class="acte-saisie">
+      <div class="acte-pieces" role="group" aria-label="Pièces présentes le jour de l'acte">
+        {% champ_acte acte "carte_vitale" %}
+        {% champ_acte acte "attestation_droits" %}
+      </div>
+      <div class="grille-champs">
+        {% champ_acte acte "patient" %}
+        {% champ_acte acte "nomenclature" %}
+      </div>
+      {% champ_acte acte "type" %}
+      <div class="grille-champs">
+        {% champ_acte acte "prescripteur" %}
+        {% if page_actes == "acte" %}{% champ_acte acte "date" %}{% endif %}
+      </div>
+      {% champ_acte acte "base_prise_en_charge" %}
+      {% include "actes/_groupe_ordonnance.html" %}
+      {% include "actes/_groupe_acces_direct.html" %}
+      <div class="grille-champs">
+        {% champ_acte acte "realisation" %}
+        {% champ_acte acte "date_sortie_hospitalisation" %}
+      </div>
+    </div>
+    {% include "actes/_acte_resultats.html" %}
+  </div>
+  {% if page_actes == "visite" %}
+    <p class="acte-liens"><a class="bouton" href="{% url 'actes:acte' acte.pk %}">Fiche de l'acte</a></p>
+  {% endif %}
+</article>

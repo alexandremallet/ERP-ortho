@@ -1,0 +1,6 @@
+{% load static %}<link rel="stylesheet" href="{% static 'css/actes.css' %}">
+{# base.html n'a pas de bloc d'en-tête : la feuille de style des actes est chargée ici. #}
+<nav class="onglets" aria-label="Actes et tarifs">
+  <a class="onglet" href="{% url 'actes:visites' %}" {% if actif == "visites" %}aria-current="page"{% endif %}>Visites</a>
+  <a class="onglet" href="{% url 'actes:tarifs' %}" {% if actif == "tarifs" %}aria-current="page"{% endif %}>Tarifs et nomenclature</a>
+</nav>

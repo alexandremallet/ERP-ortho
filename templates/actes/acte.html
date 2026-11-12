@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% load actes_ecrans %}
+{% block titre %}Acte n°{{ acte.pk }}{% endblock %}
+{% block contenu %}
+  {% include "actes/_onglets.html" with actif="visites" %}
+  <h1>Acte n°{{ acte.pk }} — {{ acte.patient.reference }}</h1>
+  <p class="contexte-acte">
+    <a class="bouton" href="{% url 'actes:visite' visite.pk %}#acte-{{ acte.pk }}">Visite du {{ visite.date|date:"d/m/Y" }} — {{ visite.lieu }}</a>
+    {% if url_patient %}<a class="bouton" href="{{ url_patient }}">Fiche du patient</a>{% endif %}
+  </p>
+
+  <div class="zone-actes">
+    {% include "actes/_acte.html" %}
+  </div>
+
+  {% include "actes/_acte_calculs.html" %}
+
+  <section class="groupe-champs historique">
+    <h2>Historique des modifications</h2>
+    {% if journal %}
+      <table class="tableau">
+        <thead><tr><th>Date</th><th>Action</th><th>Détail</th><th>Par</th></tr></thead>
+        <tbody>
+          {% for e in journal %}
+            <tr>
+              <td>{{ e.horodatage|date:"d/m/Y H:i" }}</td>
+              <td>{{ e.action }}</td>
+              <td class="detail-json">{% for cle, valeur in e.detail.items %}{{ cle }} : {{ valeur }}{% if not forloop.last %} · {% endif %}{% endfor %}</td>
+              <td>{{ e.utilisateur.get_username|default:"—" }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="vide">Aucune modification journalisée.</p>
+    {% endif %}
+  </section>
+
+  {# Note de séance : entité séparée et confidentielle (brief §6.4), jamais reprise ailleurs. #}
+  <details class="note-seance">
+    <summary>Note de séance — <strong>confidentiel</strong></summary>
+    <p class="aide">Jamais reprise sur une facture, un message ou un courrier, ni affichée sur la visite. Reste modifiable même après facturation.</p>
+    {% include "actes/_notes.html" %}
+  </details>
+{% endblock %}

@@ -1,0 +1,165 @@
+/* Actes et tarifs (lot 2) : écran de travail sur le terrain, au doigt.
+   Reprend les variables et classes de socle.css ; cibles tactiles ≥ 44 px ;
+   lisible à 1440×960 ; aucune ressource externe. */
+
+[hidden] { display: none !important; }
+
+.discret { color: var(--texte-doux); font-size: 0.85rem; }
+.a-renseigner { color: var(--attention); font-weight: 600; }
+.lien-discret { margin-left: 8px; font-size: 0.9rem; }
+.lien-ligne { display: flex; align-items: center; min-height: var(--cible); }
+.nombre { text-align: right; white-space: nowrap; }
+.rappel { padding: 10px 14px; background: var(--surface); border-left: 6px solid var(--accent);
+  border-radius: var(--rayon); }
+.source { word-break: break-all; }
+.errorlist { color: var(--erreur); font-weight: 600; margin: 4px 0 0; padding-left: 20px; }
+
+/* --- Badges et pastilles de circuit ------------------------------------------------ */
+
+.badge { display: inline-flex; align-items: center; min-height: 28px; padding: 2px 10px;
+  border-radius: 14px; font-size: 0.85rem; font-weight: 600; background: var(--gris-important);
+  margin: 2px 4px 2px 0; white-space: nowrap; }
+.badge-attention { background: #fbecc9; color: var(--attention); }
+.badge-alerte { background: #f7d6d3; color: var(--erreur); }
+.badge-attente { background: #e8e1f3; color: #4b2a7b; }
+.badge-ok { background: #d8efdf; color: var(--ok); }
+.badge-fige { background: var(--texte); color: var(--surface); }
+.badge-deplacement { background: #dce8f6; color: var(--accent); }
+
+.pastille { display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; border-radius: 50%; font-weight: 700; font-size: 1.05rem;
+  color: #fff; background: var(--texte-doux); flex: none; }
+.pastille-A, .pastille-B { background: #5b4b8a; }
+.pastille-C { background: var(--ok); }
+.pastille-D { background: var(--accent); }
+.pastille-E { background: var(--attention); }
+.pastille-F { background: var(--erreur); }
+.pastille-vide { background: var(--bord); color: var(--texte); }
+.circuit-libelle { font-weight: 600; }
+
+/* --- Liste des visites ------------------------------------------------------------------ */
+
+.formulaire-ligne { display: grid; grid-template-columns: 220px 1fr auto; gap: var(--espace);
+  align-items: end; }
+.formulaire-ligne .champ { margin: 0; padding: 0; }
+.filtre-visites { flex-wrap: wrap; }
+.filtre-visites input[type="month"] { width: auto; min-height: var(--cible); font: inherit;
+  padding: 6px 10px; border: 1px solid var(--bord); border-radius: var(--rayon); }
+.tableau-visites td { vertical-align: middle; }
+.tableau-visites td:first-child, .tableau-visites td:nth-child(2) { padding: 0 10px; }
+
+/* --- Fiche visite : en-tête ---------------------------------------------------------------- */
+
+.visite-entete { background: var(--surface); border: 1px solid var(--bord);
+  border-radius: var(--rayon); padding: var(--espace); margin-bottom: var(--espace); }
+.visite-entete h1 { margin-bottom: 8px; }
+.date-visite { font-weight: 400; color: var(--texte-doux); }
+.faits { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px var(--espace); margin: 0; }
+.faits dt { font-size: 0.8rem; color: var(--texte-doux); text-transform: uppercase;
+  letter-spacing: 0.02em; }
+.faits dd { margin: 0; font-weight: 600; }
+.fait-total dd { font-size: 1.35rem; color: var(--accent); }
+
+/* --- Bloc d'un acte ------------------------------------------------------------------------- */
+
+.acte { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon);
+  margin-bottom: calc(var(--espace) * 1.5); padding: var(--espace); }
+.acte-fige { border-style: dashed; }
+.acte-titre { display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--bord); }
+.acte-titre h2 { margin: 0; flex: 1 1 100%; font-size: 1.1rem; }
+.acte-code { font-weight: 400; color: var(--texte-doux); font-size: 0.9rem; }
+.acte-circuit { display: inline-flex; align-items: center; gap: 6px; }
+.bandeau-fige { margin: 0 0 8px; padding: 8px 12px; background: var(--gris-important);
+  border-radius: var(--rayon); font-weight: 600; }
+
+.acte-corps { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: var(--espace);
+  align-items: start; }
+.grille-champs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 var(--espace); }
+.grille-champs .champ-large { grid-column: 1 / -1; }
+.groupe-conditionnel { border-left: 4px solid var(--gris-important); padding-left: 8px;
+  margin-bottom: var(--espace); }
+.acte .champ { margin-bottom: 6px; }
+
+/* Pièces présentes : gros interrupteurs tactiles (carte Vitale, attestation). */
+.acte-pieces { display: grid; grid-template-columns: 1fr 1fr; gap: var(--espace);
+  margin-bottom: 8px; }
+.acte-pieces .champ { margin: 0; border: 2px solid var(--bord); padding: 6px 12px; }
+.acte-pieces .champ:has(input:checked) { border-color: var(--ok); background: #eef8f1; }
+.acte-pieces .libelle-case { min-height: 56px; font-size: 1.05rem; font-weight: 600;
+  justify-content: space-between; flex-direction: row-reverse; cursor: pointer; }
+.acte-pieces input[type="checkbox"] { appearance: none; -webkit-appearance: none;
+  width: 64px; height: 36px; border-radius: 18px; background: var(--bord); position: relative;
+  cursor: pointer; transition: background 0.15s; }
+.acte-pieces input[type="checkbox"]::after { content: ""; position: absolute; top: 3px; left: 3px;
+  width: 30px; height: 30px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: transform 0.15s; }
+.acte-pieces input[type="checkbox"]:checked { background: var(--ok); }
+.acte-pieces input[type="checkbox"]:checked::after { transform: translateX(28px); }
+.acte-pieces input[type="checkbox"]:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/* Choix courts en boutons côte à côte (RadioSelect de Django : div > div > label > input). */
+.acte .champ > div:has(> div > label > input[type="radio"]),
+.ajout-acte .champ > div:has(> div > label > input[type="radio"]) {
+  display: flex; flex-wrap: wrap; gap: 6px; }
+.acte .champ label:has(> input[type="radio"]),
+.ajout-acte .champ label:has(> input[type="radio"]) {
+  display: inline-flex; align-items: center; gap: 8px; min-height: var(--cible);
+  padding: 6px 14px; border: 1px solid var(--bord); border-radius: var(--rayon);
+  background: var(--surface); cursor: pointer; }
+.acte .champ label:has(> input[type="radio"]:checked),
+.ajout-acte .champ label:has(> input[type="radio"]:checked) {
+  background: var(--accent); color: var(--accent-texte); border-color: var(--accent);
+  font-weight: 600; }
+.acte .champ label > input[type="radio"],
+.ajout-acte .champ label > input[type="radio"] { width: 20px; height: 20px; }
+.champ-vide-important label:has(> input[type="radio"]) { background: var(--gris-important); }
+
+/* Résultat du calcul, en lecture seule, mis à jour après chaque saisie. */
+.acte-resultats { background: var(--fond); border: 1px solid var(--bord);
+  border-radius: var(--rayon); padding: var(--espace); position: sticky; top: 70px; }
+.acte-resultats .circuit { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.acte-resultats h3 { font-size: 0.85rem; text-transform: uppercase; color: var(--texte-doux);
+  margin: 10px 0 4px; }
+.motifs { margin: 0 0 8px; padding-left: 18px; color: var(--attention); font-size: 0.9rem; }
+.montants { margin: 0; }
+.montants > div { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0;
+  border-bottom: 1px dotted var(--bord); }
+.montants dt { color: var(--texte-doux); }
+.montants dd { margin: 0; font-weight: 600; text-align: right; }
+.acte-liens { margin: 8px 0 0; text-align: right; }
+
+/* --- Ajout rapide d'un acte ------------------------------------------------------------ */
+
+.ajout-acte input[type="search"] { width: 100%; min-height: var(--cible); font: inherit;
+  padding: 8px 10px; border: 1px solid var(--bord); border-radius: var(--rayon); }
+.choix-patients { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+  max-height: 340px; overflow: auto; margin-bottom: var(--espace); }
+.choix-patient { display: flex; align-items: center; gap: 10px; min-height: 56px;
+  padding: 6px 10px; border: 1px solid var(--bord); border-radius: var(--rayon);
+  background: var(--surface); cursor: pointer; }
+.choix-patient:has(input:checked) { border: 2px solid var(--accent); background: #eaf1fa; }
+.choix-patient-texte { display: flex; flex-direction: column; }
+.choix-patients .vide, .choix-patients .aide { grid-column: 1 / -1; }
+
+/* --- Fiche acte ------------------------------------------------------------------------------- */
+
+.contexte-acte { display: flex; gap: 8px; flex-wrap: wrap; }
+.note-seance { margin-top: calc(var(--espace) * 1.5); background: var(--surface);
+  border: 2px solid var(--erreur); border-radius: var(--rayon); padding: 0 var(--espace); }
+.note-seance > summary { min-height: var(--cible); display: flex; align-items: center;
+  cursor: pointer; font-weight: 600; }
+.note-seance[open] { padding-bottom: var(--espace); }
+
+/* --- Tarifs ------------------------------------------------------------------------------------- */
+
+.tableau-tarifs th, .tableau-tarifs td { padding: 6px 8px; }
+.validation-grille form { margin: 0; }
+
+@media (max-width: 1100px) {
+  .acte-corps { grid-template-columns: 1fr; }
+  .acte-resultats { position: static; }
+  .formulaire-ligne { grid-template-columns: 1fr; }
+}

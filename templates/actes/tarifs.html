@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% load actes_ecrans %}
+{% block titre %}Tarifs et nomenclature{% endblock %}
+{% block contenu %}
+  {% include "actes/_onglets.html" with actif="tarifs" %}
+  <h1>Tarifs et nomenclature</h1>
+  <p class="rappel">Les tarifs sont des paramètres datés : chaque acte est chiffré avec la grille en vigueur à sa date. <strong>Un changement de tarif ne modifie jamais un acte passé.</strong> La mise à jour des tarifs se valide à la main ; les montants ne se modifient pas à l'écran.</p>
+
+  <p>Grille en vigueur aujourd'hui ({{ aujourd_hui|date:"d/m/Y" }}) :
+    {% if en_vigueur %}<a href="{% url 'actes:grille' en_vigueur.pk %}">grille du {{ en_vigueur.date_effet|date:"d/m/Y" }}</a>{% if not en_vigueur.validee_le %} <span class="badge badge-attention">non validée</span>{% endif %}
+    {% else %}<span class="badge badge-alerte">aucune</span>{% endif %}</p>
+
+  <h2>Grilles</h2>
+  {% if grilles %}
+    <table class="tableau">
+      <thead><tr><th>Date d'effet</th><th class="nombre">Lettre-clé</th><th class="nombre">IFD</th><th class="nombre">IFN</th><th class="nombre">IFS</th><th class="nombre">Tarif km</th><th class="nombre">Abattement</th><th class="nombre">Actes</th><th>Validée le</th></tr></thead>
+      <tbody>
+        {% for g in grilles %}
+          <tr>
+            <td><a class="lien-ligne" href="{% url 'actes:grille' g.pk %}">{{ g.date_effet|date:"d/m/Y" }}</a></td>
+            <td class="nombre">{{ g.valeur_lettre_cle_amo|euros }}</td>
+            <td class="nombre">{{ g.ifd|euros }}</td>
+            <td class="nombre">{{ g.ifn|euros }}</td>
+            <td class="nombre">{{ g.ifs|euros }}</td>
+            <td class="nombre">{{ g.tarif_km|euros }}</td>
+            <td class="nombre">{{ g.abattement_km }} km</td>
+            <td class="nombre">{{ g.nb_tarifs }}</td>
+            <td>{% if g.validee_le %}{{ g.validee_le|date:"d/m/Y H:i" }}{% else %}<span class="badge badge-attention">non validée</span>{% endif %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="vide">Aucune grille : chargez-la avec <code>manage.py charger_grille</code>.</p>
+  {% endif %}
+
+  <h2>Nomenclature</h2>
+  <table class="tableau">
+    <thead><tr><th>Code</th><th>Intitulé officiel</th><th>Type</th><th>État</th></tr></thead>
+    <tbody>
+      {% for n in nomenclature %}
+        <tr><td>{{ n.code }}</td><td>{{ n.libelle }}</td><td>{{ n.get_type_display }}</td><td>{% if n.archive_le %}archivé{% else %}actif{% endif %}</td></tr>
+      {% empty %}
+        <tr><td colspan="4" class="vide">Aucun acte de nomenclature.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="aide">Veille : chaque mois, une tâche invite à vérifier la version de la NGAP et la grille FNO. La comparaison automatique de la page source n'est pas encore branchée (elle demande le réseau) : la vérification se fait à la main.</p>
+{% endblock %}

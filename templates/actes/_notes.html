@@ -1,0 +1,6 @@
+{% load actes_ecrans %}<div class="notes" id="acte-{{ acte.pk }}-notes">
+  {% for note in notes %}
+    {% if note.pk == nouvelle %}{% champ_note note "ok" %}{% else %}{% champ_note note %}{% endif %}
+  {% endfor %}
+  {% champ_nouvelle_note acte %}
+</div>

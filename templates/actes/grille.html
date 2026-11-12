@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% load actes_ecrans %}
+{% block titre %}Grille du {{ grille.date_effet|date:"d/m/Y" }}{% endblock %}
+{% block contenu %}
+  {% include "actes/_onglets.html" with actif="tarifs" %}
+  <h1>Grille tarifaire du {{ grille.date_effet|date:"d/m/Y" }}</h1>
+  <p class="rappel"><strong>Un changement de tarif ne modifie jamais un acte passé</strong> : {{ nb_actes }} acte{{ nb_actes|pluralize }} chiffré{{ nb_actes|pluralize }} avec cette grille la garde{{ nb_actes|pluralize:"nt" }}. Les montants ne se modifient pas à l'écran.</p>
+
+  <section class="groupe-champs validation-grille">
+    {% if grille.validee_le %}
+      <p><span class="badge badge-ok">validée</span> le {{ grille.validee_le|date:"d/m/Y H:i" }}{% if validation.utilisateur %} par {{ validation.utilisateur.get_username }}{% endif %}.</p>
+    {% else %}
+      <p><span class="badge badge-attention">non validée</span> Vérifiez chaque ligne contre la grille FNO, puis validez.</p>
+      <form method="post" action="{% url 'actes:valider_grille' grille.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="bouton bouton-principal">Valider cette grille</button>
+      </form>
+    {% endif %}
+    {% if grille.source %}<p class="aide">Source : <span class="source">{{ grille.source }}</span></p>{% endif %}
+  </section>
+
+  <h2>Paramètres</h2>
+  <dl class="faits">
+    <div><dt>Valeur de la lettre-clé AMO</dt><dd>{{ grille.valeur_lettre_cle_amo|euros }}</dd></div>
+    <div><dt>IFD</dt><dd>{{ grille.ifd|euros }}</dd></div>
+    <div><dt>IFN</dt><dd>{{ grille.ifn|euros }} (coefficients {{ grille.coefficients_ifn|join:", " }})</dd></div>
+    <div><dt>IFS</dt><dd>{{ grille.ifs|euros }} ({{ grille.duree_ifs_jours }} jours après hospitalisation)</dd></div>
+    <div><dt>Tarif kilométrique</dt><dd>{{ grille.tarif_km|euros }} par km, abattement {{ grille.abattement_km }} km</dd></div>
+    <div><dt>Part obligatoire des actes</dt><dd>{% widthratio grille.taux_part_obligatoire 1 100 %} %</dd></div>
+    <div><dt>Part obligatoire des indemnités</dt><dd>{% widthratio grille.taux_part_obligatoire_indemnites 1 100 %} %</dd></div>
+  </dl>
+
+  <h2>Tarifs par acte</h2>
+  <table class="tableau tableau-tarifs">
+    <thead>
+      <tr><th rowspan="2">Acte</th><th colspan="4">Initial</th><th colspan="4">Renouvellement</th></tr>
+      <tr><th class="nombre">Coef.</th><th class="nombre">Tarif</th><th class="nombre">Part oblig.</th><th class="nombre">Ticket mod.</th>
+          <th class="nombre">Coef.</th><th class="nombre">Tarif</th><th class="nombre">Part oblig.</th><th class="nombre">Ticket mod.</th></tr>
+    </thead>
+    <tbody>
+      {% for l in lignes %}
+        <tr>
+          <td>{{ l.nomenclature.libelle }}<br><span class="discret">{{ l.nomenclature.code }} · {{ l.nomenclature.get_type_display }}</span></td>
+          {% if l.initial %}<td class="nombre">{{ l.initial.coefficient }}</td><td class="nombre">{{ l.initial.tarif|euros }}</td><td class="nombre">{{ l.initial.part_obligatoire|euros }}</td><td class="nombre">{{ l.initial.ticket_moderateur|euros }}</td>
+          {% else %}<td colspan="4" class="vide">—</td>{% endif %}
+          {% if l.renouvellement %}<td class="nombre">{{ l.renouvellement.coefficient }}</td><td class="nombre">{{ l.renouvellement.tarif|euros }}</td><td class="nombre">{{ l.renouvellement.part_obligatoire|euros }}</td><td class="nombre">{{ l.renouvellement.ticket_moderateur|euros }}</td>
+          {% else %}<td colspan="4" class="vide">—</td>{% endif %}
+        </tr>
+      {% empty %}
+        <tr><td colspan="9" class="vide">Aucun tarif dans cette grille.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p><a class="bouton" href="{% url 'actes:tarifs' %}">‹ Toutes les grilles</a></p>
+{% endblock %}

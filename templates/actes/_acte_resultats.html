@@ -1,0 +1,21 @@
+{% load actes_ecrans %}<aside class="acte-resultats" id="acte-{{ acte.pk }}-resultats" aria-live="polite" aria-label="Calcul de l'acte"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <p class="circuit">{% pastille_circuit acte.circuit %}</p>
+  {% if acte.motifs_circuit %}<ul class="motifs">{% for m in acte.motifs_circuit %}<li>{{ m }}</li>{% endfor %}</ul>{% endif %}
+  {% if acte.est_realise %}
+    <dl class="montants">
+      <div><dt>Tarif</dt><dd>{{ acte.montant_acte|euros }}</dd></div>
+      <div><dt>Part obligatoire</dt><dd>{{ acte.part_obligatoire|euros }}</dd></div>
+      <div><dt>Ticket modérateur</dt><dd>{{ acte.ticket_moderateur|euros }}</dd></div>
+      <div><dt>Déplacement</dt><dd>{% if acte.porte_deplacement %}{{ acte.type_if }} {{ acte.indemnite_forfaitaire|euros }} + IK {{ acte.indemnite_kilometrique|euros }}{% if acte.km_inconnu %} <span class="a-renseigner">(km inconnus)</span>{% endif %}{% else %}non porté{% endif %}</dd></div>
+    </dl>
+    <h3>Dû par</h3>
+    <dl class="montants montants-dus">
+      <div><dt>CPAM</dt><dd>{{ acte.part_cpam|euros }}</dd></div>
+      <div><dt>Payeur</dt><dd>{{ acte.part_payeur|euros }}</dd></div>
+      <div><dt>Établissement</dt><dd>{{ acte.part_etablissement|euros }}</dd></div>
+    </dl>
+    {% if acte.circuit == "E" %}<p class="aide">Rien n'est dû tant que le circuit n'est pas tranché.</p>{% endif %}
+  {% else %}
+    <p class="aide">Acte {{ acte.get_realisation_display|lower }} : rien n'est dû.</p>
+  {% endif %}
+</aside>

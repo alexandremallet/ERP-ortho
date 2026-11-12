@@ -1,0 +1,14 @@
+<section class="groupe-champs calculs" id="acte-{{ acte.pk }}-calculs"{% if oob %} hx-swap-oob="true"{% endif %}>
+  <h2>Calcul</h2>
+  <dl class="faits">
+    <div><dt>Dernier calcul</dt><dd>{% if acte.calcule_le %}{{ acte.calcule_le|date:"d/m/Y H:i" }}{% else %}jamais{% endif %}</dd></div>
+    <div><dt>Grille appliquée</dt>
+      <dd>{% if acte.grille %}<a href="{% url 'actes:grille' acte.grille.pk %}">grille du {{ acte.grille.date_effet|date:"d/m/Y" }}</a>
+        {% if acte.grille.validee_le %}(validée le {{ acte.grille.validee_le|date:"d/m/Y" }}){% else %}<span class="a-renseigner">(non validée)</span>{% endif %}
+        {% else %}aucune{% if not acte.est_realise %} (acte non réalisé){% endif %}{% endif %}</dd></div>
+    <div><dt>Coefficient</dt><dd>{{ acte.coefficient|default_if_none:"—" }}</dd></div>
+    {% if acte.porte_deplacement %}<div><dt>Km aller-retour retenus</dt><dd>{{ acte.km_aller_retour|default_if_none:"inconnus" }}</dd></div>{% endif %}
+    {% if acte.est_fige %}<div><dt>Figé le</dt><dd>{{ acte.fige_le|date:"d/m/Y H:i" }}</dd></div>{% endif %}
+  </dl>
+  <p class="aide">Les montants sont lus dans la grille en vigueur à la date de l'acte. Un changement de tarif ne modifie jamais un acte passé.</p>
+</section>

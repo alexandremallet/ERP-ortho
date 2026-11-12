@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% load actes_ecrans %}
+{% block titre %}Visites{% endblock %}
+{% block contenu %}
+  {% include "actes/_onglets.html" with actif="visites" %}
+  <h1>Visites</h1>
+
+  <section class="groupe-champs">
+    <h2>Nouvelle visite</h2>
+    <form method="post" action="{% url 'actes:nouvelle_visite' %}" class="formulaire-ligne">
+      {% csrf_token %}
+      {% if form_visite.non_field_errors %}<ul class="erreurs">{% for e in form_visite.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      <div class="champ{% if form_visite.date.errors %} champ-erreur{% endif %}">
+        <label class="libelle" for="{{ form_visite.date.id_for_label }}">{{ form_visite.date.label }}</label>
+        {{ form_visite.date }}
+        {% if form_visite.date.errors %}<ul class="erreurs">{% for e in form_visite.date.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      </div>
+      <div class="champ champ-large{% if form_visite.lieu.errors %} champ-erreur{% endif %}">
+        <label class="libelle" for="{{ form_visite.lieu.id_for_label }}">{{ form_visite.lieu.label }}</label>
+        {{ form_visite.lieu }}
+        {% if form_visite.lieu.errors %}<ul class="erreurs">{% for e in form_visite.lieu.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      </div>
+      <button type="submit" class="bouton bouton-principal">Ouvrir la visite</button>
+    </form>
+    <p class="aide">Une seule visite par jour et par lieu : si elle existe déjà, elle s'ouvre. L'agenda papier reste la référence, aucun planning n'est imposé.</p>
+  </section>
+
+  <form method="get" class="filtre filtre-visites">
+    <label class="libelle" for="{{ filtre.lieu.id_for_label }}">Lieu</label>{{ filtre.lieu }}
+    <label class="libelle" for="{{ filtre.mois.id_for_label }}">Mois</label>{{ filtre.mois }}
+    <button type="submit" class="bouton">Filtrer</button>
+    {% if request.GET %}<a class="bouton" href="{% url 'actes:visites' %}">Tout afficher</a>{% endif %}
+  </form>
+  {% if filtre.errors %}<ul class="erreurs">{% for champ in filtre %}{% for e in champ.errors %}<li>{{ e }}</li>{% endfor %}{% endfor %}</ul>{% endif %}
+
+  {% if page.object_list %}
+    <table class="tableau tableau-visites">
+      <thead><tr><th>Date</th><th>Lieu</th><th class="nombre">Actes</th><th class="nombre">Total</th><th>Alertes</th></tr></thead>
+      <tbody>
+        {% for v in page.object_list %}
+          <tr>
+            <td><a class="lien-ligne" href="{% url 'actes:visite' v.pk %}">{{ v.date|date:"d/m/Y" }}</a></td>
+            <td><a class="lien-ligne" href="{% url 'actes:visite' v.pk %}">{{ v.lieu }}</a></td>
+            <td class="nombre">{{ v.nb_actes }}</td>
+            <td class="nombre">{{ v.total|default_if_none:0|euros }}</td>
+            <td class="pastilles">
+              {% if v.lieu.km_aller_retour is None %}<span class="badge badge-attention">km inconnus</span>{% endif %}
+              {% if v.mention_a_domicile_a_demander %}<span class="badge badge-attention">« à domicile » à demander</span>{% endif %}
+              {% if v.nb_attente %}<span class="badge badge-attente">{{ v.nb_attente }} en attente</span>{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% include "socle/_pagination.html" %}
+  {% else %}
+    <p class="vide">Aucune visite{% if request.GET %} pour ce filtre{% endif %}.</p>
+  {% endif %}
+{% endblock %}

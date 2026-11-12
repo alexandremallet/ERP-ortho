@@ -1,0 +1,40 @@
+<section class="groupe-champs ajout-acte" id="ajout-acte">
+  <h2>Ajouter un acte</h2>
+  <div class="champ">
+    <label class="libelle" for="recherche-patient">Rechercher un patient de {{ visite.lieu }}</label>
+    <input type="search" id="recherche-patient" name="q" autocomplete="off" placeholder="Nom ou prénom"
+           hx-get="{% url 'actes:patients_visite' visite.pk %}" hx-trigger="input changed delay:250ms, search"
+           hx-include="#ajout-acte [name='patient']:checked"
+           hx-target="#choix-patients" hx-swap="outerHTML">
+  </div>
+  <form method="post" action="{% url 'actes:ajouter_acte' visite.pk %}">
+    {% csrf_token %}
+    {% if form_acte.non_field_errors %}<ul class="erreurs">{% for e in form_acte.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    <fieldset class="choix{% if form_acte.patient.errors %} champ-erreur{% endif %}">
+      <legend class="libelle">Patient</legend>
+      {% include "actes/_choix_patients.html" %}
+      {% if form_acte.patient.errors %}<ul class="erreurs">{% for e in form_acte.patient.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      {% if url_creer_patient %}<p class="aide">Patient absent de la liste ? <a href="{{ url_creer_patient }}">Créer la fiche patient</a>.</p>{% endif %}
+    </fieldset>
+    <div class="grille-champs">
+      <div class="champ{% if form_acte.type.errors %} champ-erreur{% endif %}">
+        <span class="libelle">{{ form_acte.type.label }}</span>
+        {{ form_acte.type }}
+        {% if form_acte.type.errors %}<ul class="erreurs">{% for e in form_acte.type.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      </div>
+      <div class="champ{% if form_acte.nomenclature.errors %} champ-erreur{% endif %}{% if not form_acte.nomenclature.value %} champ-vide-important{% endif %}">
+        <label class="libelle" for="{{ form_acte.nomenclature.id_for_label }}">{{ form_acte.nomenclature.label }}</label>
+        {{ form_acte.nomenclature }}
+        {% if form_acte.nomenclature.errors %}<ul class="erreurs">{% for e in form_acte.nomenclature.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+        <p class="aide">Pré-rempli avec le dernier acte saisi dans ce lieu.</p>
+      </div>
+      <div class="champ champ-large{% if form_acte.prescripteur.errors %} champ-erreur{% endif %}">
+        <label class="libelle" for="{{ form_acte.prescripteur.id_for_label }}">{{ form_acte.prescripteur.label }}</label>
+        {{ form_acte.prescripteur }}
+        {% if form_acte.prescripteur.errors %}<ul class="erreurs">{% for e in form_acte.prescripteur.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      </div>
+    </div>
+    <p class="aide">L'acte est créé à la date de la visite, sans pièce cochée et ordonnance absente : complétez ensuite son bloc.</p>
+    <button type="submit" class="bouton bouton-principal">Ajouter l'acte</button>
+  </form>
+</section>
