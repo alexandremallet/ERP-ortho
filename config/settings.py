@@ -54,6 +54,8 @@ INSTALLED_APPS = [
     "apps.referentiels",
     "apps.actes",
     "apps.facturation",
+    "apps.paiements",
+    "apps.ordonnances",
 ]
 
 MIDDLEWARE = [

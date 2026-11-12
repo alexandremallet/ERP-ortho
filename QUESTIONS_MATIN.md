@@ -69,6 +69,46 @@ j'applique la décision et je déplace la question dans « Traitées ».
 - **À fournir.** La première ligne de chaque onglet (sans données), ou un export aux noms
   remplacés (brief §14, pièces à joindre).
 
+### Q8 bis — Import : trois règles à trancher
+- **Identifiant d'origine.** Aucun champ ne garde l'`ID` du Google Sheet : les références
+  par ID entre onglets ne se résolvent que si les onglets sont importés ensemble.
+  Recommandation : importer les trois onglets en une fois (suffisant pour un import
+  initial) ; sinon j'ajoute un champ `identifiant_origine`.
+- **Homonyme sans date de naissance.** Un patient sans date de naissance, homonyme d'un
+  patient qui en a une, est créé avec un avertissement. Faut-il le traiter comme doublon ?
+- **Format ADELI.** Le contrôle exige 9 chiffres ; s'il existe des numéros avec lettres,
+  ils seraient vidés à l'import (et signalés).
+- Fichier : `apps/referentiels/importation.py`.
+
+### Q8 ter — Trois gardes d'interface ajoutées aux écrans des référentiels
+- Un lieu qui a encore des patients actifs ne peut pas être archivé.
+- Le premier payeur lié à un patient devient son payeur par défaut.
+- Changer le lieu de vie d'un patient retire son entité de facturation (elle appartenait à
+  l'ancien lieu).
+- **Recommandation.** Garder les trois. Fichier : `apps/referentiels/views.py`.
+
+### Q8 quater — Le module « Demandes » (brief §6.2) n'est dans aucun lot du §12
+- **Contexte.** Saisie rapide d'une demande, bilans en attente par lieu, e-mail d'annonce de
+  visite à l'établissement : le §12 ne les rattache à aucun lot (la photo d'agenda est au lot 9).
+- **Recommandation.** Les traiter après le lot 5, car l'e-mail d'annonce liste les pièces à
+  préparer et s'appuie sur le contrôle des ordonnances.
+
+### Q8 quinquies — Ordonnances : une incohérence du brief et deux règles manquantes
+- **Incohérence.** Le courrier demande une ordonnance de régularisation datée du jour où le
+  médecin la rédige, donc après l'acte. Tant que la CPAM n'a pas dit qu'elle l'accepte
+  (brief §14, première question), cette ordonnance sera classée « datée après l'acte » au
+  contrôle et l'acte restera en attente : le courrier n'aboutit à rien. Le paramètre
+  `regularisation_posterieure_acceptee` est à « non » par prudence. **C'est la question à
+  poser à la CPAM en priorité** ; dès la réponse, un seul paramètre à changer.
+- **Défauts de date.** Une ordonnance datée après l'acte ou le jour même ne se corrige qu'en
+  l'antidatant : le courrier ne le demande donc jamais. Un patient qui n'a que ce défaut ne
+  figure pas dans le courrier.
+- **Patient à domicile.** Le courrier commence par « À la demande de [établissement] » :
+  que faut-il écrire quand la demande vient d'un aidant ?
+- **ALD lue sur l'ordonnance.** Si l'on décide de reprendre l'ALD de l'ordonnance quand la
+  fiche dit « inconnue », faut-il aussi mettre à jour la fiche patient ?
+- Fichiers : `regles/ordonnances.py`, `regles/demandes_medecin.py`.
+
 ### Q9 — Relances : rattrapage et cas limites
 - **Écart minimal entre deux relances.** Si la relance 1 part en retard (revue hebdomadaire
   à J+44), la relance 2 ne part pas le lendemain : j'impose un écart minimal, 7 jours par

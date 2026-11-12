@@ -2,7 +2,7 @@
 
 ## Au réveil — nuit du 12/11/2026
 
-**Nuit interrompue par la limite d'utilisation du compte**, pas par un blocage.
+**Travail repris après une interruption** (limite d'utilisation du compte) : les trois sous-agents arrêtés ont été relancés sur leurs fichiers. Le résumé ci-dessous décrit l'état au moment de l'interruption ; il sera réécrit en fin de session.
 
 - **Fait** : 10 commits sur `nuit-2026-11-12`, dernière suite complète relancée : 536 tests verts, plus 198 tests de règles et 8 tests d'avertissements ajoutés et verts depuis. Lot 0 terminé (socle, sauvegarde chiffrée restaurée, PDF d'essai). Lot 2 : calcul terminé (88,37 € = 53,02 + 35,35 ; 61,85 € ; 277,49 € ; circuits A–F). Lot 1 : modèles. Lot 4 : règles pures (relances, rapprochement, relevés).
 - **Arrêté en cours de route, NON relu, NON commité** (fichiers présents dans le dossier de travail, à reprendre ou à jeter) : import CSV + données fictives (`apps/referentiels/importation.py`, `fictif.py`, `management/`) ; écrans du lot 1 (`apps/referentiels/views.py`, `urls.py`, `templates/referentiels/`, `templates/base.html`) ; documents, envois et connecteurs simulés (`apps/documents/models.py`, `stockage.py`, `envois.py`, `connecteurs/`). La suite de tests peut être rouge à cause de ces fichiers inachevés : `git stash -u` ou `git status` pour faire le tri.
@@ -56,7 +56,14 @@
 | 8 | `apps/actes` — Nomenclature, GrilleTarifaire, TarifActe, Visite, Acte, NoteSeance, services, `charger_grille` (sous-agent, services relus) | Commit `d94e4a0`, 52 tests : critères du lot 2 vérifiés en base |
 | 9 | Avertissements « disque non chiffré » et « sauvegarde en retard » branchés sur l'accueil _(moi)_ | Commit `97b9e7b` |
 | 10 | Règles pures du lot 4 : `regles/relances.py`, `rapprochement.py`, `releves.py` (sous-agent) | Commit `1976c06`, 198 tests : relances à J+30/45/60/75/90, arrêt au paiement, virement CPAM groupé retrouvé, OFX et CSV lus |
-| 11 | Sous-agents en cours : import CSV + données fictives (lot 1) ; écrans maître-détail + tâches « coordonnées manquantes » (lot 1) ; documents, envois et connecteurs simulés (lot 3a) | En cours |
+| 11 | Interruption (limite d'utilisation du compte) puis reprise des trois sous-agents arrêtés | Rien de perdu |
+| 12 | Documents, envois et connecteurs simulés — lot 3a (sous-agent, `expedier` relu) | Commit `e2ac68e`, 120 tests : rien ne part sans confirmation, attente du réseau, jamais deux envois, simulation seulement |
+| 13 | Import CSV dédoublonné + jeu de données fictives — lot 1 (sous-agent ; essai de bout en bout refait par moi dans un dossier temporaire) | Commit `c851ecc`, 38 tests : 10 + 17 + 29 lignes lues, doublons reconnus, 2 lignes écartées avec leur motif, second import sans effet |
+| 14 | Écrans maître-détail des référentiels + tâches « coordonnées manquantes » + « Médecins à appeler » — lot 1 (sous-agent, capture relue) | Commit `543b93c`, 54 tests. Preuves : `sorties/lot1-fiche-patient.png`, `lot1-fiche-lieu.png`, `lot1-fiche-medecins.png` |
+| 15 | Corrections de modèle signalées par la revue : lien archivé exclu du destinataire des factures ; rattachement contact-lieu archivable _(moi)_ | Commit `1ef8a0a` |
+| 16 | Sous-agents en cours : factures, créances, avoirs, numérotation, PDF (lot 3b) ; écrans visites, actes et tarifs (lot 2) ; règles pures du lot 5 (contrôle des ordonnances, courrier unique au médecin, suivi) | En cours |
+
+**Lot 1 : terminé** — import sans doublon avec rapport, édition en ligne qui survit au rechargement. Reste mineur : bouton « retirer un contact d'un lieu » (le champ existe désormais).
 
 **Lot 0 : terminé** — l'application démarre, une sauvegarde se restaure, un PDF d'essai sort (à rejouer sur la Surface avec Edge).
 **Lot 2 : couche calcul terminée** — reste l'écran de saisie des visites et des actes.
