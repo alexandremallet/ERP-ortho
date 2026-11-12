@@ -9,5 +9,6 @@ urlpatterns = [
     path("paiements/", include("apps.paiements.urls")),
     path("relances/", include("apps.relances.urls")),
     path("ordonnances/", include("apps.ordonnances.urls")),
+    path("bilans/", include("apps.bilans.urls")),
     path("", include("apps.socle.urls")),
 ]

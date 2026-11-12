@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     "apps.paiements",
     "apps.relances",
     "apps.ordonnances",
+    "apps.bilans",
 ]
 
 MIDDLEWARE = [
