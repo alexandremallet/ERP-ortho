@@ -58,6 +58,7 @@ INSTALLED_APPS = [
     "apps.relances",
     "apps.ordonnances",
     "apps.bilans",
+    "apps.soins2000",
 ]
 
 MIDDLEWARE = [
