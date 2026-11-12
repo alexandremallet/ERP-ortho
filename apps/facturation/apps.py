@@ -4,7 +4,8 @@ from django.apps import AppConfig
 CHAMPS_PARAMETRES = (
     "format_numero", "numero_depart", "format_numero_avoir", "numero_depart_avoir",
     "echeance_jours", "regroupement_jours", "modele_objet_facture", "modele_corps_facture",
-    "mention_legale_facture",
+    "mention_legale_facture", "modele_objet_facture_etablissement",
+    "modele_corps_facture_etablissement",
 )
 IMPORTANTS_PARAMETRES = (
     "format_numero", "echeance_jours", "modele_objet_facture", "modele_corps_facture",

@@ -77,3 +77,10 @@ td.actions form { margin: 0; }
 .choix-boutons { display: flex; gap: 8px; flex-wrap: wrap; }
 .onglets-secondaires .onglet { min-height: var(--cible); }
 .tableau-attestations td { vertical-align: middle; }
+
+/* Factures d'établissement (lot 6). */
+.groupe-etablissement h3 { font-size: 1.05rem; }
+.total-general { display: flex; justify-content: flex-end; gap: 8px; font-size: 1.1rem;
+  margin: var(--espace) 0 0; }
+.filtre-factures input[type="date"] { width: 190px; min-height: var(--cible); font: inherit;
+  padding: 8px 10px; border: 1px solid var(--bord); border-radius: var(--rayon); }

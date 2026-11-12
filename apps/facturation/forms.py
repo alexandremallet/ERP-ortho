@@ -51,6 +51,35 @@ STATUTS_FILTRABLES = [
 ]
 
 
+PERIODE_JOURS_MAX = 366
+
+
+class PeriodeEtablissementForm(forms.Form):
+    """Lieu en dotation globale et période à facturer (lot 6, brief §6.8 « Sélection des
+    actes à facturer par lieu et par période »)."""
+
+    lieu = forms.ModelChoiceField(label="Établissement", queryset=None, required=False,
+                                  empty_label="Choisir un établissement")
+    debut = forms.DateField(label="Du", widget=forms.DateInput(attrs={"type": "date"},
+                                                               format="%Y-%m-%d"))
+    fin = forms.DateField(label="Au", widget=forms.DateInput(attrs={"type": "date"},
+                                                             format="%Y-%m-%d"))
+
+    def __init__(self, *args, lieux=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["lieu"].queryset = lieux
+
+    def clean(self):
+        donnees = super().clean()
+        debut, fin = donnees.get("debut"), donnees.get("fin")
+        if debut and fin:
+            if debut > fin:
+                raise forms.ValidationError("Le début de la période doit précéder sa fin.")
+            if (fin - debut).days >= PERIODE_JOURS_MAX:
+                raise forms.ValidationError("La période ne peut pas dépasser un an.")
+        return donnees
+
+
 class FiltreFacturesForm(forms.Form):
     statut = forms.ChoiceField(label="Statut", choices=STATUTS_FILTRABLES, required=False)
     q = forms.CharField(

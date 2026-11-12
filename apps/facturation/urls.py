@@ -32,6 +32,9 @@ urlpatterns = [
     path("attestations/<int:pk>/non-obtenue/", views.attestation_non_obtenue,
          name="attestation_non_obtenue"),
     path("attestations/<int:pk>/bascule/", views.bascule, name="bascule"),
+    path("etablissements/", views.etablissements, name="etablissements"),
+    path("etablissements/preparer/", views.preparer_etablissement,
+         name="preparer_etablissement"),
     path("creances/", views.creances, name="creances"),
     path("parametres/", views.parametres, name="parametres"),
 ]

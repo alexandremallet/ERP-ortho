@@ -37,6 +37,13 @@
   </section>
 
   <section class="groupe-champs">
+    <h2>Message d'envoi des factures d'établissement</h2>
+    <p class="aide">Variables : les mêmes, plus {etablissement} et {periode}. {reference} vaut le numéro de facture sur une facture mensuelle, « NOM Prénom – n° » sur une facture par patient. Le numéro de facture ({numero} ou {reference}) est obligatoire dans l'objet et dans le corps. Aucune donnée clinique.</p>
+    {% champ parametres "modele_objet_facture_etablissement" %}
+    {% champ parametres "modele_corps_facture_etablissement" %}
+  </section>
+
+  <section class="groupe-champs">
     <h2>Mention légale</h2>
     {% champ parametres "mention_legale_facture" %}
   </section>

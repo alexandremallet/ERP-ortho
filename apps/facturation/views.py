@@ -10,6 +10,8 @@
 - Attestations de droits : relance notée, obtenue, non obtenue ; la bascule vers
   l'Assurance Maladie est proposée, jamais automatique.
 - Créances ouvertes (lecture seule) et paramètres de facturation (édition en ligne).
+- Lot 6 : factures d'établissement (lieu en dotation globale, période, mois précédent par
+  défaut) ; leur aperçu, émission, envoi et avoir passent par les mêmes écrans.
 
 Toute la logique vient de ``services``, ``creances`` et ``numerotation`` : ces vues ne
 calculent rien. Les actions sensibles sont tracées par les services eux-mêmes ; seules
@@ -22,7 +24,9 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from datetime import date, timedelta
 from decimal import Decimal
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib import messages
@@ -42,13 +46,15 @@ from apps.documents.models import Envoi, StatutEnvoi
 from apps.documents.pdf import ErreurPDF
 from apps.documents.stockage import DocumentAltere, ouvrir
 from apps.referentiels.coordonnees import cle_payeur
+from apps.socle import horloge
 from apps.socle.journal import tracer
 from apps.socle.models import Tache
 from connecteurs.base import ConnecteurReelIndisponible
 
+from . import etablissements as service_etablissements
 from . import services
 from .creances import abandonner_brouillon, creances_payeur_a_facturer
-from .forms import AvoirForm, ConfirmationForm, FiltreFacturesForm
+from .forms import AvoirForm, ConfirmationForm, FiltreFacturesForm, PeriodeEtablissementForm
 from .models import (
     Avoir,
     Compteur,
@@ -64,6 +70,7 @@ from .models import (
     StatutFeuilleSoins,
     TypeFacture,
 )
+from .messages import periode_fr
 from .numerotation import apercu_suivant
 
 logger = logging.getLogger("ortho.facturation")
@@ -162,7 +169,7 @@ def tableau(request):
     filtre = FiltreFacturesForm(request.GET or None)
     emises = (
         Facture.objects.exclude(numero="")
-        .select_related("patient", "destinataire")
+        .select_related("patient", "destinataire", "lieu", "entite")
         .order_by("-date_emission", "-pk")
     )
     if filtre.is_bound and filtre.is_valid():
@@ -172,9 +179,11 @@ def tableau(request):
             emises = emises.filter(
                 Q(numero__icontains=mot) | Q(patient__nom__icontains=mot)
                 | Q(patient__prenom__icontains=mot) | Q(destinataire_nom__icontains=mot)
+                | Q(lieu__nom_affichage__icontains=mot) | Q(entite__nom__icontains=mot)
             )
     brouillons = list(
-        Facture.objects.brouillons().select_related("patient", "destinataire").order_by("pk")
+        Facture.objects.brouillons().select_related("patient", "destinataire", "lieu", "entite")
+        .order_by("pk")
     )
     for brouillon in brouillons:
         brouillon.periode_ouverte = not services.periode_close(brouillon)
@@ -240,10 +249,32 @@ def _rendre_apercu(request, facture: Facture, form, *, erreur: str = "", status:
         "periode_ouverte": not services.periode_close(facture),
         "actes": _actes_de(facture),
         "url_patient": _url_ou_vide("referentiels:patient", facture.patient_id),
+        **_contexte_etablissement(facture),
         "form": form,
         "erreur": erreur,
-        "onglet": "tableau",
+        "onglet": "etablissements" if facture.est_etablissement else "tableau",
     }, status=status)
+
+
+def _contexte_etablissement(facture: Facture) -> dict:
+    """Ce que les écrans d'une facture d'établissement affichent en plus (lot 6)."""
+    if not facture.est_etablissement:
+        return {"etablissement": False}
+    return {
+        "etablissement": True,
+        "url_lieu": _url_ou_vide("referentiels:lieu", facture.lieu_id),
+        "email_facturation": service_etablissements.adresse_facturation(facture),
+        "periode_texte": periode_fr(facture.periode_debut, facture.periode_fin),
+        "rangees": service_etablissements.rangees(facture),
+        "tache_coordonnees_facturation": Tache.objects.filter(
+            cle=service_etablissements.cle_coordonnees_facturation(facture.lieu_id),
+            statut=Tache.Statut.A_FAIRE).first(),
+        "url_retour_etablissements": reverse("facturation:etablissements") + "?" + urlencode({
+            "lieu": facture.lieu_id,
+            "debut": facture.periode_debut.isoformat() if facture.periode_debut else "",
+            "fin": facture.periode_fin.isoformat() if facture.periode_fin else "",
+        }),
+    }
 
 
 @require_GET
@@ -317,6 +348,7 @@ def _rendre_fiche(request, facture: Facture, *, status: int = 200):
         "url_destinataire": _url_ou_vide("referentiels:contact", destinataire.pk)
         if destinataire else "",
         "url_patient": _url_ou_vide("referentiels:patient", facture.patient_id),
+        **_contexte_etablissement(facture),
         "avoirs": list(facture.avoirs.select_related("document").order_by("pk")),
         "feuille_soins": feuille_soins,
         "choix_feuille_soins": [
@@ -376,6 +408,12 @@ def preparer_envoi(request, pk):
     except (services.ErreurFacturation, service_envois.ErreurEnvoi, DocumentAltere,
             ValueError) as erreur:
         messages.error(request, f"Envoi impossible : {_message_erreur(erreur)}")
+        return redirect(retour)
+    if envoi is None and facture.est_etablissement:
+        messages.warning(request, (
+            "Ni l'entité ni le lieu n'ont d'e-mail de facturation : aucun envoi n'a été "
+            "préparé. La tâche « coordonnées manquantes » est ouverte ; renseignez l'e-mail "
+            "de facturation sur la fiche du lieu, puis préparez de nouveau l'envoi."))
         return redirect(retour)
     if envoi is None:
         messages.warning(request, (
@@ -657,10 +695,10 @@ def prochaine_action(creance: Creance, en_attente_reseau: set[int]) -> str:
     """Prochaine action d'une créance ouverte, en clair (brief §6.6)."""
     if creance.debiteur == Debiteur.CPAM:
         return "Paiement CPAM attendu"
-    if creance.debiteur == Debiteur.ETABLISSEMENT:
-        return "Facture d'établissement à émettre"  # aucune créance de ce type avant le lot 6
     facture = creance.facture
     if facture is None or facture.statut == StatutFacture.BROUILLON:
+        if creance.debiteur == Debiteur.ETABLISSEMENT:
+            return "Facture d'établissement à préparer"
         return "À facturer"
     if facture.statut == StatutFacture.EMISE:
         if facture.pk in en_attente_reseau:
@@ -722,3 +760,106 @@ def parametres(request):
         "prochain_avoir": apercu_suivant(SerieNumero.AVOIR),
         "onglet": "parametres",
     })
+
+
+# --- Factures d'établissement (lot 6) ----------------------------------------------------------
+
+
+def mois_precedent(aujourd_hui: date) -> tuple[date, date]:
+    """Premier et dernier jour du mois précédent : période proposée par défaut."""
+    fin = aujourd_hui.replace(day=1) - timedelta(days=1)
+    return fin.replace(day=1), fin
+
+
+def mois_courant(aujourd_hui: date) -> tuple[date, date]:
+    debut = aujourd_hui.replace(day=1)
+    suivant = (debut + timedelta(days=32)).replace(day=1)
+    return debut, suivant - timedelta(days=1)
+
+
+def _formulaire_periode(source) -> PeriodeEtablissementForm:
+    debut, fin = mois_precedent(horloge.aujourdhui())
+    donnees = {"debut": debut.isoformat(), "fin": fin.isoformat()}
+    donnees.update({k: v for k, v in source.items() if k in ("lieu", "debut", "fin") and v})
+    return PeriodeEtablissementForm(donnees, lieux=service_etablissements.lieux_en_dotation())
+
+
+def _url_etablissements(lieu_id, debut: date, fin: date, ancre: str = "") -> str:
+    url = reverse("facturation:etablissements") + "?" + urlencode({
+        "lieu": lieu_id or "", "debut": debut.isoformat(), "fin": fin.isoformat(),
+    })
+    return url + (f"#{ancre}" if ancre else "")
+
+
+def _raccourcis_periode(lieu_id) -> list[tuple[str, str]]:
+    aujourd_hui = horloge.aujourdhui()
+    return [
+        ("Mois précédent", _url_etablissements(lieu_id, *mois_precedent(aujourd_hui))),
+        ("Mois en cours", _url_etablissements(lieu_id, *mois_courant(aujourd_hui))),
+    ]
+
+
+@require_GET
+def etablissements(request):
+    """Actes à facturer à un établissement en dotation globale, pour une période (mois
+    précédent par défaut) ; brouillons de la période ; factures émises du lieu."""
+    form = _formulaire_periode(request.GET)
+    contexte = {"form": form, "onglet": "etablissements", "lieu": None, "lieux": None,
+                "raccourcis": _raccourcis_periode(request.GET.get("lieu"))}
+    if form.is_valid():
+        lieu, debut, fin = (form.cleaned_data["lieu"], form.cleaned_data["debut"],
+                            form.cleaned_data["fin"])
+        contexte.update(debut=debut, fin=fin, periode_texte=periode_fr(debut, fin))
+        if lieu is None:
+            contexte["lieux"] = [
+                {"lieu": l, "url": _url_etablissements(l.pk, debut, fin),
+                 "nombre": service_etablissements.actes_a_facturer(l, debut, fin).count(),
+                 "mode": l.get_mode_facturation_display()}
+                for l in service_etablissements.lieux_en_dotation()
+            ]
+        else:
+            groupes, a_rattacher = service_etablissements.resume_a_facturer(lieu, debut, fin)
+            brouillons = list(service_etablissements.brouillons_de(lieu, debut, fin))
+            for brouillon in brouillons:
+                brouillon.periode_ouverte = not services.periode_close(brouillon)
+            contexte.update(
+                lieu=lieu,
+                url_lieu=_url_ou_vide("referentiels:lieu", lieu.pk),
+                groupes=groupes,
+                a_rattacher=a_rattacher,
+                total_general=sum((g.total for g in groupes), ZERO),
+                brouillons=brouillons,
+                periode_ouverte=fin >= horloge.aujourdhui(),
+                emises=list(
+                    Facture.objects.filter(type=TypeFacture.ETABLISSEMENT, lieu=lieu)
+                    .exclude(numero="").select_related("entite", "patient")
+                    .order_by("-date_emission", "-pk")[:FACTURES_PAR_PAGE]
+                ),
+            )
+    return render(request, "facturation/etablissements.html", contexte,
+                  status=200 if form.is_valid() else 422)
+
+
+@require_POST
+def preparer_etablissement(request):
+    """Regroupe les actes du lieu et de la période en brouillons (sans numéro). Idempotent."""
+    form = _formulaire_periode(request.POST)
+    if not form.is_valid() or form.cleaned_data["lieu"] is None:
+        messages.error(request, "Choisissez un établissement en dotation globale et une "
+                                "période valide.")
+        return redirect("facturation:etablissements")
+    lieu, debut, fin = (form.cleaned_data["lieu"], form.cleaned_data["debut"],
+                        form.cleaned_data["fin"])
+    try:
+        brouillons = service_etablissements.preparer_brouillons_etablissement(lieu, debut, fin)
+    except (services.ErreurFacturation, ValueError) as erreur:
+        messages.error(request, f"Préparation impossible : {_message_erreur(erreur)}")
+    else:
+        n = len(brouillons)
+        if n:
+            messages.success(request, f"{n} brouillon{'s' if n > 1 else ''} de facture "
+                                      f"d'établissement prêt{'s' if n > 1 else ''} : ouvrez "
+                                      "l'aperçu pour émettre.")
+        else:
+            messages.info(request, "Aucun acte à facturer pour ce lieu et cette période.")
+    return redirect(_url_etablissements(lieu.pk, debut, fin, "brouillons"))

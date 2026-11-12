@@ -76,3 +76,34 @@ def message_envoi_facture(facture) -> Message:
     if facture.reference_paiement not in objet or facture.reference_paiement not in corps:
         raise ValueError("La référence de paiement manque dans l'objet ou le corps.")
     return Message(objet=" ".join(objet.split()), corps=corps)
+
+
+def periode_fr(debut: date | None, fin: date | None) -> str:
+    """« du 01/03/2026 au 31/03/2026 » ; « le 05/03/2026 » sur un seul jour."""
+    if not debut or not fin:
+        return ""
+    if debut == fin:
+        return f"le {date_fr(debut)}"
+    return f"du {date_fr(debut)} au {date_fr(fin)}"
+
+
+def message_envoi_facture_etablissement(facture) -> Message:
+    """Objet et corps de l'e-mail d'envoi d'une facture d'établissement émise (lot 6) :
+    numéro de facture, montant, échéance et moyens de paiement ; aucun intitulé d'acte ni
+    donnée clinique (le détail figure sur le PDF joint). Sur une facture par patient, la
+    référence « NOM Prénom – n° » est citée (§7 Référence de paiement, règle 1)."""
+    if not facture.numero or not facture.reference_paiement:
+        raise ValueError("Seule une facture émise s'envoie.")
+    parametres = ParametresFacturation.charger()
+    variables = {
+        **variables_facture(facture),
+        "etablissement": facture.destinataire_nom,
+        "periode": periode_fr(facture.periode_debut, facture.periode_fin),
+    }
+    objet = parametres.modele_objet_facture_etablissement.format(**variables)
+    corps = parametres.modele_corps_facture_etablissement.format(**variables)
+    # Garde-fou : le numéro de facture figure dans l'objet et dans le corps (§7 Référence
+    # de paiement, règle 3 : les établissements sont invités à l'indiquer).
+    if facture.numero not in objet or facture.numero not in corps:
+        raise ValueError("Le numéro de facture manque dans l'objet ou le corps.")
+    return Message(objet=" ".join(objet.split()), corps=corps)

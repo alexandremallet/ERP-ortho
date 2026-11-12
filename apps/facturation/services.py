@@ -340,8 +340,11 @@ def preparer_brouillons(patient=None) -> list[Facture]:
 
 def periode_close(facture: Facture, aujourd_hui: date | None = None) -> bool:
     """Vrai si aucun acte ne peut plus rejoindre ce brouillon : la période de regroupement
-    comptée depuis son premier acte est écoulée (le jour même si regroupement = 0)."""
+    comptée depuis son premier acte est écoulée (le jour même si regroupement = 0). Pour
+    une facture d'établissement : la période facturée est finie."""
     aujourd_hui = aujourd_hui or horloge.aujourdhui()
+    if facture.est_etablissement and facture.periode_fin is not None:
+        return facture.periode_fin < aujourd_hui
     premiere = facture.lignes.order_by("date_acte").values_list("date_acte", flat=True).first()
     if premiere is None:
         return True
@@ -389,7 +392,8 @@ def _cabinet(cabinet: ParametresCabinet) -> dict:
 def apercu(facture: Facture) -> dict:
     """Tout ce que montre la facture, tel qu'il sera imprimé. Un brouillon n'a ni numéro
     ni référence définitive : toute facture numérotée passe par cet aperçu."""
-    return _contexte(Facture.objects.select_related("patient", "destinataire").get(pk=facture.pk))
+    return _contexte(Facture.objects.select_related(
+        "patient", "destinataire", "lieu", "entite").get(pk=facture.pk))
 
 
 def _contexte(facture: Facture) -> dict:
@@ -397,8 +401,12 @@ def _contexte(facture: Facture) -> dict:
     cabinet = ParametresCabinet.charger()
     parametres = ParametresFacturation.charger()
     brouillon = facture.est_brouillon
-    patient = facture.patient
-    if brouillon:
+    patient = facture.patient  # None sur une facture d'établissement mensuelle (lot 6)
+    if brouillon and facture.est_etablissement:
+        from .etablissements import coordonnees_destinataire
+
+        nom, adresse, _email = coordonnees_destinataire(facture)
+    elif brouillon:
         nom, adresse = _copies_destinataire(facture.destinataire)
     else:
         nom, adresse = facture.destinataire_nom, facture.destinataire_adresse
@@ -412,7 +420,7 @@ def _contexte(facture: Facture) -> dict:
         }
         for l in facture.lignes.order_by("ordre")
     ]
-    return {
+    contexte = {
         "id": facture.pk,
         "est_brouillon": brouillon,
         "statut": facture.statut,
@@ -425,12 +433,12 @@ def _contexte(facture: Facture) -> dict:
         "echeance_texte": "" if brouillon else date_fr(facture.echeance),
         "echeance_jours": parametres.echeance_jours,
         "reference_paiement": None if brouillon else facture.reference_paiement,
-        "reference_patient": patient.reference,
+        "reference_patient": patient.reference if patient is not None else "",
         "patient": {
             "reference": patient.reference,
             "date_naissance": patient.date_naissance,
             "date_naissance_texte": date_fr(patient.date_naissance),
-        },
+        } if patient is not None else None,
         "destinataire": {
             "id": facture.destinataire_id,
             "nom": nom,
@@ -447,16 +455,28 @@ def _contexte(facture: Facture) -> dict:
         },
         "mention_legale": parametres.mention_legale_facture,
         "pied_de_page": cabinet.pied_de_page_factures,
+        "est_etablissement": facture.est_etablissement,
     }
+    if facture.est_etablissement:
+        from .etablissements import complement_contexte
+
+        contexte.update(complement_contexte(facture))
+    return contexte
+
+
+def _gabarit(facture: Facture) -> str:
+    if facture.est_etablissement:
+        return "facturation/pdf/facture_etablissement.html"
+    return "facturation/pdf/facture.html"
 
 
 def rendre_html(facture: Facture) -> str:
     """HTML autonome (A4, aucune ressource externe) de la facture enregistrée."""
-    return render_to_string("facturation/pdf/facture.html", {"f": apercu(facture)})
+    return render_to_string(_gabarit(facture), {"f": apercu(facture)})
 
 
 def _html_de(facture: Facture) -> str:
-    return render_to_string("facturation/pdf/facture.html", {"f": _contexte(facture)})
+    return render_to_string(_gabarit(facture), {"f": _contexte(facture)})
 
 
 def _generateur_par_defaut() -> GenerateurPDF:
@@ -466,7 +486,7 @@ def _generateur_par_defaut() -> GenerateurPDF:
 
 
 def _produire_pdf(html: str, generer_pdf: GenerateurPDF, *, type_document: str, nom: str,
-                  patient) -> "stockage.Document":
+                  patient, lieu=None) -> "stockage.Document":
     with tempfile.TemporaryDirectory(prefix="ortho-facture-") as dossier:
         chemin = Path(dossier) / "piece.pdf"
         generer_pdf(html, chemin)
@@ -475,7 +495,19 @@ def _produire_pdf(html: str, generer_pdf: GenerateurPDF, *, type_document: str, 
         with open(chemin, "rb") as f:
             if f.read(5) != b"%PDF-":
                 raise PDFInvalide("Le fichier produit n'est pas un PDF.")
-        return stockage.ranger(chemin, type=type_document, nom=nom, patient=patient)
+        return stockage.ranger(chemin, type=type_document, nom=nom, patient=patient, lieu=lieu)
+
+
+def _rangement(facture: Facture) -> dict:
+    """Dossier du PDF : celui du patient, ou celui du lieu pour une facture
+    d'établissement (lot 6).
+
+    # DÉCISION PROVISOIRE : même une facture d'établissement par patient se range dans
+    # le dossier du lieu (le destinataire est l'établissement).
+    """
+    if facture.est_etablissement:
+        return {"patient": None, "lieu": facture.lieu}
+    return {"patient": facture.patient}
 
 
 def _retirer_fichier(document) -> None:
@@ -523,15 +555,22 @@ def emettre(facture: Facture, utilisateur, *, generer_pdf: GenerateurPDF | None 
     try:
         with transaction.atomic():
             facture = Facture.objects.select_for_update().select_related(
-                "patient", "destinataire").get(pk=facture.pk)
+                "patient", "destinataire", "lieu", "entite").get(pk=facture.pk)
             if facture.statut != StatutFacture.BROUILLON:
                 raise TransitionInterdite("Seul un brouillon s'émet.")
-            if facture.destinataire_id is None:
-                raise DestinataireManquant(
-                    "Aucun payeur ni représentant légal pour ce patient : renseignez-le, "
-                    "puis préparez de nouveau la facture."
-                )
-            creances = _verifier_brouillon(facture)
+            etablissement = facture.est_etablissement
+            if etablissement:
+                # Lot 6 : le destinataire est l'établissement (ou son entité), pas un contact.
+                from . import etablissements
+
+                creances = etablissements.verifier_brouillon(facture)
+            else:
+                if facture.destinataire_id is None:
+                    raise DestinataireManquant(
+                        "Aucun payeur ni représentant légal pour ce patient : renseignez-le, "
+                        "puis préparez de nouveau la facture."
+                    )
+                creances = _verifier_brouillon(facture)
             aujourd_hui = horloge.aujourdhui()
             instant = horloge.maintenant()
             patient = facture.patient
@@ -540,9 +579,15 @@ def emettre(facture: Facture, utilisateur, *, generer_pdf: GenerateurPDF | None 
             facture.numero = numero
             facture.date_emission = aujourd_hui
             facture.echeance = aujourd_hui + timedelta(days=parametres.echeance_jours)
-            facture.reference_paiement = reference_paiement(patient.nom, patient.prenom, numero)
-            facture.destinataire_nom, facture.destinataire_adresse = _copies_destinataire(
-                facture.destinataire)
+            if etablissement:
+                facture.reference_paiement = etablissements.reference(facture, numero)
+                (facture.destinataire_nom, facture.destinataire_adresse,
+                 facture.destinataire_email) = etablissements.coordonnees_destinataire(facture)
+            else:
+                facture.reference_paiement = reference_paiement(patient.nom, patient.prenom,
+                                                                numero)
+                facture.destinataire_nom, facture.destinataire_adresse = _copies_destinataire(
+                    facture.destinataire)
             facture.statut = StatutFacture.EMISE
             facture.emise_le = instant
             facture.emise_par = utilisateur
@@ -551,7 +596,7 @@ def emettre(facture: Facture, utilisateur, *, generer_pdf: GenerateurPDF | None 
             # (en base, la facture est encore un brouillon : l'enregistrement est permis).
             document = _produire_pdf(_html_de(facture), generer_pdf,
                                      type_document=TypeDocument.FACTURE,
-                                     nom=f"Facture {numero}.pdf", patient=patient)
+                                     nom=f"Facture {numero}.pdf", **_rangement(facture))
             facture.document = document
             facture.empreinte_pdf = document.empreinte
             facture.save()
@@ -599,6 +644,11 @@ def preparer_envoi(facture: Facture) -> Envoi | None:
     facture est rendu tel quel.
     """
     facture = Facture.objects.select_related("destinataire", "document").get(pk=facture.pk)
+    if facture.est_etablissement:
+        # Lot 6 : e-mail à l'adresse de facturation de l'entité, à défaut du lieu.
+        from .etablissements import preparer_envoi_etablissement
+
+        return preparer_envoi_etablissement(facture)
     if facture.statut not in (StatutFacture.EMISE, StatutFacture.ENVOYEE):
         raise TransitionInterdite("Seule une facture émise s'envoie.")
     en_cours = envois_de(facture).filter(statut__in=_ENVOIS_EN_COURS).order_by("pk").first()
@@ -716,7 +766,7 @@ def emettre_avoir(facture: Facture, motif: str, utilisateur, *,
                           date_emission=aujourd_hui, emis_le=instant, emis_par=utilisateur)
             document = _produire_pdf(rendre_html_avoir(avoir), generer_pdf,
                                      type_document=TypeDocument.AVOIR,
-                                     nom=f"Avoir {numero}.pdf", patient=facture.patient)
+                                     nom=f"Avoir {numero}.pdf", **_rangement(facture))
             avoir.document = document
             avoir.empreinte_pdf = document.empreinte
             avoir.save()

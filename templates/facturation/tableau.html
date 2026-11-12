@@ -55,13 +55,13 @@
     <h2 id="titre-brouillons">Brouillons</h2>
     {% if brouillons %}
       <table class="tableau">
-        <thead><tr><th>Type</th><th>Patient</th><th>Destinataire</th><th class="nombre">Total</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Type</th><th>Patient ou établissement</th><th>Destinataire</th><th class="nombre">Total</th><th>Actions</th></tr></thead>
         <tbody>
           {% for b in brouillons %}
             <tr>
-              <td>{{ b.get_type_display }}{% if b.periode_ouverte %}<br><span class="badge badge-attente">regroupement ouvert</span>{% endif %}</td>
-              <td>{{ b.patient.reference }}</td>
-              <td>{% if b.destinataire %}{{ b.destinataire }}{% else %}<span class="badge badge-alerte">aucun payeur : à renseigner</span>{% endif %}</td>
+              <td>{{ b.get_type_display }}{% if b.periode_ouverte %}<br><span class="badge badge-attente">{% if b.est_etablissement %}période ouverte{% else %}regroupement ouvert{% endif %}</span>{% endif %}</td>
+              <td>{{ b.nom_affiche }}{% if b.est_etablissement and b.patient %}<br><span class="discret">{{ b.patient.reference }}</span>{% endif %}</td>
+              <td>{% if b.est_etablissement %}{{ b.nom_affiche }}{% elif b.destinataire %}{{ b.destinataire }}{% else %}<span class="badge badge-alerte">aucun payeur : à renseigner</span>{% endif %}</td>
               <td class="nombre">{{ b.total|euros }}</td>
               <td class="actions">
                 <a class="bouton bouton-principal" href="{% url 'facturation:facture' b.pk %}">Aperçu</a>
@@ -90,13 +90,13 @@
     </form>
     {% if page.object_list %}
       <table class="tableau tableau-factures">
-        <thead><tr><th>Numéro</th><th>Date</th><th>Patient</th><th>Destinataire</th><th class="nombre">Total</th><th>Statut</th><th>Échéance</th></tr></thead>
+        <thead><tr><th>Numéro</th><th>Date</th><th>Patient ou établissement</th><th>Destinataire</th><th class="nombre">Total</th><th>Statut</th><th>Échéance</th></tr></thead>
         <tbody>
           {% for f in page.object_list %}
             <tr>
               <td><a class="lien-ligne" href="{% url 'facturation:facture' f.pk %}">{{ f.numero }}</a></td>
               <td>{{ f.date_emission|date:"d/m/Y" }}</td>
-              <td>{{ f.patient.reference }}</td>
+              <td>{{ f.nom_affiche }}{% if f.est_etablissement and f.patient %}<br><span class="discret">{{ f.patient.reference }}</span>{% endif %}</td>
               <td>{{ f.destinataire_nom|default:f.destinataire }}</td>
               <td class="nombre">{{ f.total|euros }}</td>
               <td>{% badge_facture f %}</td>

@@ -29,7 +29,7 @@ from apps.actes.models import (
     SansSuppressionQuerySet,
 )
 from apps.documents.models import Document
-from apps.referentiels.models import Contact, Patient
+from apps.referentiels.models import Contact, EntiteFacturation, Lieu, Patient
 from apps.socle import horloge
 
 
@@ -85,6 +85,22 @@ def valider_modele_message(modele: str) -> None:
         raise ValidationError("Le modèle doit contenir {reference}.")
 
 
+# Variables des messages de facture d'établissement (lot 6) : celles des factures des
+# patients, plus le nom de l'établissement et la période facturée.
+VARIABLES_MESSAGE_ETABLISSEMENT = VARIABLES_MESSAGE | {"etablissement", "periode"}
+
+
+def valider_modele_message_etablissement(modele: str) -> None:
+    """Un modèle d'e-mail de facture d'établissement cite le numéro de facture, seul ou
+    dans la référence (brief §7 Référence de paiement, règle 3)."""
+    variables = _variables(modele)
+    inconnues = variables - VARIABLES_MESSAGE_ETABLISSEMENT
+    if inconnues:
+        raise ValidationError(f"Variables inconnues : {', '.join(sorted(inconnues))}.")
+    if not variables & {"numero", "reference"}:
+        raise ValidationError("Le modèle doit contenir {numero} ou {reference}.")
+
+
 # --- Paramètres --------------------------------------------------------------------
 
 # DÉCISION PROVISOIRE : textes sobres écrits pour le lot 3 ; les textes définitifs
@@ -99,6 +115,23 @@ CORPS_FACTURE_DEFAUT = (
     "- par chèque à l'ordre de {ordre_cheque}.\n\n"
     "Merci de recopier la référence « {reference} » dans le libellé de votre virement "
     "ou au dos de votre chèque : elle permet de rattacher votre paiement.\n\n"
+    "Avec mes remerciements,\n\n"
+    "{signature}"
+)
+# DÉCISION PROVISOIRE (lot 6) : textes sobres en attendant le message actuel aux
+# établissements (brief §14, annexe G). {reference} vaut le numéro de facture sur une
+# facture mensuelle, « NOM Prénom – n° » sur une facture par patient.
+OBJET_FACTURE_ETABLISSEMENT_DEFAUT = "Facture {reference}"
+CORPS_FACTURE_ETABLISSEMENT_DEFAUT = (
+    "Madame, Monsieur,\n\n"
+    "Veuillez trouver ci-joint la facture n° {numero} du {date_facture} adressée à "
+    "{etablissement}, pour les actes réalisés {periode}, d'un montant de {montant}, "
+    "à régler avant le {echeance}.\n\n"
+    "Moyens de paiement :\n"
+    "- par virement sur le compte IBAN {iban} (BIC {bic}) ;\n"
+    "- par chèque à l'ordre de {ordre_cheque}.\n\n"
+    "Merci d'indiquer le numéro de facture « {numero} » dans le libellé de votre virement "
+    "ou avec votre règlement : il permet de rattacher votre paiement.\n\n"
     "Avec mes remerciements,\n\n"
     "{signature}"
 )
@@ -142,6 +175,16 @@ class ParametresFacturation(SansSuppression):
         validators=[valider_modele_message],
     )
     mention_legale_facture = models.TextField("mention légale des factures", blank=True)
+    modele_objet_facture_etablissement = models.CharField(
+        "objet de l'e-mail de facture d'établissement", max_length=200,
+        default=OBJET_FACTURE_ETABLISSEMENT_DEFAUT,
+        validators=[valider_modele_message_etablissement],
+    )
+    modele_corps_facture_etablissement = models.TextField(
+        "corps de l'e-mail de facture d'établissement",
+        default=CORPS_FACTURE_ETABLISSEMENT_DEFAUT,
+        validators=[valider_modele_message_etablissement],
+    )
 
     class Meta:
         verbose_name = "paramètres de facturation"
@@ -225,11 +268,25 @@ class FactureQuerySet(SansSuppressionQuerySet):
 
 
 class Facture(SansSuppression):
-    """Facture d'un patient à un payeur (brief §6.5). Figée dès l'émission."""
+    """Facture d'un patient à un payeur (brief §6.5), ou facture d'établissement
+    (brief §6.8 : par patient, ou mensuelle multi-patients sans ``patient``). Figée dès
+    l'émission."""
 
     numero = models.CharField("numéro", max_length=40, blank=True, default="")
     type = models.CharField(max_length=20, choices=TypeFacture.choices)
-    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="factures")
+    # Vide sur une facture d'établissement mensuelle, qui porte N patients (lot 6).
+    patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="factures",
+                                null=True, blank=True)
+    # Facture d'établissement (lot 6) : lieu facturé, entité éventuelle, période.
+    lieu = models.ForeignKey(Lieu, on_delete=models.PROTECT, related_name="factures",
+                             null=True, blank=True)
+    entite = models.ForeignKey(EntiteFacturation, on_delete=models.PROTECT,
+                               related_name="factures", null=True, blank=True,
+                               verbose_name="entité de facturation")
+    periode_debut = models.DateField("début de la période facturée", null=True, blank=True)
+    periode_fin = models.DateField("fin de la période facturée", null=True, blank=True)
+    destinataire_email = models.EmailField(
+        "e-mail de facturation (figé à l'émission)", blank=True)
     destinataire = models.ForeignKey(
         Contact, on_delete=models.PROTECT, related_name="factures", null=True, blank=True
     )
@@ -273,6 +330,16 @@ class Facture(SansSuppression):
                 condition=Q(statut="brouillon") | ~Q(numero="") | Q(emise_le__isnull=True),
                 name="facture_emise_numerotee",
             ),
+            # Une facture au payeur a toujours un patient ; une facture d'établissement
+            # a toujours un lieu (lot 6).
+            models.CheckConstraint(
+                condition=Q(type="etablissement") | Q(patient__isnull=False),
+                name="facture_payeur_avec_patient",
+            ),
+            models.CheckConstraint(
+                condition=~Q(type="etablissement") | Q(lieu__isnull=False),
+                name="facture_etablissement_avec_lieu",
+            ),
         ]
 
     def __str__(self):
@@ -280,6 +347,22 @@ class Facture(SansSuppression):
         if self.numero:
             return f"Facture {self.numero}"
         return f"Brouillon de facture n°{self.pk}"
+
+    @property
+    def est_etablissement(self) -> bool:
+        return self.type == TypeFacture.ETABLISSEMENT
+
+    @property
+    def nom_affiche(self) -> str:
+        """Ce que les listes affichent à la place du patient : « NOM Prénom » d'une facture
+        au payeur, nom de l'établissement (ou de l'entité) d'une facture d'établissement."""
+        if self.est_etablissement:
+            if self.destinataire_nom:
+                return self.destinataire_nom
+            if self.entite_id:
+                return self.entite.nom
+            return self.lieu.nom_affichage if self.lieu_id else ""
+        return self.patient.reference if self.patient_id else ""
 
     @property
     def est_brouillon(self) -> bool:
@@ -336,6 +419,9 @@ class LigneFacture(SansSuppression):
     libelle = models.CharField("intitulé", max_length=300)
     cotation = models.CharField(max_length=40, blank=True)
     prescripteur = models.CharField(max_length=300, blank=True)
+    # « NOM Prénom » figé du patient de la ligne sur une facture d'établissement (lot 6) ;
+    # vide sur les factures des patients.
+    resident = models.CharField("résident (figé)", max_length=300, blank=True)
     tarif = _montant("tarif")
     part_cpam = _montant("part CPAM", default=Decimal("0.00"))
     montant_du = _montant("montant dû")
@@ -515,4 +601,5 @@ __all__ = [
     "SerieNumero", "TypeFacture", "StatutFacture", "StatutFeuilleSoins", "Facture",
     "LigneFacture", "NatureLigne", "Avoir", "Debiteur", "StatutCreance", "Creance",
     "StatutAttestation", "DemandeAttestation", "STATUTS_EMIS",
+    "VARIABLES_MESSAGE_ETABLISSEMENT",
 ]

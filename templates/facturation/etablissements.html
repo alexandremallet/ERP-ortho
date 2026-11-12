@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% load facturation_ecrans %}
+{% block titre %}Factures d'établissement{% endblock %}
+{% block contenu %}
+  {% include "facturation/_onglets.html" %}
+  <h1>Factures d'établissement</h1>
+  <p class="aide">Lieux en dotation globale : l'établissement finance lui-même les soins. Facture mensuelle : une facture par entité (EHPAD, SMR) pour tous les résidents de la période. Facture par patient : une facture par résident. Le déplacement figure une seule fois par date de visite.</p>
+
+  <form method="get" class="filtre filtre-factures groupe-champs" action="{% url 'facturation:etablissements' %}" id="periode">
+    <label class="libelle" for="{{ form.lieu.id_for_label }}">{{ form.lieu.label }}</label>{{ form.lieu }}
+    <label class="libelle" for="{{ form.debut.id_for_label }}">{{ form.debut.label }}</label>{{ form.debut }}
+    <label class="libelle" for="{{ form.fin.id_for_label }}">{{ form.fin.label }}</label>{{ form.fin }}
+    <button type="submit" class="bouton bouton-principal">Afficher</button>
+    {% for libelle, url in raccourcis %}<a class="bouton" href="{{ url }}">{{ libelle }}</a>{% endfor %}
+  </form>
+  {% if form.errors %}<p class="alerte-bloc" role="alert">{% for e in form.non_field_errors %}{{ e }} {% endfor %}{% for f in form %}{% for e in f.errors %}{{ f.label }} : {{ e }} {% endfor %}{% endfor %}</p>{% endif %}
+
+  {% if lieux is not None and not lieu %}
+    <section class="groupe-champs zone-facturation" aria-labelledby="titre-lieux">
+      <h2 id="titre-lieux">Établissements en dotation globale — {{ periode_texte }}</h2>
+      {% if lieux %}
+        <table class="tableau tableau-compact">
+          <thead><tr><th>Établissement</th><th>Facturation</th><th class="nombre">Actes à facturer</th></tr></thead>
+          <tbody>
+            {% for l in lieux %}
+              <tr><td><a class="lien-ligne" href="{{ l.url }}">{{ l.lieu.nom_affichage }}</a></td><td>{{ l.mode }}</td><td class="nombre">{{ l.nombre }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p class="vide">Aucun lieu en dotation globale. Le mode de facturation se règle sur la fiche du lieu.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  {% if lieu %}
+    <section class="groupe-champs zone-facturation" id="a-facturer" aria-labelledby="titre-a-facturer">
+      <div class="zone-entete">
+        <h2 id="titre-a-facturer">{% if url_lieu %}<a href="{{ url_lieu }}">{{ lieu.nom_affichage }}</a>{% else %}{{ lieu.nom_affichage }}{% endif %} — à facturer {{ periode_texte }}</h2>
+        {% if groupes %}
+          <form method="post" action="{% url 'facturation:preparer_etablissement' %}">
+            {% csrf_token %}
+            <input type="hidden" name="lieu" value="{{ lieu.pk }}">
+            <input type="hidden" name="debut" value="{{ debut|date:'Y-m-d' }}">
+            <input type="hidden" name="fin" value="{{ fin|date:'Y-m-d' }}">
+            <button type="submit" class="bouton bouton-principal">Préparer les factures</button>
+          </form>
+        {% endif %}
+      </div>
+      <p class="aide">{{ lieu.get_mode_facturation_display }}. Préparer crée des brouillons sans numéro : rien n'est émis ni envoyé.</p>
+      {% if periode_ouverte %}<p class="rappel">Période encore ouverte : un acte réalisé d'ici sa fin n'entrerait pas dans une facture déjà émise.</p>{% endif %}
+
+      {% for g in groupes %}
+        <article class="patient-a-facturer groupe-etablissement">
+          <header class="patient-a-facturer-entete">
+            <h3>{{ g.libelle }}</h3>
+            <span class="nombre total-groupe">{{ g.total|euros }}</span>
+          </header>
+          <table class="tableau tableau-compact">
+            <thead><tr><th>Date</th><th>Résident</th><th>Acte</th><th class="nombre">Montant de l'acte</th><th class="nombre">Déplacement</th><th class="nombre">Total</th><th>Brouillon</th></tr></thead>
+            <tbody>
+              {% for l in g.lignes %}
+                <tr>
+                  <td>{% if l.url_acte %}<a class="lien-ligne" href="{{ l.url_acte }}">{{ l.acte.date|date:"d/m/Y" }}</a>{% else %}{{ l.acte.date|date:"d/m/Y" }}{% endif %}</td>
+                  <td>{{ l.resident }}</td>
+                  <td>{{ l.acte.get_type_display }} n°{{ l.acte.pk }}</td>
+                  <td class="nombre">{{ l.montant_acte|euros }}</td>
+                  <td class="nombre">{% if l.deplacement %}{{ l.deplacement|euros }}{% else %}—{% endif %}</td>
+                  <td class="nombre">{{ l.total|euros }}</td>
+                  <td>{% if l.brouillon_id %}<a href="{% url 'facturation:facture' l.brouillon_id %}">brouillon prêt</a>{% else %}<span class="discret">à préparer</span>{% endif %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </article>
+      {% empty %}
+        <p class="vide">Aucun acte à facturer pour ce lieu et cette période.</p>
+      {% endfor %}
+      {% if groupes|length > 1 %}<p class="total-general">Total des factures à préparer : <strong class="nombre">{{ total_general|euros }}</strong></p>{% endif %}
+    </section>
+
+    {% if a_rattacher %}
+      <section class="groupe-champs zone-facturation" id="a-rattacher" aria-labelledby="titre-a-rattacher">
+        <h2 id="titre-a-rattacher">À rattacher à une entité <span class="badge badge-alerte">{{ a_rattacher|length }}</span></h2>
+        <p class="alerte-bloc" role="alert">Ce lieu facture plusieurs entités (EHPAD, SMR) : ces actes n'entrent dans aucune facture tant que leur patient n'est pas rattaché à l'une d'elles. Choisissez l'entité de facturation sur la fiche du patient, puis préparez de nouveau les factures.</p>
+        <table class="tableau tableau-compact">
+          <thead><tr><th>Date</th><th>Résident</th><th>Acte</th><th class="nombre">Total</th><th>Action</th></tr></thead>
+          <tbody>
+            {% for l in a_rattacher %}
+              <tr>
+                <td>{{ l.acte.date|date:"d/m/Y" }}</td><td>{{ l.resident }}</td>
+                <td>{{ l.acte.get_type_display }} n°{{ l.acte.pk }}</td>
+                <td class="nombre">{{ l.total|euros }}</td>
+                <td>{% if l.url_patient %}<a class="bouton" href="{{ l.url_patient }}">Rattacher sur la fiche patient</a>{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </section>
+    {% endif %}
+
+    <section class="groupe-champs zone-facturation" id="brouillons" aria-labelledby="titre-brouillons">
+      <h2 id="titre-brouillons">Brouillons de la période</h2>
+      {% if brouillons %}
+        <table class="tableau">
+          <thead><tr><th>Destinataire</th><th>Facturation</th><th class="nombre">Total</th><th>Actions</th></tr></thead>
+          <tbody>
+            {% for b in brouillons %}
+              <tr>
+                <td>{% if b.entite %}{{ b.entite.nom }}{% else %}{{ b.lieu.nom_affichage }}{% endif %}{% if b.patient %}<br><span class="discret">{{ b.patient.reference }}</span>{% endif %}{% if b.periode_ouverte %}<br><span class="badge badge-attente">période ouverte</span>{% endif %}</td>
+                <td>{% if b.patient %}Par patient{% else %}Mensuelle{% endif %}</td>
+                <td class="nombre">{{ b.total|euros }}</td>
+                <td class="actions">
+                  <a class="bouton bouton-principal" href="{% url 'facturation:facture' b.pk %}">Aperçu</a>
+                  <form method="post" action="{% url 'facturation:abandonner' b.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="bouton">Abandonner le brouillon</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <p class="aide">L'émission (numéro définitif, PDF archivé, facture figée) se fait depuis l'aperçu, après confirmation.</p>
+      {% else %}
+        <p class="vide">Aucun brouillon pour cette période.</p>
+      {% endif %}
+    </section>
+
+    <section class="zone-facturation" id="emises" aria-labelledby="titre-emises">
+      <h2 id="titre-emises">Factures émises à cet établissement</h2>
+      {% if emises %}
+        <table class="tableau tableau-factures">
+          <thead><tr><th>Numéro</th><th>Date</th><th>Destinataire</th><th>Période</th><th class="nombre">Total</th><th>Statut</th><th>Échéance</th></tr></thead>
+          <tbody>
+            {% for f in emises %}
+              <tr>
+                <td><a class="lien-ligne" href="{% url 'facturation:facture' f.pk %}">{{ f.numero }}</a></td>
+                <td>{{ f.date_emission|date:"d/m/Y" }}</td>
+                <td>{{ f.nom_affiche }}{% if f.patient %}<br><span class="discret">{{ f.patient.reference }}</span>{% endif %}</td>
+                <td>{{ f.periode_debut|date:"d/m/Y" }} – {{ f.periode_fin|date:"d/m/Y" }}</td>
+                <td class="nombre">{{ f.total|euros }}</td>
+                <td>{% badge_facture f %}</td>
+                <td>{{ f.echeance|date:"d/m/Y" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p class="vide">Aucune facture émise à cet établissement.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+{% endblock %}

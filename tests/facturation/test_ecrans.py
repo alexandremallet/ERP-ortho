@@ -105,6 +105,8 @@ def test_toutes_les_pages_exigent_une_session(client, utilisateur, acte_d, acte_
         ("post", reverse("facturation:attestation_obtenue", args=[demande.pk])),
         ("post", reverse("facturation:attestation_non_obtenue", args=[demande.pk])),
         ("post", reverse("facturation:bascule", args=[demande.pk])),
+        ("get", reverse("facturation:etablissements")),  # lot 6
+        ("post", reverse("facturation:preparer_etablissement")),  # lot 6
         ("get", reverse("facturation:creances")),
         ("get", reverse("facturation:parametres")),
     ]

@@ -35,6 +35,7 @@
   .mention { margin-top: 6mm; font-size: 8.5pt; color: #444; }
   footer { position: fixed; bottom: 0; left: 0; right: 0; text-align: center; background: #fff;
            font-size: 8pt; color: #666; border-top: 1px solid #ccc; padding-top: 1.5mm; }
+  {% block styles %}{% endblock %}
 </style>
 </head>
 <body>
@@ -58,9 +59,9 @@
   {% for ligne in f.destinataire.adresse %}{{ ligne }}<br>{% endfor %}
 </div>
 
-<p class="patient">
+{% block patient %}{% if f.patient %}<p class="patient">
   Patient : <strong>{{ f.patient.reference }}</strong>{% if f.patient.date_naissance_texte %}, né(e) le {{ f.patient.date_naissance_texte }}{% endif %}
-</p>
+</p>{% endif %}{% endblock %}
 {% block contenu %}{% endblock %}
 {% if f.mention_legale %}<p class="mention">{{ f.mention_legale|linebreaksbr }}</p>{% endif %}
 {% if f.pied_de_page %}<footer>{{ f.pied_de_page|linebreaksbr }}</footer>{% endif %}

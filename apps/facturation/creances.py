@@ -6,8 +6,10 @@
 - circuit C : une créance CPAM de ``part_cpam`` ;
 - circuit D : une créance CPAM de ``part_cpam`` et une créance payeur de ``part_payeur`` ;
 - circuit F : une créance payeur de ``part_payeur`` et une demande d'attestation ;
-- circuits A, B, E, non calculé, acte annulé ou manqué, montant nul : rien
-  (les factures d'établissement viennent au lot 6).
+- circuits A et B (lieu en dotation globale) : une créance établissement de
+  ``part_etablissement`` (acte + déplacement s'il le porte), facturée par
+  ``etablissements.preparer_brouillons_etablissement`` (lot 6) ;
+- circuit E, non calculé, acte annulé ou manqué, montant nul : rien.
 
 Une créance encore « libre » (ouverte, non rattachée à une facture émise) suit l'acte :
 montant et payeur mis à jour, ou annulation (« circuit modifié ») ; si elle figurait dans
@@ -58,6 +60,8 @@ def creances_attendues(acte: Acte) -> dict[str, Decimal]:
         attendues = {Debiteur.CPAM: acte.part_cpam, Debiteur.PAYEUR: acte.part_payeur}
     elif circuit == CircuitFacturation.F:
         attendues = {Debiteur.PAYEUR: acte.part_payeur}
+    elif circuit in (CircuitFacturation.A, CircuitFacturation.B):
+        attendues = {Debiteur.ETABLISSEMENT: acte.part_etablissement}
     else:
         return {}
     return {d: Decimal(m) for d, m in attendues.items() if m and Decimal(m) > 0}
@@ -97,9 +101,13 @@ def _annuler(creance: Creance, motif: str) -> None:
     tracer("creance_annulee", creance, debiteur=creance.debiteur, montant=creance.montant)
 
 
+# Créances qui donnent lieu à une facture émise par l'application (la part CPAM, non).
+DEBITEURS_FACTURES = (Debiteur.PAYEUR, Debiteur.ETABLISSEMENT)
+
+
 def _synchroniser_tache(acte: Acte, creances: list[Creance]) -> None:
     a_facturer = any(
-        c.debiteur == Debiteur.PAYEUR and c.statut == StatutCreance.OUVERTE
+        c.debiteur in DEBITEURS_FACTURES and c.statut == StatutCreance.OUVERTE
         and (c.facture_id is None or c.facture.statut == StatutFacture.BROUILLON)
         for c in creances
     )
@@ -109,7 +117,7 @@ def _synchroniser_tache(acte: Acte, creances: list[Creance]) -> None:
                       objet=acte, rouvrir=True)
     else:
         facturee = any(
-            c.debiteur == Debiteur.PAYEUR and c.facture_id is not None
+            c.debiteur in DEBITEURS_FACTURES and c.facture_id is not None
             and c.facture.statut != StatutFacture.BROUILLON for c in creances
         )
         taches.clore(cle, statut=Tache.Statut.FAITE if facturee else Tache.Statut.ANNULEE)
@@ -187,6 +195,10 @@ def synchroniser_creances(acte: Acte) -> list[Creance]:
             .filter(acte=acte).exclude(statut=StatutCreance.ANNULEE).order_by("pk")
         )
         _synchroniser_tache(acte, resultat)
+        if any(c.debiteur == Debiteur.ETABLISSEMENT for c in resultat):
+            from .etablissements import signaler_rattachement
+
+            signaler_rattachement(acte)
     return resultat
 
 
@@ -197,4 +209,14 @@ def creances_payeur_a_facturer(patient=None):
     )
     if patient is not None:
         qs = qs.filter(patient=patient)
+    return qs
+
+
+def creances_etablissement_a_facturer(lieu=None):
+    """Créances établissement ouvertes, pas encore rattachées à une facture émise (lot 6)."""
+    qs = Creance.objects.filter(
+        debiteur=Debiteur.ETABLISSEMENT, statut=StatutCreance.OUVERTE,
+    ).filter(Q(facture__isnull=True) | Q(facture__statut=StatutFacture.BROUILLON))
+    if lieu is not None:
+        qs = qs.filter(acte__visite__lieu=lieu)
     return qs

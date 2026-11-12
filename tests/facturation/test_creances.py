@@ -91,12 +91,12 @@ def test_circuit_f_apres_delai_avec_vitale_sans_demande_d_attestation(lieu, ancr
     [
         (ModeFacturation.ASSURANCE_MALADIE,
          {"etat_ordonnance": EtatOrdonnance.ABSENTE, "zone_ald_ordonnance": ""}),
-        (ModeFacturation.ETABLISSEMENT_PAR_PATIENT, {}),
-        (ModeFacturation.ETABLISSEMENT_MENSUEL, {}),
+        # Circuits A et B : créance établissement depuis le lot 6
+        # (tests/facturation/test_etablissements.py).
         (ModeFacturation.ASSURANCE_MALADIE, {"realisation": Realisation.ANNULE}),
         (ModeFacturation.ASSURANCE_MALADIE, {"realisation": Realisation.MANQUE}),
     ],
-    ids=["E", "A", "B", "annule", "manque"],
+    ids=["E", "annule", "manque"],
 )
 def test_sans_creance(creer_lieu, creer_acte, creer_patient, mode, champs):
     acte = creer_acte(creer_patient(creer_lieu(mode=mode)), **champs)

@@ -2,6 +2,7 @@
 {# base.html n'a pas de bloc d'en-tête : les feuilles de style sont chargées ici (badges et nombres repris des actes). #}
 <nav class="onglets" aria-label="Facturation">
   <a class="onglet" href="{% url 'facturation:tableau' %}" {% if onglet == "tableau" %}aria-current="page"{% endif %}>Factures</a>
+  <a class="onglet" href="{% url 'facturation:etablissements' %}" {% if onglet == "etablissements" %}aria-current="page"{% endif %}>Établissements</a>
   <a class="onglet" href="{% url 'facturation:creances' %}" {% if onglet == "creances" %}aria-current="page"{% endif %}>Créances</a>
   <a class="onglet" href="{% url 'facturation:attestations' %}" {% if onglet == "attestations" %}aria-current="page"{% endif %}>Attestations de droits</a>
   <a class="onglet" href="{% url 'facturation:parametres' %}" {% if onglet == "parametres" %}aria-current="page"{% endif %}>Paramètres de facturation</a>

@@ -6,19 +6,27 @@
   <h1>Aperçu avant émission</h1>
 
   <dl class="faits groupe-champs">
-    <div><dt>Type</dt><dd>{{ facture.get_type_display }}</dd></div>
-    <div><dt>Patient</dt><dd>{% if url_patient %}<a href="{{ url_patient }}">{{ facture.patient.reference }}</a>{% else %}{{ facture.patient.reference }}{% endif %}</dd></div>
-    <div><dt>Destinataire</dt><dd>{% if facture.destinataire %}{{ facture.destinataire }}{% else %}<span class="badge badge-alerte">aucun payeur : à renseigner</span>{% endif %}</dd></div>
+    <div><dt>Type</dt><dd>{{ facture.get_type_display }}{% if etablissement %} — {% if facture.patient %}par patient{% else %}mensuelle{% endif %}{% endif %}</dd></div>
+    {% if etablissement %}
+      <div><dt>Établissement</dt><dd>{% if url_lieu %}<a href="{{ url_lieu }}">{{ facture.nom_affiche }}</a>{% else %}{{ facture.nom_affiche }}{% endif %}{% if facture.patient %}<br><span class="discret">{{ facture.patient.reference }}</span>{% endif %}</dd></div>
+      <div><dt>Période</dt><dd>{{ periode_texte }}</dd></div>
+      <div><dt>E-mail de facturation</dt><dd>{% if email_facturation %}{{ email_facturation }}{% else %}<span class="badge badge-attention">à renseigner sur la fiche du lieu</span>{% endif %}</dd></div>
+    {% else %}
+      <div><dt>Patient</dt><dd>{% if url_patient %}<a href="{{ url_patient }}">{{ facture.patient.reference }}</a>{% else %}{{ facture.patient.reference }}{% endif %}</dd></div>
+      <div><dt>Destinataire</dt><dd>{% if facture.destinataire %}{{ facture.destinataire }}{% else %}<span class="badge badge-alerte">aucun payeur : à renseigner</span>{% endif %}</dd></div>
+    {% endif %}
     <div class="fait-total"><dt>Total</dt><dd>{{ facture.total|euros }}</dd></div>
     <div><dt>Numéro (indicatif)</dt><dd>{{ numero_indicatif }}<br><span class="discret">attribué à l'émission, sous réserve</span></dd></div>
   </dl>
 
-  {% if not facture.destinataire %}
+  {% if not facture.destinataire and not etablissement %}
     <p class="alerte-bloc" role="alert">Aucun payeur ni représentant légal pour ce patient : la facture ne peut pas être émise.
       {% if url_patient %}<a class="bouton" href="{{ url_patient }}">Renseigner le payeur</a>{% endif %}
       Préparez ensuite de nouveau les factures.</p>
   {% endif %}
-  {% if periode_ouverte %}
+  {% if periode_ouverte and etablissement %}
+    <p class="rappel">Période facturée encore ouverte : un acte réalisé d'ici sa fin n'entrera pas dans cette facture une fois émise.</p>
+  {% elif periode_ouverte %}
     <p class="rappel">Période de regroupement encore ouverte : un acte de ce patient réalisé d'ici la fin de la période pourrait encore rejoindre cette facture si vous attendez.</p>
   {% endif %}
   {% if erreur %}<p class="alerte-bloc" role="alert"><strong>Rien n'a été émis.</strong> {{ erreur }}</p>{% endif %}
@@ -42,5 +50,9 @@
       {% for a in actes %}{% if a.url %}<a href="{{ a.url }}">acte n°{{ a.acte.pk }} du {{ a.acte.date|date:"d/m/Y" }}</a>{% else %}acte n°{{ a.acte.pk }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}.
     </p>
   {% endif %}
-  <p><a class="bouton" href="{% url 'facturation:tableau' %}#brouillons">‹ Retour au tableau</a></p>
+  {% if etablissement %}
+    <p><a class="bouton" href="{{ url_retour_etablissements }}#brouillons">‹ Retour aux factures d'établissement</a></p>
+  {% else %}
+    <p><a class="bouton" href="{% url 'facturation:tableau' %}#brouillons">‹ Retour au tableau</a></p>
+  {% endif %}
 {% endblock %}

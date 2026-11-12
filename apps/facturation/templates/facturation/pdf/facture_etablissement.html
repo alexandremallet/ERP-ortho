@@ -1,0 +1,68 @@
+{% extends "facturation/pdf/_base.html" %}
+{# Facture d'établissement (brief §6.8, lot 6) : A4, autonome, aucune ressource externe. #}
+{# Aucune note de séance ni donnée clinique : date, résident, intitulé de l'acte, cotation et montants seulement. #}
+{# Colonnes « part Sécurité sociale », « part mutuelle » et « passage Vitale » de l'ancien modèle non reprises : question ouverte du brief §14. #}
+{% block titre %}Facture{% if f.numero %} {{ f.numero }}{% endif %}{% endblock %}
+{% block styles %}
+  table.etablissement { font-size: 8.8pt; }
+  table.etablissement th, table.etablissement td { padding: 1.6mm 1.2mm; }
+  table.etablissement td.resident { white-space: nowrap; }
+  table.etablissement .sous { display: block; color: #666; font-size: 7.5pt; white-space: nowrap; }
+  .periode { margin: 0 0 4mm 0; }
+{% endblock %}
+{% block titre_piece %}
+  {% if f.est_brouillon %}<div class="brouillon">BROUILLON — SANS NUMÉRO</div>{% endif %}
+  <h1>Facture</h1>
+  <div class="type">{% if f.par_patient %}Établissement — facture par patient{% else %}Établissement — facture mensuelle{% endif %}</div>
+  {% if f.numero %}N° <strong>{{ f.numero }}</strong><br>Émise le {{ f.date_emission_texte }}{% else %}Numéro attribué à l'émission{% endif %}
+{% endblock %}
+{% block patient %}{% endblock %}
+{% block contenu %}
+<p class="periode">Actes réalisés {{ f.periode_texte }}{% if f.etablissement.entite %} pour {{ f.etablissement.entite }}{% endif %}, {{ f.etablissement.lieu }}.</p>
+
+<p class="reference">
+  {% if f.numero %}Merci d'indiquer le numéro de facture <strong>{{ f.numero }}</strong> avec votre règlement{% if f.par_patient %} (référence <strong>{{ f.reference_paiement }}</strong>){% endif %}.
+  {% else %}Merci d'indiquer le numéro de facture, <strong>attribué à l'émission</strong>, avec votre règlement.{% endif %}<br>
+  Il figure dans le libellé de votre virement ou accompagne votre chèque : il permet de rattacher votre paiement.
+</p>
+
+<table class="etablissement">
+  <thead>
+    <tr>
+      <th>Date</th><th>Résident</th><th>Type de prestation</th><th>Cotation NGAP</th>
+      <th class="montant">Montant de l'acte</th><th class="montant">IF</th><th class="montant">IK</th>
+      <th class="montant">Total</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for r in f.rangees %}
+    <tr>
+      <td class="date">{{ r.date }}</td>
+      <td class="resident">{{ r.resident }}</td>
+      <td>{{ r.prestation }}</td>
+      <td class="cotation">{{ r.cotation }}</td>
+      <td class="montant">{{ r.montant_acte_texte }}</td>
+      <td class="montant">{% if r.if_texte %}{{ r.if_texte }}<span class="sous">{{ r.if_type }}</span>{% endif %}</td>
+      <td class="montant">{% if r.ik_texte %}{{ r.ik_texte }}<span class="sous">{{ r.ik_libelle|cut:"Indemnité kilométrique "|cut:"("|cut:")" }}</span>{% endif %}</td>
+      <td class="montant">{{ r.total_texte }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+  <tfoot>
+    <tr class="total"><td colspan="7">Total général</td><td class="montant">{{ f.total_texte }}</td></tr>
+  </tfoot>
+</table>
+
+<p class="echeance">
+  {% if f.echeance_texte %}À régler avant le {{ f.echeance_texte }}.{% else %}Échéance : {{ f.echeance_jours }} jours après l'émission.{% endif %}
+</p>
+
+<div class="paiement">
+  <h2>Moyens de paiement</h2>
+  <ul>
+    <li>Virement : IBAN {{ f.paiement.iban|default:"à renseigner" }}{% if f.paiement.bic %} — BIC {{ f.paiement.bic }}{% endif %}</li>
+    <li>Chèque à l'ordre de {{ f.paiement.ordre_cheques|default:"à renseigner" }}</li>
+  </ul>
+  <p>Merci d'indiquer le numéro de facture{% if f.numero %} {{ f.numero }}{% endif %} avec votre paiement.</p>
+</div>
+{% endblock %}
