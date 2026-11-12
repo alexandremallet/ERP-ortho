@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block titre %}Document altéré{% endblock %}
+{% block contenu %}
+  {% include "paiements/_onglets.html" %}
+  <h1>Document indisponible</h1>
+  <p class="alerte-bloc" role="alert">{{ erreur }} Rien n'a été téléchargé. Restaurez le document depuis la dernière sauvegarde.</p>
+  <p><a class="bouton" href="{{ retour }}">‹ Retour à la revue</a></p>
+{% endblock %}

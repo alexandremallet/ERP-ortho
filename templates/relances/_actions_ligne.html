@@ -1,0 +1,22 @@
+{# Actions sur une ligne du relevé : `ligne`. #}
+<div class="actions-ligne">
+  <a class="bouton" href="{% url 'paiements:rapprocher' ligne.pk %}">Rapprocher à la main</a>
+  {% if ligne.statut == "a_rapprocher" %}
+    <form method="post" action="{% url 'paiements:a_expliquer' ligne.pk %}" class="form-note">
+      {% csrf_token %}
+      <label class="visuellement-cache" for="note-expliquer-{{ ligne.pk }}">Note (facultative)</label>
+      <input type="text" name="note" id="note-expliquer-{{ ligne.pk }}" maxlength="500" placeholder="Note (facultative)" autocomplete="off">
+      <button type="submit" class="bouton">À expliquer</button>
+    </form>
+  {% elif ligne.statut == "a_expliquer" %}
+    <form method="post" action="{% url 'paiements:remettre' ligne.pk %}">
+      {% csrf_token %}<button type="submit" class="bouton">Remettre à rapprocher</button>
+    </form>
+  {% endif %}
+  <form method="post" action="{% url 'paiements:ignorer' ligne.pk %}" class="form-note">
+    {% csrf_token %}
+    <label class="visuellement-cache" for="note-ignorer-{{ ligne.pk }}">Pourquoi ignorer cette ligne ?</label>
+    <input type="text" name="note" id="note-ignorer-{{ ligne.pk }}" maxlength="500" required placeholder="Pourquoi l'ignorer ? (obligatoire)" autocomplete="off">
+    <button type="submit" class="bouton">Ignorer</button>
+  </form>
+</div>

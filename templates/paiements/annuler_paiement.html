@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% load paiements_ecrans %}
+{% block titre %}Annuler le paiement n°{{ paiement.pk }}{% endblock %}
+{% block contenu %}
+  {% include "paiements/_onglets.html" %}
+  <h1>Annuler le paiement n°{{ paiement.pk }}</h1>
+  <dl class="faits groupe-champs">
+    <div><dt>Date</dt><dd>{{ paiement.date|date:"d/m/Y" }}</dd></div>
+    <div><dt>Mode</dt><dd>{{ paiement.get_mode_display }}</dd></div>
+    <div class="fait-total"><dt>Montant</dt><dd>{{ paiement.montant|euros }}</dd></div>
+    <div><dt>Payeur</dt><dd>{{ paiement.payeur|default:"—" }}</dd></div>
+  </dl>
+  <section class="groupe-champs">
+    <h2>Créances réglées</h2>
+    <ul>{% for a in paiement.allocations.all %}<li>{{ a.creance.patient.reference }}{% if a.creance.facture and a.creance.facture.numero %} · facture {{ a.creance.facture.numero }}{% endif %} : {{ a.montant|euros }}</li>{% empty %}<li class="vide">aucune</li>{% endfor %}</ul>
+    {% if paiement.ligne_releve_id %}<p class="aide">Ce paiement vient d'une ligne du relevé : elle redeviendra « à rapprocher ».</p>{% endif %}
+  </section>
+  {% if erreur %}<p class="alerte-bloc" role="alert"><strong>Rien n'a été annulé.</strong> {{ erreur }}</p>{% endif %}
+  {% if paiement.est_annule %}
+    <p class="alerte-bloc">Ce paiement est déjà annulé ({{ paiement.motif_annulation }}).</p>
+  {% else %}
+    <form method="post" action="{% url 'paiements:annuler_paiement' paiement.pk %}" class="groupe-champs">
+      {% csrf_token %}
+      <div class="champ{% if form.motif.errors %} champ-erreur{% endif %}">
+        <label class="libelle" for="{{ form.motif.id_for_label }}">{{ form.motif.label }}</label>
+        {{ form.motif }}
+        {% if form.motif.errors %}<ul class="erreurs">{% for e in form.motif.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      </div>
+      {% include "facturation/_confirmation.html" %}
+      <button type="submit" class="bouton bouton-principal">Annuler ce paiement</button>
+    </form>
+  {% endif %}
+  <p><a class="bouton" href="{% url 'paiements:paiements' %}">‹ Retour aux paiements</a></p>
+{% endblock %}

@@ -1,0 +1,36 @@
+{% load paiements_ecrans %}
+<h2 id="titre-etape">5. Traiter les tâches d'appel</h2>
+<p class="aide">Relances 3 au payeur, secrétariats des médecins sans e-mail ni Apicrypt. Notez ce qui a été convenu, puis « Fait ».</p>
+{% for a in appels %}
+  <article class="carte-appel" id="appel-{{ a.tache.pk }}">
+    <header class="carte-relance-entete">
+      <span class="appel-libelle"><strong>{{ a.tache.libelle }}</strong></span>
+      {% if a.tache.en_retard %}<span class="badge badge-alerte">en retard</span>{% endif %}
+    </header>
+    <div class="appel-corps">
+      <div class="appel-numeros">
+        {% for numero in a.telephones %}
+          <a class="numero-appel" href="tel:{{ numero|tel }}">{{ numero }}</a>
+        {% empty %}
+          <span class="badge badge-alerte">aucun numéro connu</span>
+        {% endfor %}
+      </div>
+      <dl class="faits-appel">
+        {% if a.contact %}<div><dt>Contact</dt><dd>{{ a.contact }}</dd></div>{% endif %}
+        {% if a.patients %}<div><dt>Patient{{ a.patients|length|pluralize }}</dt><dd>{{ a.patients|join:", " }}</dd></div>{% endif %}
+        {% if a.tache.echeance %}<div><dt>Échéance</dt><dd>{{ a.tache.echeance|date:"d/m/Y" }}</dd></div>{% endif %}
+      </dl>
+    </div>
+    <form method="post" action="{% url 'relances:appel_fait' a.tache.pk %}" class="form-appel">
+      {% csrf_token %}
+      <label class="libelle" for="note-appel-{{ a.tache.pk }}">Note de l'appel</label>
+      <textarea name="note" id="note-appel-{{ a.tache.pk }}" rows="2" maxlength="500" placeholder="Ce qui a été convenu (aucune donnée clinique)">{{ a.note }}</textarea>
+      <div class="actions-ligne">
+        <button type="submit" class="bouton bouton-principal">Fait</button>
+        {% if a.lien %}<a class="bouton" href="{{ a.lien }}">{{ a.lien_libelle }}</a>{% endif %}
+      </div>
+    </form>
+  </article>
+{% empty %}
+  <p class="vide">Aucune tâche d'appel ouverte.</p>
+{% endfor %}

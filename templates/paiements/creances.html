@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% load paiements_ecrans %}
+{% block titre %}Créances par ancienneté{% endblock %}
+{% block contenu %}
+  {% include "paiements/_onglets.html" %}
+  <h1>Créances ouvertes par ancienneté</h1>
+  <p class="aide">Solde restant dû par débiteur et par tranche d'ancienneté (jours depuis l'émission de la facture, ou depuis l'acte s'il n'est pas facturé), au {{ synthese.aujourd_hui|date:"d/m/Y" }}. Touchez une ligne pour voir ses créances.</p>
+  {% if lignes %}
+    <div class="defilement-horizontal">
+      <table class="tableau tableau-anciennete">
+        <thead>
+          <tr><th>Débiteur</th>{% for t in tranches %}<th class="nombre">{{ t }} j</th>{% endfor %}<th class="nombre">Total</th><th>Prochaine action</th></tr>
+        </thead>
+        <tbody>
+          {% for l in lignes %}
+            <tr>
+              <td>
+                <details class="details-creances">
+                  <summary><strong>{{ l.ligne.libelle }}</strong> <span class="discret">({{ l.ligne.nombre }} créance{{ l.ligne.nombre|pluralize }})</span></summary>
+                  <ul class="liste-creances">
+                    {% for d in l.details %}
+                      <li><a href="{{ d.url }}">{{ d.creance.patient.reference }}{% if d.creance.facture and d.creance.facture.numero %} · {{ d.creance.facture.numero }}{% endif %}</a>
+                        · {{ d.anciennete }} j · {{ d.creance.solde|euros }} · <span class="discret">{{ d.action }}</span></li>
+                    {% endfor %}
+                  </ul>
+                </details>
+              </td>
+              {% for t in tranches %}<td class="nombre">{{ l.ligne.tranches|valeur_de:t|montant_court }}</td>{% endfor %}
+              <td class="nombre"><strong>{{ l.ligne.total|euros }}</strong></td>
+              <td>{{ l.action }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr><th>Total</th>{% for t in tranches %}<th class="nombre">{{ synthese.totaux|valeur_de:t|montant_court }}</th>{% endfor %}<th class="nombre">{{ synthese.total|euros }}</th><th></th></tr>
+        </tfoot>
+      </table>
+    </div>
+  {% else %}
+    <p class="vide">Aucune créance ouverte.</p>
+  {% endif %}
+{% endblock %}

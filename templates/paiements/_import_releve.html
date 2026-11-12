@@ -1,0 +1,12 @@
+{# Formulaire d'import du relevé : choix de fichier ou glisser-déposer. `form` : ImportReleveForm. #}
+<form method="post" action="{% url 'paiements:importer_releve' %}" enctype="multipart/form-data" class="form-import">
+  {% csrf_token %}
+  <label class="zone-depot{% if form.fichier.errors %} champ-erreur{% endif %}" for="{{ form.fichier.id_for_label }}" data-zone-depot>
+    <span class="zone-depot-titre">Déposez ici le relevé exporté par la banque</span>
+    <span class="aide">ou touchez pour choisir le fichier (OFX ou CSV). Rien n'est rapproché à l'import.</span>
+    {{ form.fichier }}
+    <span class="zone-depot-fichier" data-nom-fichier aria-live="polite"></span>
+  </label>
+  {% if form.fichier.errors %}<ul class="erreurs">{% for e in form.fichier.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  <button type="submit" class="bouton bouton-principal">Importer le relevé</button>
+</form>

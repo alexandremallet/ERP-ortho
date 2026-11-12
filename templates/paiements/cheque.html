@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% load paiements_ecrans %}
+{% block titre %}Saisir un chèque{% endblock %}
+{% block contenu %}
+  {% include "paiements/_onglets.html" %}
+  <h1>Saisir un chèque reçu</h1>
+  <form method="get" action="{% url 'paiements:saisir_cheque' %}" class="filtre filtre-factures">
+    <label class="libelle" for="{{ recherche.q.id_for_label }}">{{ recherche.q.label }}</label>{{ recherche.q }}
+    <button type="submit" class="bouton">Chercher</button>
+  </form>
+  {% if erreurs %}
+    <div class="alerte-bloc" role="alert"><strong>Chèque non enregistré.</strong>
+      <ul class="erreurs">{% for e in erreurs %}<li>{{ e }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  <form method="post" action="{% url 'paiements:saisir_cheque' %}">
+    {% csrf_token %}
+    <input type="hidden" name="q" value="{{ recherche.q.value|default:'' }}">
+    <section class="groupe-champs grille-cheque">
+      {% for f in form %}
+        <div class="champ{% if f.errors %} champ-erreur{% endif %}">
+          <label class="libelle" for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
+          {% if f.errors %}<ul class="erreurs">{% for e in f.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+        </div>
+      {% endfor %}
+    </section>
+    <h2>Créances réglées par ce chèque</h2>
+    <p class="aide">Le chèque règle les créances cochées, des plus anciennes aux plus récentes, chacune au plus pour son solde. Le payeur est celui des créances cochées.</p>
+    {% if creances %}
+      <table class="tableau tableau-compact">
+        <thead><tr><th>Réglée</th><th>Patient</th><th>Facture</th><th>Payeur</th><th>Depuis le</th><th class="nombre">Solde</th></tr></thead>
+        <tbody>
+          {% for c in creances %}
+            <tr>
+              <td><label class="libelle-case"><input type="checkbox" name="creances" value="{{ c.pk }}" {% if c.pk|stringformat:"s" in coches %}checked{% endif %}><span class="visuellement-cache">Créance n°{{ c.pk }}</span></label></td>
+              <td>{{ c.patient.reference }}</td>
+              <td>{% if c.facture and c.facture.numero %}{{ c.facture.numero }}{% else %}<span class="discret">acte n°{{ c.acte_id }}</span>{% endif %}</td>
+              <td>{{ c.payeur|default:c.get_debiteur_display }}</td>
+              <td>{{ c.date_origine|date:"d/m/Y" }}</td>
+              <td class="nombre">{{ c.solde|euros }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="vide">Aucune créance ouverte ne correspond à la recherche.</p>
+    {% endif %}
+    <div class="champ confirmation">
+      <label class="libelle-case confirmation-case" for="accepter-trop-percu">
+        <input type="checkbox" name="accepter_trop_percu" id="accepter-trop-percu" {% if trop_percu_accepte %}checked{% endif %}>
+        <span>Si le chèque dépasse le solde des créances cochées, j'enregistre l'excédent comme trop-perçu.</span>
+      </label>
+    </div>
+    <div class="actions-envoi">
+      <button type="submit" class="bouton bouton-principal">Enregistrer le chèque</button>
+      <a class="bouton" href="{{ url_retour }}">‹ Retour à la revue</a>
+    </div>
+  </form>
+{% endblock %}

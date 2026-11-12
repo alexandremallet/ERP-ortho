@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% load paiements_ecrans %}
+{% block titre %}Encaissements {{ annee }}{% endblock %}
+{% block contenu %}
+  {% include "paiements/_onglets.html" %}
+  <div class="zone-entete">
+    <h1>Encaissements {{ annee }}</h1>
+    <a class="bouton bouton-principal" href="{% url 'paiements:export_encaissements' %}?annee={{ annee }}">Exporter en CSV</a>
+  </div>
+  <p class="aide">Argent reçu par mois et par payeur (paiements non annulés, à leur date), en euros : remplace l'onglet COMPTES du tableur. L'export CSV, pour la comptabilité, donne une ligne par créance réglée.</p>
+  <form method="get" action="{% url 'paiements:encaissements' %}" class="filtre">
+    <label class="libelle" for="annee">Année</label>
+    <select name="annee" id="annee">{% for a in annees %}<option value="{{ a }}" {% if a == annee %}selected{% endif %}>{{ a }}</option>{% endfor %}</select>
+    <button type="submit" class="bouton">Afficher</button>
+  </form>
+  {% if donnees.lignes %}
+    <div class="defilement-horizontal">
+      <table class="tableau tableau-encaissements">
+        <thead><tr><th>Payeur</th>{% for n, m in mois %}<th class="nombre">{{ m }}</th>{% endfor %}<th class="nombre">Total</th></tr></thead>
+        <tbody>
+          {% for l in donnees.lignes %}
+            <tr class="categorie-{{ l.categorie }}">
+              <td>{{ l.libelle }}</td>
+              {% for n, m in mois %}<td class="nombre">{{ l.par_mois|valeur_de:n|montant_court }}</td>{% endfor %}
+              <td class="nombre"><strong>{{ l.total|montant_court }}</strong></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot><tr><th>Total</th>{% for n, m in mois %}<th class="nombre">{{ donnees.totaux_par_mois|valeur_de:n|montant_court }}</th>{% endfor %}<th class="nombre">{{ donnees.total|euros }}</th></tr></tfoot>
+      </table>
+    </div>
+  {% else %}
+    <p class="vide">Aucun encaissement en {{ annee }}.</p>
+  {% endif %}
+{% endblock %}

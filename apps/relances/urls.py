@@ -1,5 +1,33 @@
-"""URL de l'application relances."""
+"""URL de l'application relances (montées sous /relances/).
+
+Aucune URL de suppression : une relance préparée s'annule avant son départ, une créance
+s'abandonne avec un motif (brief §3, §7 « Données »).
+"""
+from django.urls import path
+
+from . import views
 
 app_name = "relances"
 
-urlpatterns = []
+urlpatterns = [
+    path("revue/", views.revue_hebdomadaire, name="revue"),
+    path("revue/continuer-sans-releve/", views.forcer, name="forcer"),
+    path("revue/preparer/", views.preparer, name="preparer"),
+    path("revue/valider-lot/", views.valider_lot, name="valider_lot"),
+    path("<int:pk>/annuler/", views.annuler, name="annuler"),
+    path("<int:pk>/documents/<int:document_pk>/", views.document, name="document"),
+    path("<int:pk>/mise-en-demeure/", views.mise_en_demeure, name="mise_en_demeure"),
+    path("<int:pk>/mise-en-demeure/valider/", views.valider_mise_en_demeure,
+         name="valider_mise_en_demeure"),
+    path("<int:pk>/avis-de-reception/", views.avis_reception, name="avis_reception"),
+    path("factures/<int:pk>/mise-en-demeure/preparer/", views.preparer_mise_en_demeure,
+         name="preparer_mise_en_demeure"),
+    path("factures/<int:pk>/contester/", views.contester, name="contester"),
+    path("factures/<int:pk>/lever-contestation/", views.lever_contestation,
+         name="lever_contestation"),
+    path("factures/<int:pk>/decider/", views.decider, name="decider"),
+    path("factures/<int:pk>/dossier/", views.exporter, name="exporter_dossier"),
+    path("appels/<int:pk>/fait/", views.appel_fait, name="appel_fait"),
+    path("parametres/", views.parametres, name="parametres"),
+    path("parametres/calendrier/", views.calendrier, name="calendrier"),
+]

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% load paiements_ecrans %}
+{% block titre %}Contestation — facture {{ facture.numero }}{% endblock %}
+{% block contenu %}
+  {% include "paiements/_onglets.html" %}
+  <h1>Contestation de la facture {{ facture.numero }}</h1>
+  <p>{{ facture.nom_affiche }} · {{ facture.total|euros }} · envoyée le {{ facture.envoyee_le|date:"d/m/Y" }}</p>
+  <p class="aide">Une contestation suspend les relances de la facture et ouvre une tâche. Les relances reprennent quand vous levez la contestation.</p>
+  {% if erreur %}<p class="alerte-bloc" role="alert">{{ erreur }}</p>{% endif %}
+  <form method="post" action="{% url 'relances:contester' facture.pk %}" class="groupe-champs">
+    {% csrf_token %}
+    {% include "socle/_formulaire.html" %}
+    <div class="actions-envoi">
+      <button type="submit" class="bouton bouton-principal">Enregistrer la contestation</button>
+      <a class="bouton" href="{% url 'relances:revue' %}?etape=4">Annuler</a>
+    </div>
+  </form>
+{% endblock %}

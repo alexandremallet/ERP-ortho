@@ -1,0 +1,64 @@
+{% load paiements_ecrans %}
+<h2 id="titre-etape">3. Saisir les chèques reçus et les grouper par remise</h2>
+<p class="aide">Un chèque saisi règle aussitôt les créances cochées. Le jour du dépôt, groupez les chèques en une remise : elle apparaîtra en une seule ligne sur le relevé et s'y rapprochera.</p>
+<p><a class="bouton bouton-principal" href="{% url 'paiements:saisir_cheque' %}">Saisir un chèque reçu</a></p>
+
+<section id="cheques" aria-labelledby="titre-cheques" class="groupe-champs">
+  <h3 id="titre-cheques">Chèques hors remise ({{ cheques_hors_remise|length }})</h3>
+  {% if cheques_hors_remise %}
+    <form method="post" action="{% url 'paiements:creer_remise' %}">
+      {% csrf_token %}
+      <table class="tableau tableau-compact">
+        <thead><tr><th>Remise</th><th>Date</th><th>N°</th><th>Payeur</th><th>Règle</th><th class="nombre">Montant</th></tr></thead>
+        <tbody>
+          {% for c in cheques_hors_remise %}
+            <tr>
+              <td><label class="libelle-case"><input type="checkbox" name="cheques" value="{{ c.pk }}" checked><span class="visuellement-cache">Inclure le chèque n°{{ c.pk }}</span></label></td>
+              <td>{{ c.date|date:"d/m/Y" }}</td>
+              <td>{{ c.numero_cheque|default:"—" }}</td>
+              <td>{{ c.payeur|default:"—" }}</td>
+              <td>{% for a in c.allocations.all %}{{ a.creance.patient.reference }}{% if a.creance.facture and a.creance.facture.numero %} ({{ a.creance.facture.numero }}){% endif %}{% if not forloop.last %}, {% endif %}{% empty %}<span class="discret">trop-perçu</span>{% endfor %}</td>
+              <td class="nombre">{{ c.montant|euros }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <div class="ligne-formulaire">
+        <label class="libelle" for="{{ form_remise.date.id_for_label }}">{{ form_remise.date.label }}</label>
+        {{ form_remise.date }}
+        <button type="submit" class="bouton bouton-principal">Créer la remise avec les chèques cochés</button>
+      </div>
+    </form>
+  {% else %}
+    <p class="vide">Aucun chèque en attente de remise.</p>
+  {% endif %}
+</section>
+
+<section id="remises" aria-labelledby="titre-remises" class="groupe-champs">
+  <h3 id="titre-remises">Remises à rapprocher ({{ remises|length }})</h3>
+  {% for r in remises %}
+    <article class="carte-ligne">
+      <header class="carte-ligne-entete">
+        <span>Remise n°{{ r.remise.pk }} du {{ r.remise.date|date:"d/m/Y" }}</span>
+        <span class="discret">{{ r.cheques|length }} chèque{{ r.cheques|length|pluralize }}</span>
+        <span class="nombre ligne-montant">{{ r.total|euros }}</span>
+      </header>
+      {% if r.candidates %}
+        <form method="post" action="{% url 'paiements:rapprocher_remise' r.remise.pk %}" class="ligne-formulaire">
+          {% csrf_token %}
+          <label class="libelle" for="ligne-remise-{{ r.remise.pk }}">Ligne du relevé de même montant</label>
+          <select name="ligne" id="ligne-remise-{{ r.remise.pk }}">
+            {% for l in r.candidates %}<option value="{{ l.pk }}">{{ l.date|date:"d/m/Y" }} — {{ l.libelle }} — {{ l.montant|euros }}</option>{% endfor %}
+          </select>
+          <button type="submit" class="bouton bouton-principal">Rapprocher la remise</button>
+        </form>
+      {% else %}
+        <p class="discret">Aucune ligne du relevé de {{ r.total|euros }} pour l'instant : elle apparaîtra au prochain relevé.</p>
+      {% endif %}
+    </article>
+  {% empty %}
+    <p class="vide">Aucune remise en attente.</p>
+  {% endfor %}
+</section>
+
+<p class="suite-etape"><a class="bouton{% if etat.etapes.2.faite %} bouton-principal{% endif %}" href="{% url 'relances:revue' %}?etape=4">Étape suivante : relances ›</a></p>

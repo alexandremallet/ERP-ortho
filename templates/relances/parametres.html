@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% load edition relances_ecrans %}
+{% block titre %}Paramètres des relances{% endblock %}
+{% block contenu %}
+  {% include "paiements/_onglets.html" %}
+  <h1>Paramètres des relances</h1>
+  <p class="aide">Ce sont des paramètres, soumis à validation (brief §14) : rien n'est écrit en dur. Hors calendrier, chaque champ s'enregistre seul quand vous le quittez.</p>
+
+  <section class="groupe-champs" id="calendrier" aria-labelledby="titre-calendrier">
+    <h2 id="titre-calendrier">Calendrier de relance</h2>
+    <p class="aide">Jour = nombre de jours après l'envoi de la facture. Les étapes gardent cet ordre, leurs jours sont strictement croissants. L'échéance imprimée sur la facture se règle dans les <a href="{% url 'facturation:parametres' %}">paramètres de facturation</a>.</p>
+    {% if erreurs_calendrier %}
+      <div class="alerte-bloc" role="alert"><strong>Calendrier non enregistré.</strong>
+        <ul class="erreurs">{% for e in erreurs_calendrier %}<li>{{ e }}</li>{% endfor %}</ul></div>
+    {% endif %}
+    <form method="post" action="{% url 'relances:calendrier' %}">
+      {% csrf_token %}
+      <table class="tableau tableau-calendrier">
+        <thead><tr><th>Étape</th><th>Active</th><th>Jour</th><th>Canaux</th><th>Ton</th></tr></thead>
+        <tbody>
+          {% for l in lignes %}
+            <tr>
+              <th scope="row">{{ l.libelle }}</th>
+              <td><label class="libelle-case"><input type="checkbox" name="actif_{{ l.code }}" {% if l.actif %}checked{% endif %}><span class="visuellement-cache">{{ l.libelle }} active</span></label></td>
+              <td><label class="visuellement-cache" for="jour-{{ l.code }}">Jour de l'étape {{ l.libelle }}</label>
+                <input type="number" min="0" inputmode="numeric" class="champ-jour" name="jour_{{ l.code }}" id="jour-{{ l.code }}" value="{{ l.jour }}"></td>
+              <td class="canaux">
+                {% for c in canaux %}
+                  <label class="libelle-case canal"><input type="checkbox" name="canaux_{{ l.code }}" value="{{ c }}" {% if c in l.canaux %}checked{% endif %}><span>{{ c|libelle_canal }}</span></label>
+                {% endfor %}
+              </td>
+              <td><label class="visuellement-cache" for="ton-{{ l.code }}">Ton de l'étape {{ l.libelle }}</label>
+                <input type="text" maxlength="40" name="ton_{{ l.code }}" id="ton-{{ l.code }}" value="{{ l.ton }}" autocomplete="off"></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <button type="submit" class="bouton bouton-principal">Enregistrer le calendrier</button>
+    </form>
+  </section>
+
+  <section class="groupe-champs">
+    <h2>Délais et seuils</h2>
+    {% champ parametres "delai_mise_en_demeure_jours" aide="Délai de paiement écrit dans la mise en demeure (15 jours proposés)." %}
+    {% champ parametres "seuil_mise_en_demeure" aide="Sous ce solde, la procédure s'arrête à la relance 3 et propose l'abandon de créance ; un recommandé avec avis de réception est payant. 0 : jamais d'abandon proposé d'office." %}
+    {% champ parametres "ecart_minimal_jours" aide="Une revue en retard n'envoie jamais deux étapes à moins de cet écart." %}
+    {% champ parametres "sms_actif" aide="Option soumise à décision (brief §14) ; texte sans donnée de santé." %}
+    {% champ parametres "duree_prescription_jours" aide="Durée à confirmer pour des soins (brief §7, règle 7)." %}
+    {% champ parametres "preavis_prescription_jours" %}
+    {% champ parametres "telephone_rappel" aide="Numéro cité dans la relance 3 par courrier." %}
+  </section>
+
+  <section class="groupe-champs">
+    <h2>Textes des messages</h2>
+    <p class="aide">Variables : {reference}, {numero}, {date_facture}, {montant}, {solde}, {deja_regle}, {echeance}, {iban}, {bic}, {ordre_cheque}, {signature}, {telephone} ; mise en demeure : {date_limite}, {delai_jours}, {date_lettre}. La référence « NOM Prénom – n° de facture » est obligatoire. Aucune donnée clinique.</p>
+    {% champ parametres "objet_relance_1" %}
+    {% champ parametres "corps_relance_1" %}
+    {% champ parametres "objet_relance_2" %}
+    {% champ parametres "corps_relance_2" %}
+    {% champ parametres "objet_relance_3" %}
+    {% champ parametres "corps_relance_3" %}
+    {% champ parametres "objet_mise_en_demeure" %}
+    {% champ parametres "corps_mise_en_demeure" %}
+    {% champ parametres "suite_mise_en_demeure" %}
+    {% champ parametres "corps_copie_mise_en_demeure" %}
+    {% champ parametres "texte_sms" aide="SMS : {reference} et {solde} ou {montant} seulement." %}
+  </section>
+{% endblock %}

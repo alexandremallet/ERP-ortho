@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block titre %}Relevés bancaires{% endblock %}
+{% block contenu %}
+  {% include "paiements/_onglets.html" %}
+  <h1>Relevés bancaires</h1>
+  {% if erreur %}<p class="alerte-bloc" role="alert">{{ erreur }}</p>{% endif %}
+  <section class="groupe-champs">
+    <h2>Importer un relevé</h2>
+    {% include "paiements/_import_releve.html" %}
+    <p class="aide">Format CSV : colonnes réglées dans les <a href="{% url 'paiements:parametres' %}">paramètres des paiements</a>. Un même fichier ne s'importe pas deux fois ; une opération déjà connue (relevés qui se chevauchent) n'est jamais créée deux fois.</p>
+  </section>
+  <section>
+    <h2>Relevés importés</h2>
+    {% if releves %}
+      <table class="tableau">
+        <thead><tr><th>Importé le</th><th>Format</th><th>Période</th><th class="nombre">Opérations</th></tr></thead>
+        <tbody>
+          {% for r in releves %}
+            <tr>
+              <td>{{ r.importe_le|date:"d/m/Y H:i" }}</td>
+              <td>{{ r.get_format_display }}</td>
+              <td>du {{ r.date_debut|date:"d/m/Y" }} au {{ r.date_fin|date:"d/m/Y" }}</td>
+              <td class="nombre">{{ r.lignes.count }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="vide">Aucun relevé importé.</p>
+    {% endif %}
+  </section>
+{% endblock %}

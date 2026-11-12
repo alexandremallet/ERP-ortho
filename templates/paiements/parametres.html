@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% load edition %}
+{% block titre %}Paramètres des paiements{% endblock %}
+{% block contenu %}
+  {% include "paiements/_onglets.html" %}
+  <h1>Paramètres des paiements</h1>
+  <p class="aide">Chaque champ s'enregistre seul quand vous le quittez. Le format du relevé CSV se fixera sur un relevé anonymisé de la banque (brief §14).</p>
+  <section class="groupe-champs">
+    <h2>Rapprochement</h2>
+    {% champ parametres "motifs_cpam" aide='Fragments du libellé des virements de la CPAM, en liste JSON : ["CPAM", "ASSURANCE MALADIE"].' %}
+    {% champ parametres "max_creances_combinaison" aide="Les plus anciennes ; au-delà, la recherche de combinaison ne regarde pas." %}
+    {% champ parametres "delai_verification_cpam_jours" aide="Au-delà, une tâche invite à vérifier le paiement dans Soins 2000." %}
+  </section>
+  <section class="groupe-champs">
+    <h2>Relevé CSV de la banque</h2>
+    <p class="aide">Colonnes numérotées à partir de 0. Montant signé dans une colonne, ou deux colonnes débit et crédit.</p>
+    {% champ parametres "csv_separateur" %}
+    {% champ parametres "csv_lignes_entete" %}
+    {% champ parametres "csv_colonne_date" %}
+    {% champ parametres "csv_format_date" aide="Par exemple %d/%m/%Y." %}
+    {% champ parametres "csv_colonne_libelle" aide="Un numéro, ou plusieurs séparés par des virgules (libellés sur plusieurs colonnes)." %}
+    {% champ parametres "csv_colonne_montant" %}
+    {% champ parametres "csv_colonne_debit" %}
+    {% champ parametres "csv_colonne_credit" %}
+    {% champ parametres "csv_separateur_decimal" %}
+  </section>
+{% endblock %}

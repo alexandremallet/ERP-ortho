@@ -1,0 +1,154 @@
+/* Paiements, rapprochement et relances (lot 4). Reprend les variables de socle.css, les
+   badges et nombres de actes.css, les confirmations et aperçus de facturation.css.
+   Cibles tactiles ≥ 44 px ; lisible à 1440×960 ; aucune ressource externe. */
+
+.visuellement-cache { position: absolute !important; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* --- Revue hebdomadaire : étapes ------------------------------------------------- */
+
+.entete-revue { display: flex; align-items: baseline; justify-content: space-between;
+  gap: var(--espace); flex-wrap: wrap; }
+.etat-semaine { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 var(--espace); }
+
+.etapes-revue { list-style: none; margin: 0 0 var(--espace); padding: 0;
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.etape-revue a { display: flex; gap: 8px; align-items: flex-start; height: 100%;
+  min-height: calc(var(--cible) * 1.5); padding: 6px 8px; text-decoration: none; color: var(--texte);
+  background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon);
+  font-size: 0.9rem; overflow: hidden; }
+.etape-revue a[aria-current="step"] { border: 3px solid var(--accent); }
+.etape-numero { flex: none; width: 34px; height: 34px; border-radius: 50%; display: inline-flex;
+  align-items: center; justify-content: center; font-weight: 700; background: var(--gris-important); }
+.etape-faite .etape-numero { background: var(--ok); color: #fff; }
+.etape-suivante a { background: #eef4fb; }
+.etape-suivante .etape-numero { background: var(--accent); color: #fff; }
+.etape-texte { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.etape-libelle { font-weight: 600; line-height: 1.25; }
+.etape-compteurs { font-size: 0.8rem; color: var(--texte-doux); line-height: 1.3; }
+.etape-etat { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.etape-etat .badge { min-height: 24px; font-size: 0.78rem; white-space: normal; }
+.badge-suivante { background: var(--accent); color: #fff; }
+.badge-annulee { background: var(--gris-important); color: var(--texte-doux); }
+
+.etape-detail { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon);
+  padding: var(--espace); }
+.etape-detail h2 { margin-top: 0; }
+.etape-detail h3 { font-size: 1.05rem; margin: calc(var(--espace) * 1.5) 0 8px; }
+.suite-etape { display: flex; justify-content: flex-end; margin: var(--espace) 0 0; }
+.rappel-ok { padding: 10px 14px; background: #e6f4ea; border-left: 6px solid var(--ok);
+  border-radius: var(--rayon); }
+
+.rapport-import .compteurs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px; margin: 0; }
+.compteurs div { background: var(--fond); border-radius: var(--rayon); padding: 6px 10px; }
+.compteurs dt { font-size: 0.8rem; color: var(--texte-doux); }
+.compteurs dd { margin: 0; font-size: 1.3rem; font-weight: 700; }
+
+/* --- Import : zone de dépôt ------------------------------------------------------------ */
+
+.form-import { display: flex; flex-direction: column; gap: var(--espace); align-items: flex-start; }
+.zone-depot { display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px; width: 100%; min-height: 120px; padding: var(--espace); text-align: center;
+  border: 3px dashed var(--bord); border-radius: var(--rayon); background: var(--fond); cursor: pointer; }
+.zone-depot.zone-survolee { border-color: var(--accent); background: #eef4fb; }
+.zone-depot-titre { font-weight: 600; font-size: 1.05rem; }
+.zone-depot input[type="file"] { max-width: 100%; min-height: var(--cible); font: inherit; }
+.zone-depot-fichier { font-weight: 600; color: var(--accent); }
+
+/* --- Lignes du relevé, propositions -------------------------------------------------------- */
+
+.carte-ligne, .carte-relance, .carte-appel { border: 1px solid var(--bord); border-radius: var(--rayon);
+  padding: 8px var(--espace); margin-bottom: var(--espace); background: var(--surface); }
+.carte-ligne-entete, .carte-relance-entete { display: flex; align-items: center; gap: var(--espace);
+  flex-wrap: wrap; }
+.carte-relance-entete > :first-child { flex: 1; min-width: 0; }
+.ligne-date { font-weight: 600; white-space: nowrap; }
+.ligne-libelle { flex: 1; min-width: 200px; overflow-wrap: anywhere;
+  font-family: Consolas, "Segoe UI Mono", monospace; font-size: 0.9rem; }
+.ligne-montant { font-weight: 700; font-size: 1.1rem; margin-left: auto; }
+.carte-ligne-expliquer { border-left: 6px solid var(--attention); }
+
+.proposition { margin: 8px 0; padding: 8px; border-radius: var(--rayon); background: var(--fond); }
+.proposition-tete { border: 2px solid var(--ok); background: #f1f9f3; }
+.proposition-entete { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.proposition-explication { color: var(--texte-doux); }
+.form-valider { margin: 6px 0 0; }
+
+.actions-ligne { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.actions-ligne form { margin: 0; }
+.form-note { display: flex; gap: 6px; align-items: center; }
+.form-note input[type="text"] { width: 240px; }
+.lignes-ignorees summary { min-height: var(--cible); display: flex; align-items: center;
+  cursor: pointer; font-weight: 600; }
+.ligne-ignoree { display: flex; flex-wrap: wrap; gap: var(--espace); align-items: center;
+  padding: 6px 0; border-bottom: 1px solid var(--bord); }
+.ligne-ignoree form { margin: 0; }
+
+.ligne-formulaire { display: flex; flex-wrap: wrap; gap: var(--espace); align-items: center;
+  margin-top: 8px; }
+.ligne-formulaire .libelle { margin: 0; }
+.ligne-formulaire input[type="date"], .ligne-formulaire select { width: auto; min-width: 200px; }
+
+/* Rapprochement à la main. */
+.tableau-repartition td { vertical-align: middle; }
+.saisie-montant { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+.champ-montant { width: 130px !important; text-align: right; font-variant-numeric: tabular-nums; }
+.bouton-petit { padding: 4px 10px; }
+.total-repartition { font-size: 1.05rem; margin: var(--espace) 0; }
+.total-repartition .depasse { color: var(--erreur); }
+.grille-cheque { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--espace); }
+
+/* --- Relances ---------------------------------------------------------------------------------- */
+
+.faits-relance { margin: 4px 0 8px; color: var(--texte-doux); }
+.destinataires { border: 1px solid var(--bord); border-radius: var(--rayon); padding: 6px 10px; margin: 0; }
+.destinataires legend { font-weight: 600; padding: 0 4px; }
+.destinataire { display: flex; flex-wrap: wrap; gap: 4px var(--espace); align-items: center;
+  padding: 4px 0; border-bottom: 1px dashed var(--bord); }
+.destinataire:last-child { border-bottom: 0; }
+.destinataire > .libelle-case { flex: 1 1 320px; }
+.canaux { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.canal { font-size: 0.95rem; }
+.actions-secondaires { margin: 6px 0 0; }
+.apercu-envoi-relance { border-top: 1px solid var(--bord); margin-top: 8px; padding-top: 8px; }
+.signalements { color: var(--attention); margin: 6px 0; }
+.zone-mise-en-demeure { border-left: 6px solid var(--erreur); padding-left: var(--espace); }
+.cadre-lettre { width: 100%; height: 640px; border: 1px solid var(--bord); border-radius: var(--rayon);
+  background: #fff; }
+.motifs-decision { margin: 4px 0; }
+.carte-decision { border-left: 6px solid var(--attention); }
+
+/* Tâches d'appel : numéro en gros, au doigt. */
+.appel-corps { display: flex; flex-wrap: wrap; gap: var(--espace); align-items: flex-start; margin: 8px 0; }
+.appel-numeros { display: flex; flex-direction: column; gap: 6px; }
+.numero-appel { display: inline-flex; align-items: center; min-height: 56px; padding: 0 18px;
+  font-size: 1.6rem; font-weight: 700; letter-spacing: 0.04em; text-decoration: none;
+  color: var(--accent-texte); background: var(--ok); border-radius: var(--rayon); }
+.faits-appel { display: grid; grid-template-columns: auto 1fr; gap: 4px var(--espace); margin: 0; }
+.faits-appel > div { display: contents; }
+.faits-appel dt { color: var(--texte-doux); }
+.faits-appel dd { margin: 0; font-weight: 600; }
+.form-appel textarea { min-height: 60px; }
+
+/* Paramètres : calendrier. */
+.tableau-calendrier td, .tableau-calendrier th { vertical-align: middle; }
+.champ-jour { width: 90px !important; }
+.tableau-calendrier .canaux { gap: 2px 12px; }
+
+/* --- Synthèses ----------------------------------------------------------------------------------- */
+
+.defilement-horizontal { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.tableau-encaissements { font-size: 0.85rem; }
+.tableau-encaissements th, .tableau-encaissements td { padding: 8px 6px; }
+.tableau-encaissements td:first-child { min-width: 170px; }
+.tableau-anciennete td { vertical-align: top; }
+.details-creances summary { min-height: var(--cible); display: flex; align-items: center; gap: 6px;
+  cursor: pointer; }
+.liste-creances { margin: 4px 0 0; padding-left: 18px; font-size: 0.9rem; }
+.liste-creances li { padding: 2px 0; }
+.liste-creances a { display: inline-flex; min-height: 32px; align-items: center; }
+.form-trop-percu { display: flex; flex-wrap: wrap; gap: 8px var(--espace); align-items: center; }
+.form-trop-percu fieldset { display: flex; gap: var(--espace); flex-wrap: wrap; }
+.form-trop-percu select { width: auto; max-width: 420px; }
+.form-trop-percu input[type="text"] { width: 220px; }

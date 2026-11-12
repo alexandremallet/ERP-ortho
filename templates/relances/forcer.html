@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block titre %}Continuer sans relevé{% endblock %}
+{% block contenu %}
+  {% include "paiements/_onglets.html" %}
+  <h1>Continuer la revue sans relevé de la semaine</h1>
+  <p class="alerte-bloc">Les relances se proposent normalement après l'import du relevé : un virement reçu cette semaine annule la relance. Sans relevé, un payeur qui vient de payer pourrait être relancé.</p>
+  <form method="post" action="{% url 'relances:forcer' %}" class="groupe-champs">
+    {% csrf_token %}
+    {% include "facturation/_confirmation.html" %}
+    <div class="actions-envoi">
+      <button type="submit" class="bouton bouton-principal">Continuer sans relevé</button>
+      <a class="bouton" href="{% url 'relances:revue' %}?etape=1">Importer d'abord le relevé</a>
+    </div>
+  </form>
+{% endblock %}

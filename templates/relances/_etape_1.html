@@ -1,0 +1,11 @@
+<h2 id="titre-etape">1. Importer le relevé bancaire</h2>
+<p class="aide">Exportez le relevé de la semaine depuis la banque (OFX de préférence, ou CSV), puis déposez-le ici. L'import ne rapproche rien : chaque rapprochement se valide à l'étape 2.</p>
+{% if etat.releve_importe %}
+  <p class="rappel-ok">Relevé de la semaine importé{% if releves_semaine %} : {% for r in releves_semaine %}{{ r.get_format_display }} du {{ r.date_debut|date:"d/m/Y" }} au {{ r.date_fin|date:"d/m/Y" }}{% if not forloop.last %} ; {% endif %}{% endfor %}{% endif %}.</p>
+{% elif dernier_releve %}
+  <p class="alerte-bloc">Aucun relevé importé cette semaine. Dernier relevé : importé le {{ dernier_releve.importe_le|date:"d/m/Y" }}, opérations jusqu'au {{ dernier_releve.date_fin|date:"d/m/Y" }}.</p>
+{% endif %}
+<div class="groupe-champs">
+  {% include "paiements/_import_releve.html" with form=form_import %}
+</div>
+<p class="suite-etape"><a class="bouton{% if etat.releve_importe %} bouton-principal{% endif %}" href="{% url 'relances:revue' %}?etape=2">Étape suivante : rapprochements ›</a></p>

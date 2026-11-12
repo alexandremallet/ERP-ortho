@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% load paiements_ecrans %}
+{% block titre %}Rapprocher à la main{% endblock %}
+{% block contenu %}
+  {% include "paiements/_onglets.html" %}
+  <h1>Rapprocher à la main</h1>
+  <dl class="faits groupe-champs">
+    <div><dt>Date</dt><dd>{{ ligne.date|date:"d/m/Y" }}</dd></div>
+    <div><dt>Libellé du relevé</dt><dd>{{ ligne.libelle }}</dd></div>
+    <div class="fait-total"><dt>Montant</dt><dd>{{ ligne.montant|euros }}</dd></div>
+    <div><dt>Statut</dt><dd>{% badge_ligne ligne %}</dd></div>
+  </dl>
+
+  {% if propositions %}
+    <section class="groupe-champs">
+      <h2>Propositions</h2>
+      {% for p in propositions %}
+        <div class="proposition{% if forloop.first %} proposition-tete{% endif %}">
+          <span class="badge badge-ok">{{ p.type|libelle_proposition }}</span> {{ p.explication }} — {{ p.total|euros }}
+          <form method="post" action="{% url 'paiements:valider' ligne.pk %}" class="form-valider">
+            {% csrf_token %}<input type="hidden" name="proposition" value="{{ p.identifiant }}">
+            <button type="submit" class="bouton bouton-principal">Valider</button>
+          </form>
+        </div>
+      {% endfor %}
+    </section>
+  {% endif %}
+
+  <form method="get" action="{% url 'paiements:rapprocher' ligne.pk %}" class="filtre filtre-factures">
+    <label class="libelle" for="{{ recherche.q.id_for_label }}">{{ recherche.q.label }}</label>{{ recherche.q }}
+    <label class="libelle" for="{{ recherche.debiteur.id_for_label }}">{{ recherche.debiteur.label }}</label>{{ recherche.debiteur }}
+    <button type="submit" class="bouton">Chercher</button>
+  </form>
+
+  {% if erreurs %}
+    <div class="alerte-bloc" role="alert"><strong>Rien n'a été rapproché.</strong>
+      <ul class="erreurs">{% for e in erreurs %}<li>{{ e }}</li>{% endfor %}</ul></div>
+  {% endif %}
+
+  <form method="post" action="{% url 'paiements:rapprocher' ligne.pk %}" data-repartition data-montant-ligne="{{ ligne.montant|montant_saisi }}">
+    {% csrf_token %}
+    <input type="hidden" name="q" value="{{ recherche.q.value|default:'' }}">
+    <input type="hidden" name="debiteur" value="{{ recherche.debiteur.value|default:'' }}">
+    <h2>Répartir le montant sur les créances</h2>
+    <p class="aide">Indiquez le montant reçu pour chaque créance : au plus son solde. Un montant inférieur au solde laisse la créance ouverte pour le reste (paiement partiel) ; ce qui n'est réparti sur aucune créance devient un trop-perçu à traiter.</p>
+    {% if creances %}
+      <table class="tableau tableau-compact tableau-repartition">
+        <thead><tr><th>Patient</th><th>Facture</th><th>Débiteur</th><th>Depuis le</th><th class="nombre">Solde</th><th class="nombre">Montant reçu</th></tr></thead>
+        <tbody>
+          {% for c in creances %}
+            <tr>
+              <td>{{ c.patient.reference }}</td>
+              <td>{% if c.facture and c.facture.numero %}{{ c.facture.numero }}{% else %}<span class="discret">acte n°{{ c.acte_id }}</span>{% endif %}</td>
+              <td>{{ c.get_debiteur_display }}{% if c.payeur %} · {{ c.payeur }}{% endif %}</td>
+              <td>{{ c.date_origine|date:"d/m/Y" }}</td>
+              <td class="nombre">{{ c.solde|euros }}</td>
+              <td class="nombre">
+                <div class="saisie-montant">
+                  <label class="visuellement-cache" for="montant-{{ c.pk }}">Montant reçu pour la créance n°{{ c.pk }}</label>
+                  <input type="text" inputmode="decimal" autocomplete="off" class="champ-montant" name="montant_{{ c.pk }}" id="montant-{{ c.pk }}" value="{{ valeurs|valeur_de:c.pk }}" data-solde="{{ c.solde|montant_saisi }}">
+                  <button type="button" class="bouton bouton-petit" data-remplir="montant-{{ c.pk }}">Solde</button>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="vide">Aucune créance ouverte ne correspond à la recherche.</p>
+    {% endif %}
+    <p class="total-repartition" aria-live="polite">Réparti : <strong data-total-reparti>—</strong> sur {{ ligne.montant|euros }} · reste : <strong data-reste>—</strong></p>
+    <div class="champ">
+      <label class="libelle" for="note-rapprochement">Note (facultative)</label>
+      <input type="text" name="note" id="note-rapprochement" maxlength="500" value="{{ note }}" autocomplete="off">
+    </div>
+    <div class="champ confirmation">
+      <label class="libelle-case confirmation-case" for="accepter-trop-percu">
+        <input type="checkbox" name="accepter_trop_percu" id="accepter-trop-percu" {% if trop_percu_accepte %}checked{% endif %}>
+        <span>S'il reste un excédent, je l'enregistre comme trop-perçu à traiter (remboursement ou imputation).</span>
+      </label>
+    </div>
+    <div class="actions-envoi">
+      <button type="submit" class="bouton bouton-principal">Enregistrer le rapprochement</button>
+      <a class="bouton" href="{{ url_retour }}">‹ Retour à la revue</a>
+    </div>
+  </form>
+{% endblock %}

@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% load paiements_ecrans relances_ecrans %}
+{% block titre %}Mise en demeure — facture {{ facture.numero }}{% endblock %}
+{% block contenu %}
+  {% include "paiements/_onglets.html" %}
+  <h1>Mise en demeure — facture {{ facture.numero }} {% badge_relance relance %}</h1>
+  <p>{{ facture.nom_affiche }} · solde mis en demeure : <strong>{{ relance.montant|euros }}</strong>{% if relance.date_lettre %} · lettre datée du {{ relance.date_lettre|date:"d/m/Y" }}{% endif %}{% if relance.date_limite %} · paiement demandé au plus tard le {{ relance.date_limite|date:"d/m/Y" }}{% endif %}</p>
+  {% if erreur %}<p class="alerte-bloc" role="alert">{{ erreur }}</p>{% endif %}
+
+  {% if relance.document_id %}
+    <section class="groupe-champs apercu-lettre" aria-label="Aperçu de la lettre">
+      <h2>La lettre</h2>
+      <p><a class="bouton" href="{% url 'relances:document' relance.pk relance.document_id %}" target="_blank" rel="noopener">Ouvrir la lettre (PDF)</a></p>
+      <iframe class="cadre-lettre" src="{% url 'relances:document' relance.pk relance.document_id %}" title="Lettre de mise en demeure"></iframe>
+    </section>
+  {% endif %}
+
+  <section class="groupe-champs" aria-label="Envois préparés">
+    <h2>Ce qui partira</h2>
+    {% for a in r.apercu.envois %}{% include "relances/_apercu_envoi.html" %}{% endfor %}
+    {% if r.signalements %}<ul class="signalements">{% for s in r.signalements %}<li>Non préparé : {{ s }}</li>{% endfor %}</ul>{% endif %}
+  </section>
+
+  {% if a_confirmer %}
+    {% if not lettre_du_jour %}
+      <p class="alerte-bloc">La lettre n'est pas datée d'aujourd'hui : le délai écrit serait faux. Annulez-la, puis préparez-la de nouveau depuis la revue.</p>
+    {% endif %}
+    <form method="post" action="{% url 'relances:valider_mise_en_demeure' relance.pk %}" class="groupe-champs zone-mise-en-demeure">
+      {% csrf_token %}
+      <p class="aide">Lettre recommandée avec avis de réception via Pingen : envoi payant, au tarif Pingen en vigueur ; copie par e-mail si l'adresse est connue. Cette confirmation est propre à cette mise en demeure : elle ne fait jamais partie d'un lot.</p>
+      {% include "facturation/_confirmation.html" %}
+      <div class="actions-envoi">
+        <button type="submit" class="bouton bouton-principal">Envoyer la mise en demeure</button>
+      </div>
+    </form>
+    <form method="post" action="{% url 'relances:annuler' relance.pk %}">
+      {% csrf_token %}<button type="submit" class="bouton">Annuler cette mise en demeure</button>
+    </form>
+  {% elif relance.statut == "envoyee" %}
+    <section class="groupe-champs" id="avis">
+      <h2>Suivi du recommandé</h2>
+      <p>Envoyée le {{ relance.envoyee_le|date:"d/m/Y H:i" }} · numéro de suivi : <strong>{{ relance.numero_suivi|default:"—" }}</strong></p>
+      {% if relance.avis_reception_id %}
+        <p>Avis de réception rattaché : <a href="{% url 'relances:document' relance.pk relance.avis_reception_id %}" target="_blank" rel="noopener">{{ relance.avis_reception.nom_fichier }}</a></p>
+      {% else %}
+        <form method="post" action="{% url 'relances:avis_reception' relance.pk %}" enctype="multipart/form-data">
+          {% csrf_token %}
+          <label class="zone-depot{% if form_avis.fichier.errors %} champ-erreur{% endif %}" for="{{ form_avis.fichier.id_for_label }}" data-zone-depot>
+            <span class="zone-depot-titre">{{ form_avis.fichier.label }}</span>
+            <span class="aide">Déposez le scan ou touchez pour choisir le fichier.</span>
+            {{ form_avis.fichier }}
+            <span class="zone-depot-fichier" data-nom-fichier aria-live="polite"></span>
+          </label>
+          {% if form_avis.fichier.errors %}<ul class="erreurs">{% for e in form_avis.fichier.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+          <button type="submit" class="bouton bouton-principal">Rattacher l'avis de réception</button>
+        </form>
+      {% endif %}
+    </section>
+  {% endif %}
+  <p><a class="bouton" href="{% url 'relances:revue' %}?etape=4#mises-en-demeure">‹ Retour à la revue</a></p>
+{% endblock %}

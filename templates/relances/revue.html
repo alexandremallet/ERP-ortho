@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block titre %}Revue hebdomadaire{% endblock %}
+{% block contenu %}
+  {% include "paiements/_onglets.html" %}
+  <div class="entete-revue">
+    <h1>Revue hebdomadaire</h1>
+    <p class="etat-semaine">
+      Semaine du {{ etat.debut_semaine|date:"d/m/Y" }}
+      {% if etat.terminee %}<span class="badge badge-ok">Revue terminée</span>
+      {% else %}<span class="badge badge-attention">Revue à faire</span>{% endif %}
+      {% if tache %}<span class="discret">{{ tache.libelle }}{% if tache.echeance %} — échéance le {{ tache.echeance|date:"d/m/Y" }}{% endif %}{% if not tache.ouverte %} (close){% endif %}</span>{% endif %}
+    </p>
+  </div>
+
+  {% if rapport %}
+    <section class="groupe-champs rapport-import" aria-label="Rapport d'import du relevé">
+      <h2>Relevé {{ rapport.format }} importé, du {{ rapport.date_debut }} au {{ rapport.date_fin }}</h2>
+      <dl class="compteurs">
+        <div><dt>Opérations lues</dt><dd>{{ rapport.lues }}</dd></div>
+        <div><dt>Nouvelles</dt><dd>{{ rapport.nouvelles }}</dd></div>
+        <div><dt>Déjà connues</dt><dd>{{ rapport.deja_connues }}</dd></div>
+        <div><dt>Débits ignorés</dt><dd>{{ rapport.ignorees }}</dd></div>
+        <div><dt>À rapprocher</dt><dd>{{ rapport.a_rapprocher }}</dd></div>
+      </dl>
+    </section>
+  {% endif %}
+
+  <ol class="etapes-revue" aria-label="Étapes de la revue">
+    {% for e in etat.etapes %}
+      <li class="etape-revue{% if e.faite %} etape-faite{% endif %}{% if e.numero == suivante %} etape-suivante{% endif %}">
+        <a href="{% url 'relances:revue' %}?etape={{ e.numero }}" {% if e.numero == courante %}aria-current="step"{% endif %}>
+          <span class="etape-numero" aria-hidden="true">{{ e.numero }}</span>
+          <span class="etape-texte">
+            <span class="etape-libelle">{{ e.libelle }}</span>
+            <span class="etape-compteurs">
+              {% if e.numero == 1 %}{% if e.compteurs.releve_importe %}relevé de la semaine importé{% else %}aucun relevé cette semaine{% endif %}
+              {% elif e.numero == 2 %}{{ e.compteurs.lignes_a_rapprocher }} à rapprocher, dont {{ e.compteurs.avec_proposition }} avec proposition · {{ e.compteurs.a_expliquer }} à expliquer
+              {% elif e.numero == 3 %}{{ e.compteurs.cheques_hors_remise }} chèque(s) hors remise · {{ e.compteurs.remises_non_rapprochees }} remise(s) à rapprocher
+              {% elif e.numero == 4 %}{{ e.compteurs.relances_dues }} due(s), {{ e.compteurs.preparees }} préparée(s) · {{ e.compteurs.decisions }} décision(s)
+              {% else %}{{ e.compteurs.taches_appel }} appel(s) à passer{% endif %}
+            </span>
+            <span class="etape-etat">
+              {% if e.faite %}<span class="badge badge-ok">Faite</span>{% elif e.numero == suivante %}<span class="badge badge-suivante">À faire maintenant</span>{% else %}<span class="badge badge-attention">À faire</span>{% endif %}
+              {% if e.numero == 4 and not etat.releve_importe and not etat.force %}<span class="badge badge-alerte">verrouillée</span>{% endif %}
+              {% if e.numero == 4 and etat.force %}<span class="badge badge-attention">sans relevé</span>{% endif %}
+            </span>
+          </span>
+        </a>
+      </li>
+    {% endfor %}
+  </ol>
+
+  <section class="etape-detail" id="etape-{{ courante }}" aria-labelledby="titre-etape">
+    {% if courante == 1 %}{% include "relances/_etape_1.html" %}
+    {% elif courante == 2 %}{% include "relances/_etape_2.html" %}
+    {% elif courante == 3 %}{% include "relances/_etape_3.html" %}
+    {% elif courante == 4 %}{% include "relances/_etape_4.html" %}
+    {% else %}{% include "relances/_etape_5.html" %}{% endif %}
+  </section>
+{% endblock %}

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% load paiements_ecrans %}
+{% block titre %}Trop-perçus{% endblock %}
+{% block contenu %}
+  {% include "paiements/_onglets.html" %}
+  <h1>Trop-perçus</h1>
+  <p class="aide">Excédent d'un paiement sur les créances qu'il règle : à rembourser au payeur, ou à imputer sur une autre de ses créances ouvertes.</p>
+  <section>
+    <h2>À traiter ({{ a_traiter|length }})</h2>
+    {% for item in a_traiter %}
+      {% with t=item.trop_percu %}
+      <article class="carte-ligne" id="trop-percu-{{ t.pk }}">
+        <header class="carte-ligne-entete">
+          <span>Paiement n°{{ t.paiement.pk }} du {{ t.paiement.date|date:"d/m/Y" }} · {{ t.paiement.get_mode_display }}{% if t.paiement.payeur %} · {{ t.paiement.payeur }}{% endif %}</span>
+          <span class="nombre ligne-montant">{{ t.montant|euros }}</span>
+          {% badge_trop_percu t %}
+        </header>
+        <form method="post" action="{% url 'paiements:traiter_trop_percu' t.pk %}" class="form-trop-percu">
+          {% csrf_token %}
+          <fieldset class="choix">
+            <legend class="libelle">Traitement</legend>
+            <label class="libelle-case"><input type="radio" name="statut" value="rembourse" required><span>Remboursé au payeur</span></label>
+            <label class="libelle-case"><input type="radio" name="statut" value="impute"><span>Imputé sur la créance :</span></label>
+          </fieldset>
+          <label class="visuellement-cache" for="creance-{{ t.pk }}">Créance sur laquelle imputer</label>
+          <select name="creance" id="creance-{{ t.pk }}">
+            <option value="">— créance (pour une imputation) —</option>
+            {% for c in item.imputables %}<option value="{{ c.pk }}">{{ c.patient.reference }}{% if c.facture and c.facture.numero %} · {{ c.facture.numero }}{% endif %} · solde {{ c.solde|euros }}</option>{% endfor %}
+          </select>
+          <label class="visuellement-cache" for="note-tp-{{ t.pk }}">Note</label>
+          <input type="text" name="note" id="note-tp-{{ t.pk }}" maxlength="500" placeholder="Note (facultative)" autocomplete="off">
+          <button type="submit" class="bouton bouton-principal">Enregistrer</button>
+        </form>
+      </article>
+      {% endwith %}
+    {% empty %}
+      <p class="vide">Aucun trop-perçu à traiter.</p>
+    {% endfor %}
+  </section>
+  {% if traites %}
+    <section>
+      <h2>Traités récemment</h2>
+      <table class="tableau tableau-compact">
+        <thead><tr><th>Traité le</th><th>Paiement</th><th>Traitement</th><th>Note</th><th class="nombre">Montant</th></tr></thead>
+        <tbody>{% for t in traites %}<tr><td>{{ t.traite_le|date:"d/m/Y" }}</td><td>n°{{ t.paiement_id }} du {{ t.paiement.date|date:"d/m/Y" }}</td><td>{% badge_trop_percu t %}</td><td>{{ t.note }}</td><td class="nombre">{{ t.montant|euros }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </section>
+  {% endif %}
+{% endblock %}

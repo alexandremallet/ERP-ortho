@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% load paiements_ecrans %}
+{% block titre %}Créances CPAM en retard{% endblock %}
+{% block contenu %}
+  {% include "paiements/_onglets.html" %}
+  <h1>Créances CPAM en retard</h1>
+  <p class="aide">Une créance CPAM encore ouverte {{ delai }} jours après l'acte ouvre une tâche « vérifier dans Soins 2000 » (délai réglé dans les <a href="{% url 'paiements:parametres' %}">paramètres des paiements</a>). Elle se clôt d'elle-même au rapprochement du virement CPAM.</p>
+  <section>
+    <h2>À vérifier dans Soins 2000 ({{ en_retard|length }})</h2>
+    {% if en_retard %}
+      <table class="tableau tableau-compact">
+        <thead><tr><th>Patient</th><th>Acte du</th><th class="nombre">Ancienneté</th><th class="nombre">Attendu</th><th>Vérification</th></tr></thead>
+        <tbody>
+          {% for l in en_retard %}
+            <tr>
+              <td><a href="{% url 'actes:acte' l.creance.acte_id %}">{{ l.creance.patient.reference }}</a></td>
+              <td>{{ l.creance.acte.date|date:"d/m/Y" }}</td>
+              <td class="nombre">{{ l.anciennete }} j</td>
+              <td class="nombre">{{ l.creance.solde|euros }}</td>
+              <td>{% if l.tache %}
+                <form method="post" action="{% url 'paiements:cpam_verifiee' l.tache.pk %}">{% csrf_token %}<button type="submit" class="bouton">Vérifié dans Soins 2000</button></form>
+              {% else %}<span class="badge badge-ok">vérifiée</span>{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="vide">Aucune créance CPAM en retard.</p>
+    {% endif %}
+  </section>
+  <section>
+    <h2>Toutes les créances CPAM ouvertes ({{ lignes|length }})</h2>
+    {% if lignes %}
+      <table class="tableau tableau-compact">
+        <thead><tr><th>Patient</th><th>Acte du</th><th class="nombre">Ancienneté</th><th class="nombre">Attendu</th></tr></thead>
+        <tbody>{% for l in lignes %}<tr><td>{{ l.creance.patient.reference }}</td><td>{{ l.creance.acte.date|date:"d/m/Y" }}</td><td class="nombre">{{ l.anciennete }} j{% if l.en_retard %} <span class="badge badge-alerte">en retard</span>{% endif %}</td><td class="nombre">{{ l.creance.solde|euros }}</td></tr>{% endfor %}</tbody>
+      </table>
+    {% else %}
+      <p class="vide">Aucune créance CPAM ouverte.</p>
+    {% endif %}
+  </section>
+{% endblock %}

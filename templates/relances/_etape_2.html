@@ -1,0 +1,92 @@
+{% load paiements_ecrans %}
+<h2 id="titre-etape">2. Valider les rapprochements</h2>
+<p class="aide">Rien n'est rapproché sans votre validation. La proposition en tête est la meilleure : « Valider » l'enregistre d'un clic. Sinon, rapprochez à la main (paiement partiel, trop-perçu), rangez la ligne dans la file « à expliquer », ou ignorez-la avec une note.</p>
+
+<section id="propositions" aria-labelledby="titre-propositions">
+  <h3 id="titre-propositions">Lignes avec une proposition ({{ avec_proposition|length }})</h3>
+  {% for item in avec_proposition %}
+    {% with ligne=item.ligne %}
+    <article class="carte-ligne" id="ligne-{{ ligne.pk }}">
+      <header class="carte-ligne-entete">
+        <span class="ligne-date">{{ ligne.date|date:"d/m/Y" }}</span>
+        <span class="ligne-libelle">{{ ligne.libelle }}</span>
+        <span class="nombre ligne-montant">{{ ligne.montant|euros }}</span>
+      </header>
+      {% for p in item.propositions %}
+        <div class="proposition{% if forloop.first %} proposition-tete{% endif %}">
+          <div class="proposition-entete">
+            <span class="badge {% if p.type == 'cpam_groupee' %}badge-deplacement{% elif p.type == 'remise_cheques' %}badge-attente{% else %}badge-ok{% endif %}">{{ p.type|libelle_proposition }}</span>
+            {% if forloop.first %}<span class="discret">proposée en tête</span>{% endif %}
+            <span class="proposition-explication">{{ p.explication }}</span>
+          </div>
+          {% if p.remise %}
+            <p>Remise de chèques n°{{ p.remise.pk }} du {{ p.remise.date|date:"d/m/Y" }} — total {{ p.total|euros }}</p>
+          {% else %}
+            <table class="tableau tableau-compact">
+              <thead><tr><th>Patient</th><th>Facture</th><th>Débiteur</th><th>Depuis le</th><th class="nombre">Solde</th></tr></thead>
+              <tbody>
+                {% for c in p.creances %}
+                  <tr>
+                    <td>{{ c.patient.reference }}</td>
+                    <td>{% if c.facture and c.facture.numero %}{{ c.facture.numero }}{% else %}<span class="discret">acte n°{{ c.acte_id }}</span>{% endif %}</td>
+                    <td>{{ c.get_debiteur_display }}{% if c.payeur %} · {{ c.payeur }}{% endif %}</td>
+                    <td>{{ c.date_origine|date:"d/m/Y" }}</td>
+                    <td class="nombre">{{ c.solde|euros }}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+              <tfoot><tr><th colspan="4">Total ({{ p.creances|length }} créance{{ p.creances|length|pluralize }})</th><th class="nombre">{{ p.total|euros }}</th></tr></tfoot>
+            </table>
+          {% endif %}
+          <form method="post" action="{% url 'paiements:valider' ligne.pk %}" class="form-valider">
+            {% csrf_token %}
+            <input type="hidden" name="proposition" value="{{ p.identifiant }}">
+            <button type="submit" class="bouton {% if forloop.first %}bouton-principal{% endif %}">Valider{% if not forloop.first %} cette proposition{% endif %}</button>
+          </form>
+        </div>
+      {% endfor %}
+      {% include "relances/_actions_ligne.html" %}
+    </article>
+    {% endwith %}
+  {% empty %}
+    <p class="vide">Aucune proposition en attente.</p>
+  {% endfor %}
+</section>
+
+<section id="a-expliquer" aria-labelledby="titre-a-expliquer">
+  <h3 id="titre-a-expliquer">File « à expliquer » ({{ file_a_expliquer|length }})</h3>
+  <p class="aide">Lignes sans correspondance, ou classées à expliquer : un virement sans référence, un paiement groupé inattendu… Rapprochez-les à la main dès que vous savez à quoi elles correspondent.</p>
+  {% for ligne in file_a_expliquer %}
+    <article class="carte-ligne carte-ligne-expliquer" id="ligne-{{ ligne.pk }}">
+      <header class="carte-ligne-entete">
+        <span class="ligne-date">{{ ligne.date|date:"d/m/Y" }}</span>
+        <span class="ligne-libelle">{{ ligne.libelle }}</span>
+        <span class="nombre ligne-montant">{{ ligne.montant|euros }}</span>
+        {% badge_ligne ligne %}
+      </header>
+      {% if ligne.note %}<p class="discret">Note : {{ ligne.note }}</p>{% endif %}
+      {% include "relances/_actions_ligne.html" %}
+    </article>
+  {% empty %}
+    <p class="vide">Rien à expliquer.</p>
+  {% endfor %}
+</section>
+
+<details class="lignes-ignorees">
+  <summary>Lignes ignorées ({{ ignorees|length }})</summary>
+  {% for ligne in ignorees %}
+    <div class="ligne-ignoree" id="ligne-{{ ligne.pk }}">
+      <span>{{ ligne.date|date:"d/m/Y" }}</span>
+      <span class="ligne-libelle">{{ ligne.libelle }}</span>
+      <span class="nombre">{{ ligne.montant|euros }}</span>
+      <span class="discret">{{ ligne.note }}</span>
+      <form method="post" action="{% url 'paiements:remettre' ligne.pk %}">
+        {% csrf_token %}<button type="submit" class="bouton">Remettre à rapprocher</button>
+      </form>
+    </div>
+  {% empty %}
+    <p class="vide">Aucune ligne ignorée.</p>
+  {% endfor %}
+</details>
+
+<p class="suite-etape"><a class="bouton{% if etat.etapes.1.faite %} bouton-principal{% endif %}" href="{% url 'relances:revue' %}?etape=3">Étape suivante : chèques ›</a></p>

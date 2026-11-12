@@ -1,0 +1,13 @@
+{% load static %}<link rel="stylesheet" href="{% static 'css/actes.css' %}"><link rel="stylesheet" href="{% static 'css/facturation.css' %}"><link rel="stylesheet" href="{% static 'css/paiements.css' %}"><script src="{% static 'js/paiements.js' %}" defer></script>
+{# base.html n'a pas de bloc d'en-tête : feuilles de style et script chargés ici (badges, nombres et confirmations repris des actes et de la facturation). #}
+<nav class="onglets" aria-label="Paiements et relances">
+  <a class="onglet" href="{% url 'relances:revue' %}" {% if onglet == "revue" %}aria-current="page"{% endif %}>Revue hebdomadaire</a>
+  <a class="onglet" href="{% url 'paiements:creances' %}" {% if onglet == "creances" %}aria-current="page"{% endif %}>Créances</a>
+  <a class="onglet" href="{% url 'paiements:encaissements' %}" {% if onglet == "encaissements" %}aria-current="page"{% endif %}>Encaissements</a>
+  <a class="onglet" href="{% url 'paiements:paiements' %}" {% if onglet == "paiements" %}aria-current="page"{% endif %}>Paiements</a>
+  <a class="onglet" href="{% url 'paiements:trop_percus' %}" {% if onglet == "trop_percus" %}aria-current="page"{% endif %}>Trop-perçus</a>
+  <a class="onglet" href="{% url 'paiements:cpam' %}" {% if onglet == "cpam" %}aria-current="page"{% endif %}>CPAM en retard</a>
+  <a class="onglet" href="{% url 'paiements:releves' %}" {% if onglet == "releves" %}aria-current="page"{% endif %}>Relevés</a>
+  <a class="onglet" href="{% url 'paiements:parametres' %}" {% if onglet == "parametres_paiements" %}aria-current="page"{% endif %}>Réglages paiements</a>
+  <a class="onglet" href="{% url 'relances:parametres' %}" {% if onglet == "parametres" %}aria-current="page"{% endif %}>Réglages relances</a>
+</nav>

@@ -1,0 +1,192 @@
+{% load paiements_ecrans relances_ecrans %}
+<h2 id="titre-etape">4. Valider les relances dues</h2>
+{% if not deverrouillee %}
+  <div class="alerte-bloc verrou-relances" role="status">
+    <p><strong>Étape verrouillée tant que le relevé de la semaine n'est pas importé : un virement de la semaine annule la relance.</strong>
+      {{ etat.etapes.3.compteurs.relances_dues }} relance(s) attendent.</p>
+    <a class="bouton bouton-principal" href="{% url 'relances:revue' %}?etape=1">Importer le relevé (étape 1)</a>
+    <a class="bouton" href="{% url 'relances:forcer' %}">Continuer sans relevé…</a>
+  </div>
+{% else %}
+  {% if etat.force %}<p class="alerte-bloc">Relances proposées <strong>sans relevé de la semaine</strong> (choix confirmé) : vérifiez qu'aucun paiement récent n'est attendu.</p>{% endif %}
+  <p class="aide">Les relances se valident par lot. Cochez les destinataires (le payeur, ou le représentant légal sous mesure de protection, est coché d'office) et les canaux, puis « Préparer » : rien ne part. Relisez chaque message, puis « Valider le lot ». Les mises en demeure se valident à part.</p>
+
+  <section id="a-preparer" aria-labelledby="titre-a-preparer">
+    <h3 id="titre-a-preparer">Relances à préparer ({{ a_preparer|length }})</h3>
+    {% if a_preparer %}
+      <form method="post" action="{% url 'relances:preparer' %}">
+        {% csrf_token %}
+        {% for item in a_preparer %}
+          {% with due=item.due f=item.due.facture %}
+          <article class="carte-relance" id="due-{{ f.pk }}">
+            <header class="carte-relance-entete">
+              <label class="libelle-case">
+                <input type="checkbox" name="relances_a_preparer" value="{{ item.jeton }}" checked>
+                <span><strong>{{ due.code|libelle_etape }}</strong>{% if due.etape.ton %} <span class="discret">(ton {{ due.etape.ton }})</span>{% endif %} — facture <a href="{% url 'facturation:facture' f.pk %}">{{ f.numero }}</a> — {{ f.nom_affiche }}</span>
+              </label>
+              <span class="nombre ligne-montant">{{ due.montant|euros }}</span>
+            </header>
+            <p class="faits-relance">
+              Due le {{ due.date_due|date:"d/m/Y" }}{% if due.retard_jours %} · <span class="badge badge-attention">{{ due.retard_jours }} jour{{ due.retard_jours|pluralize }} de retard</span>{% endif %}
+              · facture du {{ f.date_emission|date:"d/m/Y" }}, {{ f.total|euros }}{% if due.montant != f.total %} · <strong>solde seul relancé</strong>{% endif %}
+              {% if due.tache_appel %} · une tâche d'appel au payeur sera ouverte{% endif %}
+            </p>
+            <fieldset class="destinataires">
+              <legend>Destinataires</legend>
+              {% for o in item.destinataires %}
+                <div class="destinataire">
+                  <label class="libelle-case">
+                    <input type="checkbox" name="dest_{{ f.pk }}" value="{{ o.d.identifiant }}" {% if o.d.coche %}checked{% endif %}>
+                    <span><strong>{{ o.d.libelle }}</strong>{% if not o.d.contact %} <span class="discret">{{ o.d.email|default:"sans e-mail de facturation" }}</span>{% endif %}{% for role in o.d.roles %} · {{ role|libelle_role }}{% empty %} · destinataire de la facture{% endfor %}{% if o.d.coche %} <span class="badge badge-ok">par défaut</span>{% endif %}</span>
+                  </label>
+                  <div class="canaux">
+                    {% for canal, coche in o.canaux %}
+                      <label class="libelle-case canal">
+                        <input type="checkbox" name="canal_{{ f.pk }}_{{ o.d.identifiant }}" value="{{ canal }}" {% if coche %}checked{% endif %}>
+                        <span>{{ canal|libelle_canal }}{% if not coche %} <span class="discret">(hors calendrier)</span>{% endif %}</span>
+                      </label>
+                    {% empty %}
+                      <span class="badge badge-alerte">aucune coordonnée pour cette étape</span>
+                    {% endfor %}
+                  </div>
+                </div>
+              {% endfor %}
+            </fieldset>
+            <p class="actions-secondaires"><a href="{% url 'relances:contester' f.pk %}">Le payeur conteste la facture…</a></p>
+          </article>
+          {% endwith %}
+        {% endfor %}
+        <div class="actions-envoi">
+          <button type="submit" class="bouton bouton-principal">Préparer les relances cochées</button>
+          <span class="aide">Rien ne part : vous relirez chaque message avant de valider le lot.</span>
+        </div>
+      </form>
+    {% else %}
+      <p class="vide">Aucune relance à préparer.</p>
+    {% endif %}
+  </section>
+
+  <section id="a-valider" aria-labelledby="titre-a-valider">
+    <h3 id="titre-a-valider">Relances préparées, à valider ({{ preparees|length }})</h3>
+    {% if erreur_lot %}<p class="alerte-bloc" role="alert">{{ erreur_lot }}</p>{% endif %}
+    {% if preparees %}
+      <form method="post" action="{% url 'relances:valider_lot' %}" id="form-lot">
+        {% csrf_token %}
+        {% for item in preparees %}
+          {% with r=item.relance %}
+          <article class="carte-relance" id="relance-{{ r.pk }}">
+            <header class="carte-relance-entete">
+              <label class="libelle-case">
+                <input type="checkbox" name="relances" value="{{ r.pk }}" {% if coches is None or r.pk|stringformat:"s" in coches %}checked{% endif %}>
+                <span><strong>{{ r.etape|libelle_etape }}</strong> — facture {{ r.facture.numero }} — {{ r.facture.nom_affiche }} {% badge_relance r %}</span>
+              </label>
+              <span class="nombre ligne-montant">{{ r.montant|euros }}</span>
+            </header>
+            <p class="discret">Destinataires choisis : {% for c in item.destinataires %}{{ c }}{% if not forloop.last %}, {% endif %}{% empty %}{{ item.apercu.etablissement|default:"établissement" }}{% endfor %}{% if r.tache_appel_id %} · tâche d'appel ouverte (étape 5){% endif %}</p>
+            {% for a in item.apercu.envois %}
+              {% include "relances/_apercu_envoi.html" with relance=r %}
+            {% endfor %}
+            {% if item.signalements %}
+              <ul class="signalements">{% for s in item.signalements %}<li>Non préparé : {{ s }}</li>{% endfor %}</ul>
+            {% endif %}
+            <p class="actions-secondaires"><button type="submit" class="bouton" form="annuler-{{ r.pk }}">Annuler cette relance</button></p>
+          </article>
+          {% endwith %}
+        {% endfor %}
+        {% include "facturation/_confirmation.html" with form=form_lot %}
+        <div class="actions-envoi">
+          <button type="submit" class="bouton bouton-principal">Valider le lot</button>
+          <span class="aide">Seules les relances cochées partent, à leurs seuls destinataires.</span>
+        </div>
+      </form>
+      {% for item in preparees %}
+        <form method="post" action="{% url 'relances:annuler' item.relance.pk %}" id="annuler-{{ item.relance.pk }}" hidden>{% csrf_token %}</form>
+      {% endfor %}
+    {% else %}
+      <p class="vide">Aucune relance préparée.</p>
+    {% endif %}
+    {% if en_attente_reseau %}
+      <h4>Validées, en attente du réseau</h4>
+      <ul>{% for item in en_attente_reseau %}<li>{{ item.relance.etape|libelle_etape }} — facture {{ item.relance.facture.numero }} {% badge_relance item.relance %}</li>{% endfor %}</ul>
+    {% endif %}
+  </section>
+
+  <section id="mises-en-demeure" aria-labelledby="titre-med" class="zone-mise-en-demeure">
+    <h3 id="titre-med">Mises en demeure</h3>
+    <p class="aide">Hors lot, chacune avec sa propre confirmation. Envoi en lettre recommandée avec avis de réception via Pingen : un envoi payant, au tarif Pingen en vigueur. Destinataire : le payeur ou le représentant légal.</p>
+    {% for item in med_a_preparer %}
+      {% with due=item.due f=item.due.facture %}
+      <article class="carte-relance">
+        <header class="carte-relance-entete">
+          <span><strong>Mise en demeure à préparer</strong> — facture <a href="{% url 'facturation:facture' f.pk %}">{{ f.numero }}</a> — {{ f.nom_affiche }}</span>
+          <span class="nombre ligne-montant">{{ due.montant|euros }}</span>
+        </header>
+        <p class="faits-relance">Due le {{ due.date_due|date:"d/m/Y" }}{% if due.retard_jours %} · {{ due.retard_jours }} jour{{ due.retard_jours|pluralize }} de retard{% endif %}</p>
+        <form method="post" action="{% url 'relances:preparer_mise_en_demeure' f.pk %}">
+          {% csrf_token %}
+          <fieldset class="destinataires">
+            <legend>Destinataire</legend>
+            {% for d in item.destinataires %}
+              <label class="libelle-case">
+                <input type="radio" name="destinataire" value="{{ d.identifiant }}" {% if d.coche %}checked{% endif %}>
+                <span><strong>{{ d.libelle }}</strong>{% for role in d.roles %} · {{ role|libelle_role }}{% endfor %}{% if not d.joignable %} <span class="badge badge-alerte">sans adresse postale</span>{% endif %}</span>
+              </label>
+            {% empty %}
+              <span class="badge badge-alerte">aucun payeur ni représentant légal</span>
+            {% endfor %}
+          </fieldset>
+          <button type="submit" class="bouton bouton-principal">Préparer la mise en demeure</button>
+          <span class="aide">Rien ne part : la lettre s'affiche ensuite pour relecture et confirmation.</span>
+        </form>
+        <p class="actions-secondaires"><a href="{% url 'relances:contester' f.pk %}">Le payeur conteste la facture…</a></p>
+      </article>
+      {% endwith %}
+    {% endfor %}
+    {% for r in med_preparees %}
+      <article class="carte-relance">
+        <header class="carte-relance-entete">
+          <span><strong>Mise en demeure préparée</strong> — facture {{ r.facture.numero }} — {{ r.facture.nom_affiche }} {% badge_relance r %}</span>
+          <span class="nombre ligne-montant">{{ r.montant|euros }}</span>
+        </header>
+        <a class="bouton bouton-principal" href="{% url 'relances:mise_en_demeure' r.pk %}">Relire la lettre et confirmer l'envoi</a>
+      </article>
+    {% endfor %}
+    {% for r in med_envoyees %}
+      <article class="carte-relance">
+        <header class="carte-relance-entete">
+          <span><strong>Mise en demeure envoyée</strong> le {{ r.envoyee_le|date:"d/m/Y" }} — facture {{ r.facture.numero }} — {{ r.facture.nom_affiche }}</span>
+          <span class="nombre">{{ r.montant|euros }}</span>
+        </header>
+        <p>Numéro de suivi : <strong>{{ r.numero_suivi|default:"—" }}</strong>{% if r.date_limite %} · paiement attendu au plus tard le {{ r.date_limite|date:"d/m/Y" }}{% endif %}
+          · avis de réception : {% if r.avis_reception_id %}<a href="{% url 'relances:document' r.pk r.avis_reception_id %}" target="_blank" rel="noopener">rattaché</a>{% else %}<a href="{% url 'relances:mise_en_demeure' r.pk %}#avis">à ajouter</a>{% endif %}</p>
+      </article>
+    {% endfor %}
+    {% if not med_a_preparer and not med_preparees and not med_envoyees %}<p class="vide">Aucune mise en demeure en cours.</p>{% endif %}
+  </section>
+
+  <section id="decisions" aria-labelledby="titre-decisions">
+    <h3 id="titre-decisions">Décisions ({{ decisions|length }})</h3>
+    {% for d in decisions %}
+      <article class="carte-relance carte-decision">
+        <header class="carte-relance-entete">
+          <span><strong>Facture {% if d.url_facture %}<a href="{{ d.url_facture }}">{{ d.facture.numero }}</a>{% else %}{{ d.facture.numero }}{% endif %}</strong> — {{ d.facture.nom_affiche }}</span>
+          <span class="nombre ligne-montant">{{ d.montant|euros }}</span>
+        </header>
+        <ul class="motifs-decision">{% for m in d.motifs %}<li>{{ m|libelle_decision }}</li>{% endfor %}</ul>
+        {% if d.contestee and d.suivi.motif_contestation %}<p class="discret">Motif de la contestation : {{ d.suivi.motif_contestation }}</p>{% endif %}
+        <div class="actions-ligne">
+          {% if d.contestee %}
+            <form method="post" action="{% url 'relances:lever_contestation' d.facture.pk %}">{% csrf_token %}<button type="submit" class="bouton">Lever la contestation</button></form>
+          {% else %}
+            <a class="bouton" href="{% url 'relances:contester' d.facture.pk %}">Contester…</a>
+          {% endif %}
+          {% if d.decidable %}<a class="bouton bouton-principal" href="{% url 'relances:decider' d.facture.pk %}">Décider : abandon ou action en justice…</a>{% endif %}
+          <form method="post" action="{% url 'relances:exporter_dossier' d.facture.pk %}">{% csrf_token %}<button type="submit" class="bouton">Exporter le dossier (zip)</button></form>
+        </div>
+      </article>
+    {% empty %}
+      <p class="vide">Aucune décision à prendre.</p>
+    {% endfor %}
+  </section>
+{% endif %}
+<p class="suite-etape"><a class="bouton{% if etat.etapes.3.faite %} bouton-principal{% endif %}" href="{% url 'relances:revue' %}?etape=5">Étape suivante : appels ›</a></p>
