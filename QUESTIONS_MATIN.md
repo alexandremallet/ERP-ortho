@@ -87,11 +87,15 @@ j'applique la décision et je déplace la question dans « Traitées ».
   l'ancien lieu).
 - **Recommandation.** Garder les trois. Fichier : `apps/referentiels/views.py`.
 
-### Q8 quater — Le module « Demandes » (brief §6.2) n'est dans aucun lot du §12
-- **Contexte.** Saisie rapide d'une demande, bilans en attente par lieu, e-mail d'annonce de
-  visite à l'établissement : le §12 ne les rattache à aucun lot (la photo d'agenda est au lot 9).
-- **Recommandation.** Les traiter après le lot 5, car l'e-mail d'annonce liste les pièces à
-  préparer et s'appuie sur le contrôle des ordonnances.
+### Q8 quater — Module « Demandes » (brief §6.2) : fait cette nuit, trois points à valider
+- **Contexte.** Le §12 ne rattachait ce module à aucun lot ; je l'ai traité après le lot 5.
+- **Dotation globale.** Dans un lieu en dotation globale, l'e-mail d'annonce ne demande ni
+  carte Vitale ni coordonnées du payeur, puisque l'établissement paie. D'accord ?
+- **Rapprochement ordonnance ↔ demande.** Une ordonnance importée depuis l'écran des
+  ordonnances (et non depuis la demande) n'est pas rattachée d'office à la demande du même
+  patient. Faut-il le faire automatiquement ?
+- **Textes de l'annonce.** Rédigés par moi, modifiables dans les paramètres.
+- Fichiers : `apps/actes/demandes.py`, `templates/actes/annonce_visite.html`.
 
 ### Q8 quinquies — Ordonnances : une incohérence du brief et deux règles manquantes
 - **Incohérence.** Le courrier demande une ordonnance de régularisation datée du jour où le
