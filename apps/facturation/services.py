@@ -664,8 +664,9 @@ def preparer_envoi(facture: Facture) -> Envoi | None:
 
         taches.ouvrir(
             Tache.Type.COORDONNEES_MANQUANTES,
-            f"Obtenir auprès de l'établissement l'e-mail ou l'adresse postale du payeur "
-            f"{contact} ({facture})",
+            # Sans le nom du payeur : il porte souvent celui du patient.
+            f"Obtenir auprès de l'établissement l'e-mail ou l'adresse postale d'un payeur "
+            f"({facture})",
             cle=cle_payeur(contact.pk), objet=contact, url_cible=_url_contact(contact),
             rouvrir=True,
         )

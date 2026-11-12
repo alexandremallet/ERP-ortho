@@ -262,16 +262,14 @@ def etape_1_mise_en_place(m: Monde):
         compteur = rapport.onglets[onglet]
         assert compteur.doublons >= 1 and compteur.crees + compteur.doublons + compteur.ecartes \
             == compteur.lues
-    # Les deux lignes piégées du jeu sont écartées… et une troisième : le jeu fictif date
-    # le décès d'un patient de 2026 (jusqu'en septembre), « dans le futur » au 01/03/2026.
-    # Écart du jeu fictif, montré par test_jeu_fictif_importable_a_la_date_du_scenario.
+    # Seules les deux lignes piégées du jeu sont écartées (date illisible, lieu inconnu).
     ecartees = [l.motif for l in rapport.filtrer(onglet=importation.PATIENTS,
                                                  niveau=importation.ECARTE)]
-    assert len(ecartees) == 3 and any("Date_Deces" in motif for motif in ecartees)
-    assert Patient.objects.count() == len(jeu.patients) - 1
+    assert len(ecartees) == 2 and not any("Date_Deces" in motif for motif in ecartees)
+    assert Patient.objects.count() == len(jeu.patients)
     second = importation.importer(**arguments)
     assert all(c.crees == 0 and c.completes == 0 for c in second.onglets.values())
-    assert Patient.objects.count() == len(jeu.patients) - 1
+    assert Patient.objects.count() == len(jeu.patients)
 
     # L'EHPAD importé, hors dotation : sa distance se complète une fois pour toutes.
     ehpad = Lieu.objects.get(nom_simple="Quatre Vents")
@@ -944,11 +942,6 @@ def _socle_minimal(horloge, jour=date(2026, 3, 2)):
     return Nomenclature.objects.get(code=CODE_BILAN)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "apps/referentiels/fictif.py, generer() : la date de décès du jeu est tirée en 2026 "
-    "(date(2026, randint(1, 9), …)), donc « dans le futur » pour une horloge antérieure à "
-    "septembre 2026 ; importée au 01/03/2026, la ligne du patient est écartée en plus des "
-    "deux lignes piégées. Le jeu fictif dépend de la date réelle."))
 def test_jeu_fictif_importable_a_la_date_du_scenario():
     csv = fictif.lignes_csv(fictif.generer(7), avec_doublons=True)
     rapport = importation.importer(
@@ -993,13 +986,6 @@ def test_virement_d_une_facture_a_plusieurs_actes_trouve_sa_facture(horloge, uti
     assert any(set(p.factures) == {facture} for p in rapprochement.propositions(ligne))
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "apps/referentiels/coordonnees.py l. 72 (« Obtenir l'e-mail ou l'adresse postale du "
-    "payeur {contact} ») et apps/facturation/services.py l. 667 (preparer_envoi) : le "
-    "libellé de la tâche cite le payeur, qui porte le plus souvent le nom de famille du "
-    "patient (enfant, conjoint) ; la liste « à faire » s'affiche à l'accueil, et les autres "
-    "tâches s'interdisent tout nom de patient (apps/facturation/creances.py, "
-    "libelle_tache_facturer). Même cas dans le jeu fictif (aidants A5 et A6)."))
 def test_tache_coordonnees_du_payeur_sans_nom_de_patient(horloge):
     _socle_minimal(horloge)
     lieu = Lieu.objects.create(nom_affichage="Résidence fictive des Coordonnées")

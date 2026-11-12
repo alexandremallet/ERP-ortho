@@ -69,7 +69,9 @@ def verifier_contact(contact: Contact) -> None:
     regles = (
         (cle_payeur(contact.pk), Tache.Type.COORDONNEES_MANQUANTES,
          payeur and not contact.joignable_comme_payeur,
-         f"Obtenir l'e-mail ou l'adresse postale du payeur {contact}"),
+         # Sans le nom : un payeur porte souvent celui du patient, et la liste des tâches
+         # s'affiche à l'accueil. La tâche mène à la fiche du contact.
+         "Obtenir l'e-mail ou l'adresse postale d'un payeur"),
         (cle_medecin(contact.pk), Tache.Type.COORDONNEES_MANQUANTES,
          medecin and not contact.joignable_comme_medecin,
          f"Obtenir l'e-mail ou l'adresse Apicrypt du Dr {contact}"),

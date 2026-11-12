@@ -58,7 +58,10 @@ def test_libelle_sans_nom_de_patient(patient):
     assert len(libelles) == 3
     for libelle in libelles:
         assert "patientfictif" not in libelle.lower() and "odette" not in libelle.lower()
-    assert any(str(payeur) in l for l in libelles)
+    # Le payeur porte souvent le nom du patient : son nom ne figure pas non plus dans le
+    # libellé ; la tâche mène à sa fiche.
+    assert not any(str(payeur) in l for l in libelles)
+    assert any("payeur" in l for l in libelles)
 
 
 def test_payeur_par_defaut_sans_role_payeur_compte_aussi(patient):

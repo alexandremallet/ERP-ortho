@@ -368,14 +368,9 @@ def test_menu_mene_a_chaque_module(utilisateur, client, horloge_fixe):
     for lien in liens:
         assert connecte.get(lien).status_code == 200, lien
     modules = {resolve(lien).namespace for lien in liens}
-    assert modules >= MODULES - {"paiements"}, MODULES - modules
+    assert modules >= MODULES, MODULES - modules
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "templates/base.html : aucun lien du menu vers le module paiements ; ses écrans "
-    "« Créances », « Encaissements » (qui remplacent l'onglet COMPTES, brief §6.6 Vues), "
-    "« Paiements », « Trop-perçus » et « CPAM en retard » ne sont liés que depuis leurs "
-    "propres onglets (templates/paiements/_onglets.html) : inatteignables sans taper l'URL."))
 def test_menu_a_un_lien_vers_les_paiements(utilisateur, client, horloge_fixe):
     connecte = _connecter(client, utilisateur)
     html = connecte.get(reverse("socle:accueil")).content.decode()

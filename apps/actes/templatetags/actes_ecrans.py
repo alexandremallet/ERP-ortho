@@ -10,6 +10,7 @@ from decimal import Decimal
 from django import template
 from django.utils.formats import number_format
 from django.utils.html import format_html
+from django.utils.safestring import mark_safe
 
 from ..forms import rendre_champ_acte, rendre_note, rendre_nouvelle_note
 from ..models import CircuitFacturation
@@ -43,8 +44,8 @@ def euros(valeur):
 @register.simple_tag
 def pastille_circuit(circuit):
     if not circuit:
-        return format_html('<span class="pastille pastille-vide">?</span> '
-                           '<span class="circuit-libelle">Circuit non calculé</span>')
+        return mark_safe('<span class="pastille pastille-vide">?</span> '
+                         '<span class="circuit-libelle">Circuit non calculé</span>')
     libelle = CircuitFacturation(circuit).label
     return format_html(
         '<span class="pastille pastille-{0}" aria-hidden="true">{0}</span> '

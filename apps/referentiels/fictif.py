@@ -291,7 +291,8 @@ def generer(graine: int = 1) -> JeuFictif:
     protege.liens.append(LienFictif("T1", RoleContact.REPRESENTANT_LEGAL))
     protege.liens.append(LienFictif("T1", RoleContact.PAYEUR, payeur_par_defaut=True))
     decede = patients[10]
-    decede.champs["date_deces"] = date(2026, r.randint(1, 9), r.randint(1, 28))
+    # Année passée fixe : le jeu reste importable quelle que soit la date du jour.
+    decede.champs["date_deces"] = date(2025, r.randint(1, 9), r.randint(1, 28))
 
     # Aidants : payeurs par défaut avec et sans coordonnées ; certains référents familiaux.
     beneficiaires = [patients[i] for i in (0, 3, 15, 19, 23, 24)]
