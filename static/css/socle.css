@@ -90,6 +90,21 @@ input[type="checkbox"], input[type="radio"] { width: 28px; height: 28px; margin:
   border-radius: var(--rayon); text-decoration: none; color: var(--texte);
 }
 .navigation a[aria-current="page"] { background: var(--gris-important); font-weight: 600; }
+/* Liens secondaires repliés, pour que la barre tienne sur une ligne à 1440 px. */
+.menu-plus { position: relative; }
+.menu-plus > summary {
+  min-height: var(--cible); padding: 0 16px; display: inline-flex; align-items: center;
+  border-radius: var(--rayon); cursor: pointer; list-style: none; color: var(--texte);
+}
+.menu-plus > summary::-webkit-details-marker { display: none; }
+.menu-plus > summary::after { content: " ▾"; white-space: pre; }
+.menu-plus[open] > summary { background: var(--gris-important); }
+.menu-plus-liens {
+  position: absolute; z-index: 20; top: 100%; left: 0; min-width: 240px;
+  display: flex; flex-direction: column; gap: 4px; padding: 8px;
+  background: #fff; border: 1px solid #c9ced6; border-radius: var(--rayon);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .12);
+}
 .utilisateur { color: var(--texte-doux); }
 .barre form { margin: 0; }
 

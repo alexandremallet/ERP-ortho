@@ -21,19 +21,27 @@
     <nav class="navigation" aria-label="Navigation principale">
       {% url 'socle:accueil' as u_accueil %}{% url 'socle:taches' as u_taches %}
       {% url 'socle:parametres' as u_parametres %}{% url 'socle:journal' as u_journal %}
+      {% url 'actes:visites' as u_visites %}{% url 'bilans:liste' as u_bilans %}
+      {% url 'ordonnances:liste' as u_ordonnances %}{% url 'facturation:tableau' as u_facturation %}
+      {% url 'relances:revue' as u_revue %}{% url 'soins2000:liste' as u_soins2000 %}
+      {% url 'referentiels:contacts' as u_contacts %}{% url 'referentiels:medecins_a_appeler' as u_medecins %}
       <a href="{{ u_accueil }}" {% if request.path == u_accueil %}aria-current="page"{% endif %}>Accueil</a>
       <a href="{{ u_taches }}" {% if request.path == u_taches %}aria-current="page"{% endif %}>Tâches</a>
-      {% url 'actes:visites' as u_visites %}
       <a href="{{ u_visites }}" {% if u_visites in request.path %}aria-current="page"{% endif %}>Visites</a>
-      {% url 'facturation:tableau' as u_facturation %}
-      <a href="{{ u_facturation }}" {% if u_facturation in request.path %}aria-current="page"{% endif %}>Facturation</a>
-      {% url 'ordonnances:liste' as u_ordonnances %}
+      {% if u_bilans %}<a href="{{ u_bilans }}" {% if u_bilans in request.path %}aria-current="page"{% endif %}>Bilans</a>{% endif %}
       <a href="{{ u_ordonnances }}" {% if u_ordonnances in request.path %}aria-current="page"{% endif %}>Ordonnances</a>
-      {% url 'referentiels:contacts' as u_contacts %}{% url 'referentiels:medecins_a_appeler' as u_medecins %}
-      <a href="{{ u_contacts }}" {% if request.path == u_contacts %}aria-current="page"{% endif %}>Contacts</a>
-      <a href="{{ u_medecins }}" {% if request.path == u_medecins %}aria-current="page"{% endif %}>Médecins à appeler</a>
-      <a href="{{ u_parametres }}" {% if request.path == u_parametres %}aria-current="page"{% endif %}>Paramètres</a>
-      <a href="{{ u_journal }}" {% if request.path == u_journal %}aria-current="page"{% endif %}>Journal</a>
+      <a href="{{ u_facturation }}" {% if u_facturation in request.path %}aria-current="page"{% endif %}>Facturation</a>
+      {% if u_revue %}<a href="{{ u_revue }}" {% if u_revue in request.path %}aria-current="page"{% endif %}>Revue</a>{% endif %}
+      <a href="{{ u_soins2000 }}" {% if u_soins2000 in request.path %}aria-current="page"{% endif %}>Soins 2000</a>
+      <details class="menu-plus">
+        <summary>Plus</summary>
+        <div class="menu-plus-liens">
+          <a href="{{ u_contacts }}" {% if request.path == u_contacts %}aria-current="page"{% endif %}>Contacts</a>
+          <a href="{{ u_medecins }}" {% if request.path == u_medecins %}aria-current="page"{% endif %}>Médecins à appeler</a>
+          <a href="{{ u_parametres }}" {% if request.path == u_parametres %}aria-current="page"{% endif %}>Paramètres</a>
+          <a href="{{ u_journal }}" {% if request.path == u_journal %}aria-current="page"{% endif %}>Journal</a>
+        </div>
+      </details>
     </nav>
     <span class="utilisateur">{{ user.get_username }}</span>
     <form method="post" action="{% url 'socle:verrouiller' %}" id="form-verrouiller">
