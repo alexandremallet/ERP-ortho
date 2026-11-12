@@ -27,6 +27,8 @@
       <a href="{{ u_visites }}" {% if u_visites in request.path %}aria-current="page"{% endif %}>Visites</a>
       {% url 'facturation:tableau' as u_facturation %}
       <a href="{{ u_facturation }}" {% if u_facturation in request.path %}aria-current="page"{% endif %}>Facturation</a>
+      {% url 'ordonnances:liste' as u_ordonnances %}
+      <a href="{{ u_ordonnances }}" {% if u_ordonnances in request.path %}aria-current="page"{% endif %}>Ordonnances</a>
       {% url 'referentiels:contacts' as u_contacts %}{% url 'referentiels:medecins_a_appeler' as u_medecins %}
       <a href="{{ u_contacts }}" {% if request.path == u_contacts %}aria-current="page"{% endif %}>Contacts</a>
       <a href="{{ u_medecins }}" {% if request.path == u_medecins %}aria-current="page"{% endif %}>Médecins à appeler</a>

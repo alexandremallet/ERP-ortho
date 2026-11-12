@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% load dossiers %}
+{% block titre %}Demandes aux médecins{% endblock %}
+{% block contenu %}
+  {% include "ordonnances/_onglets.html" %}
+  <h1>Demandes aux médecins</h1>
+
+  <section class="groupe-champs" id="actions-dues">
+    <h2>Suivi : actions dues</h2>
+    {% if actions %}
+      <ul class="liste-cartes">
+        {% for a in actions %}
+          <li class="carte carte-action">
+            {% if a.relance %}
+              <a class="carte-lien" href="{% url 'ordonnances:demande' a.demande.pk %}#relance">
+                <strong>Relance à confirmer — Dr {{ a.demande.medecin }}</strong>
+                <span class="discret">Envoyée le {{ a.demande.envoyee_le|date:"d/m/Y" }}, sans réponse : la relance est prête, rien n'est parti. Ouvrez l'aperçu pour la confirmer.</span>
+              </a>
+              <span class="badge badge-attention">relance</span>
+            {% else %}
+              <div class="carte-texte">
+                <strong>Sans réponse : proposer la facture totale au payeur — Dr {{ a.demande.medecin }}</strong>
+                <span class="discret">Second délai dépassé{% if a.due.date_due %} depuis le {{ a.due.date_due|date:"d/m/Y" }}{% endif %}. L'application propose ; rien n'est basculé sans votre confirmation, acte par acte.</span>
+                {% if a.points %}
+                  <ul class="liste-simple">
+                    {% for p in a.points %}
+                      <li><a class="bouton" href="{% url 'ordonnances:basculer' p.pk %}">{{ p.patient.reference }} · acte du {{ p.acte.date|date:"d/m/Y" }} : proposer la facture totale</a></li>
+                    {% endfor %}
+                  </ul>
+                {% else %}
+                  <p class="aide">Plus aucun acte en attente dans cette demande.</p>
+                {% endif %}
+              </div>
+              <span class="badge badge-alerte">sans réponse</span>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vide">Aucune relance ni décision due aujourd'hui.</p>
+    {% endif %}
+  </section>
+
+  <section id="demandes-ouvertes">
+    <h2>Demandes en cours</h2>
+    {% if ouvertes %}
+      <table class="tableau tableau-demandes">
+        <thead><tr><th>Médecin</th><th>Statut</th><th class="nombre">Patients</th><th>Canal prévu</th><th>Dates</th></tr></thead>
+        <tbody>
+          {% for d in ouvertes %}
+            <tr>
+              <td><a class="lien-ligne" href="{% url 'ordonnances:demande' d.pk %}">Dr {{ d.medecin }}</a>{% if d.demande_adeli %}<span class="badge">ADELI demandé</span>{% endif %}</td>
+              <td><span class="badge statut-{{ d.statut }}">{{ d.get_statut_display }}</span>{% if d.envoi_a_confirmer %} <span class="badge badge-attention">envoi à confirmer</span>{% endif %}</td>
+              <td class="nombre">{{ d.nb_patients }}</td>
+              <td>{% if d.canal_prevu %}{{ d.canal_prevu }}{% else %}<span class="a-renseigner">aucun : appel au secrétariat</span>{% endif %}</td>
+              <td class="discret">{% if d.envoyee_le %}envoyée le {{ d.envoyee_le|date:"d/m/Y" }}{% else %}préparée le {{ d.cree_le|date:"d/m/Y" }}{% endif %}{% if d.relancee_le %}<br>relancée le {{ d.relancee_le|date:"d/m/Y" }}{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="vide">Aucune demande en cours. Préparez-les depuis <a href="{% url 'ordonnances:liste' %}">les ordonnances à traiter</a>.</p>
+    {% endif %}
+  </section>
+
+  <section id="medecins-a-appeler">
+    <h2>Médecins à appeler</h2>
+    <p class="aide">Médecins sans e-mail ni adresse Apicrypt dont une demande attend, du plus grand nombre d'actes en attente au plus petit.</p>
+    {% if a_appeler %}
+      <ul class="liste-cartes">
+        {% for m in a_appeler %}
+          <li class="carte">
+            {% if m.demande %}<a class="carte-lien" href="{% url 'ordonnances:demande' m.demande.pk %}#fiche-appel">{% else %}<span class="carte-lien">{% endif %}
+              <strong>Dr {{ m.medecin }}</strong>
+              <span class="discret">{{ m.medecin.nb_en_attente }} acte(s) en attente</span>
+            {% if m.demande %}</a>{% else %}</span>{% endif %}
+            {% with numero=m.medecin.telephone_secretariat|default:m.medecin.telephone_fixe|default:m.medecin.telephone_portable %}
+              {% if numero %}<a class="bouton bouton-appel" href="tel:{{ numero|tel }}">{{ numero }}</a>{% else %}<span class="a-renseigner">aucun numéro</span>{% endif %}
+            {% endwith %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vide">Aucun médecin à appeler.</p>
+    {% endif %}
+  </section>
+
+  <section id="sans-adeli">
+    <h2>Fiches médecin sans numéro ADELI</h2>
+    <p class="aide">Même sans correction en cours, la demande d'ADELI se prépare et se suit comme une demande de correction. Rien ne part sans aperçu ni confirmation.</p>
+    {% if sans_adeli %}
+      <ul class="liste-cartes">
+        {% for m in sans_adeli %}
+          <li class="carte">
+            <span class="carte-lien"><strong>Dr {{ m }}</strong></span>
+            <form method="post" action="{% url 'ordonnances:demande_adeli' m.pk %}">{% csrf_token %}<button type="submit" class="bouton">Demander l'ADELI</button></form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vide">Toutes les fiches médecin ont un numéro ADELI ou une demande en cours.</p>
+    {% endif %}
+  </section>
+
+  {% if closes %}
+    <section id="demandes-closes">
+      <h2>Demandes closes</h2>
+      <table class="tableau">
+        <thead><tr><th>Médecin</th><th>Statut</th><th>Réponse</th></tr></thead>
+        <tbody>
+          {% for d in closes %}
+            <tr><td><a class="lien-ligne" href="{% url 'ordonnances:demande' d.pk %}">Dr {{ d.medecin }}</a></td><td>{{ d.get_statut_display }}</td><td class="discret">{{ d.reponse_le|date:"d/m/Y"|default:"—" }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  {% endif %}
+{% endblock %}

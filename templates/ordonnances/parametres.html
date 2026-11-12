@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block titre %}Paramètres des ordonnances{% endblock %}
+{% block contenu %}
+  {% include "ordonnances/_onglets.html" %}
+  <h1>Paramètres des ordonnances et des demandes aux médecins</h1>
+  <p class="aide">Chaque champ s'enregistre dès que vous le quittez. Un texte de courrier vide, ou qui ne respecte pas ses variables entre accolades, est refusé avec son motif. Aucun texte ne doit demander de dater une ordonnance d'un autre jour que celui où le médecin la rédige.</p>
+  {% for titre, champs in groupes %}
+    <section class="groupe-champs">
+      <h2>{{ titre }}</h2>
+      {% for c in champs %}{{ c }}{% endfor %}
+    </section>
+  {% endfor %}
+{% endblock %}

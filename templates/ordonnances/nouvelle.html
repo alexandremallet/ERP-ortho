@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block titre %}Nouvelle ordonnance{% endblock %}
+{% block contenu %}
+  {% include "ordonnances/_onglets.html" %}
+  <h1>Nouvelle ordonnance</h1>
+  {% if not patient %}
+    <section class="groupe-champs">
+      <h2>1. Patient</h2>
+      <form method="get" action="{% url 'ordonnances:nouvelle' %}" class="recherche">
+        {% if acte_pk %}<input type="hidden" name="acte" value="{{ acte_pk }}">{% endif %}
+        <label class="libelle" for="recherche-patient">Rechercher le patient</label>
+        <input type="search" id="recherche-patient" name="q" value="{{ recherche }}" autocomplete="off" autofocus
+               hx-get="{% url 'ordonnances:recherche_patients' %}" hx-trigger="input changed delay:300ms, search"
+               hx-target="#patients-trouves" hx-swap="outerHTML" {% if acte_pk %}hx-vals='{"acte": "{{ acte_pk }}"}'{% endif %}>
+        <noscript><button type="submit" class="bouton">Rechercher</button></noscript>
+      </form>
+      {% include "ordonnances/_patients_trouves.html" %}
+    </section>
+  {% else %}
+    <form method="post" enctype="multipart/form-data" action="{% url 'ordonnances:nouvelle' %}" class="formulaire-capture">
+      {% csrf_token %}
+      <input type="hidden" name="patient" value="{{ patient.pk }}">
+      {% if acte %}<input type="hidden" name="acte" value="{{ acte.pk }}">{% endif %}
+      <section class="groupe-champs">
+        <h2>1. Patient</h2>
+        <p class="patient-choisi"><strong>{{ patient.reference }}</strong>{% if patient.date_naissance %} · né(e) le {{ patient.date_naissance|date:"d/m/Y" }}{% endif %} · {{ patient.lieu_de_vie }}
+          <a class="bouton" href="{% url 'ordonnances:nouvelle' %}{% if acte %}?acte={{ acte.pk }}{% endif %}">Changer de patient</a></p>
+      </section>
+
+      {% include "ordonnances/_capture.html" %}
+
+      <section class="groupe-champs">
+        <h2>2. Rattachement</h2>
+        {% if form.non_field_errors %}<ul class="erreurs">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+        <div class="grille-champs">
+          <div class="champ">
+            <label class="libelle" for="{{ form.prescripteur.id_for_label }}">{{ form.prescripteur.label }}</label>
+            {{ form.prescripteur }}
+            <p class="aide">Pré-rempli : prescripteur habituel, sinon médecin traitant.</p>
+            {% if form.prescripteur.errors %}<ul class="erreurs">{% for e in form.prescripteur.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+          </div>
+          <div class="champ">
+            <label class="libelle" for="{{ form.date_ordonnance.id_for_label }}">{{ form.date_ordonnance.label }}</label>
+            {{ form.date_ordonnance }}
+            <p class="aide">Laisser vide si l'ordonnance n'est pas datée.</p>
+            {% if form.date_ordonnance.errors %}<ul class="erreurs">{% for e in form.date_ordonnance.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+          </div>
+        </div>
+        <fieldset class="choix champ">
+          <legend class="libelle">{{ form.actes.label }}</legend>
+          {% if form.actes.field.queryset.exists %}
+            <div class="choix-actes">{% for case in form.actes %}<label class="case-grande">{{ case.tag }}<span>{{ case.choice_label }}</span></label>{% endfor %}</div>
+          {% else %}
+            <p class="vide">Aucun acte de ce patient n'attend d'ordonnance (ordonnance reçue avant la visite ?).</p>
+          {% endif %}
+        </fieldset>
+        <div class="champ">
+          <label class="libelle" for="{{ form.nomenclature_prevue.id_for_label }}">{{ form.nomenclature_prevue.label }}</label>
+          {{ form.nomenclature_prevue }}
+          <p class="aide">Seulement si aucun acte n'est encore saisi : l'intitulé exact servira à la demande au médecin.</p>
+        </div>
+      </section>
+      <p class="actions-ligne"><button type="submit" class="bouton bouton-principal bouton-grand">Enregistrer l'ordonnance</button>
+        <span class="aide">Puis cochez la liste de contrôle.</span></p>
+    </form>
+  {% endif %}
+{% endblock %}

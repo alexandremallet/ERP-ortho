@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% load dossiers %}
+{% block titre %}Demande au Dr {{ medecin }}{% endblock %}
+{% block contenu %}
+  {% include "ordonnances/_onglets.html" %}
+  <header class="entete-ordonnance">
+    <h1>Demande au Dr {{ medecin }} <span class="badge statut-{{ demande.statut }}">{{ demande.get_statut_display }}</span></h1>
+    <p class="discret">{{ lignes|length }} point(s) en attente{% if demande.demande_adeli %} · demande du numéro ADELI{% endif %}{% if canal_prevu %} · canal : {{ canal_prevu }}{% endif %}
+      {% if url_medecin %}· <a href="{{ url_medecin }}">fiche du médecin</a>{% endif %}</p>
+  </header>
+
+  {% if fiche_appel %}
+    <section class="groupe-champs fiche-appel" id="fiche-appel" aria-label="Fiche d'appel">
+      <h2>Appeler le secrétariat</h2>
+      <p class="motif-appel">{{ fiche_appel.motif|capfirst }}.</p>
+      <p class="appels">
+        {% if medecin.telephone_secretariat %}<a class="bouton bouton-appel numero-appel" href="tel:{{ medecin.telephone_secretariat|tel }}">Secrétariat {{ medecin.telephone_secretariat }}</a>{% endif %}
+        {% if medecin.telephone_fixe %}<a class="bouton bouton-appel numero-appel" href="tel:{{ medecin.telephone_fixe|tel }}">Fixe {{ medecin.telephone_fixe }}</a>{% endif %}
+        {% if medecin.telephone_portable %}<a class="bouton bouton-appel numero-appel" href="tel:{{ medecin.telephone_portable|tel }}">Portable {{ medecin.telephone_portable }}</a>{% endif %}
+        {% if not fiche_appel.numero %}<span class="a-renseigner">Aucun numéro connu : complétez la fiche du médecin.</span>{% endif %}
+      </p>
+      {% if fiche_appel.patients %}<p>Patients concernés : <strong>{{ fiche_appel.patients|join:", " }}</strong></p>{% endif %}
+      <p class="aide">À remplir pendant l'appel : chaque champ s'enregistre seul sur la fiche du médecin. Une adresse saisie prépare l'envoi ci-dessous, qui reste à confirmer.</p>
+      <div class="grille-champs">
+        {% champ_ref medecin "email" %}
+        {% champ_ref medecin "adresse_apicrypt" %}
+        {% champ_ref medecin "adeli" %}
+        {% champ_ref medecin "notes" libelle="Note de l'appel" %}
+      </div>
+    </section>
+  {% endif %}
+
+  <section class="groupe-champs" id="courrier">
+    <h2>Courrier</h2>
+    {% if courrier %}
+      <p class="aide">{% if courrier.fige %}Texte figé à la préparation de l'envoi.{% else %}Texte composé à partir des paramètres ; il se fige à la préparation de l'envoi.{% endif %} Il ne se retouche pas ici : les formules se règlent dans les <a href="{% url 'ordonnances:parametres' %}">paramètres</a>.</p>
+      <dl class="message-entete"><div><dt>Objet</dt><dd class="objet-message">{{ courrier.objet }}</dd></div></dl>
+      <pre class="corps-message courrier">{{ courrier.corps }}</pre>
+    {% elif erreur_courrier %}
+      <p class="rappel rappel-alerte">Courrier impossible à composer : {{ erreur_courrier }}</p>
+    {% else %}
+      <p class="vide">Aucun courrier à composer.</p>
+    {% endif %}
+    {% if pieces %}
+      <h3>Pièces jointes : ordonnance actuelle de chaque patient</h3>
+      <ul class="liste-simple">{% for o in pieces %}<li><a class="lien-ligne" href="{% url 'ordonnances:fiche' o.pk %}">Ordonnance n°{{ o.pk }} — {{ o.patient.reference }}</a></li>{% endfor %}</ul>
+    {% endif %}
+  </section>
+
+  {% include "ordonnances/_zone_envoi.html" %}
+
+  <section class="groupe-champs" id="points">
+    <h2>Points par patient</h2>
+    {% for l in lignes %}
+      <article class="point-demande" id="point-{{ l.point.pk }}">
+        <h3>{{ l.point.patient.reference }}{% if l.point.patient.date_naissance %} <span class="discret">né(e) le {{ l.point.patient.date_naissance|date:"d/m/Y" }}</span>{% endif %}</h3>
+        <p>{% if l.point.acte %}Acte du {{ l.point.acte.date|date:"d/m/Y" }} · {{ l.point.acte.nomenclature.libelle }} · {{ l.point.acte.visite.lieu }}{% else %}Acte à venir{% endif %}
+          {% if l.point.ordonnance %} · <a href="{% url 'ordonnances:fiche' l.point.ordonnance.pk %}">ordonnance{% if l.point.ordonnance.date_ordonnance %} du {{ l.point.ordonnance.date_ordonnance|date:"d/m/Y" }}{% endif %}</a>{% else %} · sans ordonnance{% endif %}</p>
+        {% if l.libelles %}<p>À corriger : {{ l.libelles|join:" ; " }}.</p>{% endif %}
+        {% if l.point.demande_ordonnance %}<p class="discret">Nouvelle ordonnance demandée.</p>{% endif %}
+        {% if l.point.question_ald %}<p>Question ALD{% if l.point.ald_repondue_le %} : répondue le {{ l.point.ald_repondue_le|date:"d/m/Y" }}{% endif %}.</p>{% endif %}
+        {% if l.point.ordonnance_recue %}<p>Ordonnance reçue : <a href="{% url 'ordonnances:fiche' l.point.ordonnance_recue.pk %}">n°{{ l.point.ordonnance_recue.pk }}</a>.</p>{% endif %}
+        <div class="actions-ligne">
+          {% if l.peut_recevoir %}<a class="bouton" href="{% url 'ordonnances:recevoir' l.point.pk %}">Ordonnance corrigée reçue</a>{% endif %}
+          {% if l.peut_repondre_ald %}
+            <form method="post" action="{% url 'ordonnances:repondre_ald' l.point.pk %}" class="reponse-ald">
+              {% csrf_token %}
+              <span class="libelle">Réponse sur l'ALD :</span>
+              <button type="submit" name="ald" value="oui" class="bouton">Oui, en rapport avec une ALD</button>
+              <button type="submit" name="ald" value="non" class="bouton">Non</button>
+            </form>
+          {% endif %}
+          {% if l.peut_basculer %}<a class="bouton bouton-alerte" href="{% url 'ordonnances:basculer' l.point.pk %}">Sans réponse : proposer la facture totale au payeur</a>{% endif %}
+        </div>
+      </article>
+    {% empty %}
+      <p class="vide">Aucun point en attente{% if demande.demande_adeli %} : seule la demande d'ADELI est en cours{% endif %}.</p>
+    {% endfor %}
+    {% if resolus %}
+      <h3>Points résolus</h3>
+      <ul class="liste-simple">{% for l in resolus %}<li>{{ l.point.patient.reference }}{% if l.point.acte %} · acte du {{ l.point.acte.date|date:"d/m/Y" }}{% endif %} — {{ l.point.get_resolution_display|lower }}{% if l.point.resolu_le %} le {{ l.point.resolu_le|date:"d/m/Y" }}{% endif %}</li>{% endfor %}</ul>
+    {% endif %}
+  </section>
+{% endblock %}

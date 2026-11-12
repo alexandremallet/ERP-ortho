@@ -1,0 +1,46 @@
+{# Aperçu d'un envoi « à confirmer » : tout ce qui partira, tel qu'il partira (brief §1). #}
+{% if a.simulation %}
+  <p class="bandeau-simulation" role="status"><strong>SIMULATION</strong> — rien ne quittera le poste : le message est déposé dans la boîte d'envoi simulée.</p>
+{% endif %}
+<div class="apercu-envoi" aria-label="Aperçu de l'envoi">
+  <dl class="message-entete">
+    <div><dt>Canal</dt><dd>{{ a.canal_libelle }}</dd></div>
+    <div><dt>Destinataire</dt><dd>{{ a.destinataire|default:"—" }}</dd></div>
+    <div><dt>Adresse</dt><dd class="adresse-envoi" id="adresse-{{ a.id }}">{{ a.adresse }}</dd></div>
+    <div><dt>Objet</dt><dd class="objet-message" id="objet-{{ a.id }}">{{ a.objet }}</dd></div>
+    <div><dt>Pièces jointes</dt><dd>{% for p in a.pieces %}{{ p.nom }} <span class="discret">({{ p.taille|filesizeformat }})</span>{% if not forloop.last %}<br>{% endif %}{% empty %}aucune{% endfor %}</dd></div>
+  </dl>
+  <pre class="corps-message" id="corps-{{ a.id }}">{{ a.corps }}</pre>
+</div>
+{% if envoi.statut == "a_confirmer" %}
+  <div class="actions-envoi">
+    <form method="post" action="{% url 'ordonnances:confirmer_envoi' demande.pk envoi.pk %}">
+      {% csrf_token %}
+      <button type="submit" class="bouton bouton-principal bouton-grand">Confirmer et envoyer</button>
+    </form>
+    {% if envoi.canal == "apicrypt" %}
+      <div class="envoi-apimail">
+        <p class="aide">Apicrypt n'est pas encore relié à l'application : copiez l'adresse, l'objet et le texte dans APImail, joignez les ordonnances, envoyez, puis notez l'envoi.</p>
+        <div class="actions-ligne">
+          <button type="button" class="bouton" data-copier="#adresse-{{ a.id }}">Copier l'adresse</button>
+          <button type="button" class="bouton" data-copier="#objet-{{ a.id }}">Copier l'objet</button>
+          <button type="button" class="bouton" data-copier="#corps-{{ a.id }}">Copier le texte</button>
+        </div>
+        <form method="post" action="{% url 'ordonnances:envoi_manuel' demande.pk envoi.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="bouton bouton-grand">Je l'ai envoyé depuis APImail</button>
+        </form>
+      </div>
+    {% endif %}
+  </div>
+{% elif envoi.statut == "confirme" or envoi.statut == "en_attente_reseau" %}
+  <form method="post" action="{% url 'ordonnances:confirmer_envoi' demande.pk envoi.pk %}" class="actions-envoi">
+    {% csrf_token %}
+    <button type="submit" class="bouton bouton-principal">Réessayer l'envoi</button>
+    <span class="aide">Confirmé{% if envoi.confirme_le %} le {{ envoi.confirme_le|date:"d/m/Y H:i" }}{% endif %}, pas encore parti{% if envoi.statut == "en_attente_reseau" %} : en attente du réseau{% endif %}.</span>
+  </form>
+{% elif envoi.statut == "envoye" %}
+  <p class="envoye">Envoyé le {{ envoi.envoye_le|date:"d/m/Y H:i" }}{% if envoi.simule %} (simulation){% endif %}{% if envoi.detail == "manuel" %} depuis APImail{% endif %}.</p>
+{% elif envoi.statut == "echec" %}
+  <p class="rappel rappel-alerte">Échec de l'envoi : {{ envoi.erreur|default:"refus du service" }}.</p>
+{% endif %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block titre %}Ordonnance corrigée reçue{% endblock %}
+{% block contenu %}
+  {% include "ordonnances/_onglets.html" %}
+  <h1>Ordonnance corrigée reçue — {{ patient.reference }}</h1>
+  <p class="rappel">Elle est enregistrée comme une nouvelle ordonnance, à contrôler ; l'ancienne reste telle quelle{% if point.ordonnance %} (<a href="{% url 'ordonnances:fiche' point.ordonnance.pk %}">n°{{ point.ordonnance.pk }}</a>){% endif %}.</p>
+  <form method="post" enctype="multipart/form-data" action="{% url 'ordonnances:recevoir' point.pk %}">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<ul class="erreurs">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    {% include "ordonnances/_capture.html" %}
+    <section class="groupe-champs">
+      <h2>Rattachement</h2>
+      <p>{% if point.acte %}Acte du {{ point.acte.date|date:"d/m/Y" }} · {{ point.acte.nomenclature.libelle }}{% else %}Acte à venir{% endif %} · demande au Dr {{ point.demande.medecin }}</p>
+      <div class="grille-champs">
+        <div class="champ">
+          <label class="libelle" for="{{ form.prescripteur.id_for_label }}">{{ form.prescripteur.label }}</label>
+          {{ form.prescripteur }}
+        </div>
+        <div class="champ">
+          <label class="libelle" for="{{ form.date_ordonnance.id_for_label }}">{{ form.date_ordonnance.label }}</label>
+          {{ form.date_ordonnance }}
+          {% if form.date_ordonnance.errors %}<ul class="erreurs">{% for e in form.date_ordonnance.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+        </div>
+      </div>
+    </section>
+    <p class="actions-ligne"><button type="submit" class="bouton bouton-principal bouton-grand">Enregistrer l'ordonnance corrigée</button>
+      <a class="bouton" href="{% url 'ordonnances:demande' point.demande_id %}">Retour à la demande</a></p>
+  </form>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% load static %}<link rel="stylesheet" href="{% static 'css/actes.css' %}"><link rel="stylesheet" href="{% static 'css/ordonnances.css' %}">
+<script src="{% static 'js/ordonnances.js' %}" defer></script>
+{# base.html n'a pas de bloc d'en-tête : feuilles de style et script des ordonnances chargés ici. #}
+<nav class="onglets" aria-label="Ordonnances">
+  <a class="onglet" href="{% url 'ordonnances:liste' %}" {% if onglet == "liste" %}aria-current="page"{% endif %}>À traiter</a>
+  <a class="onglet" href="{% url 'ordonnances:nouvelle' %}" {% if onglet == "nouvelle" %}aria-current="page"{% endif %}>Nouvelle ordonnance</a>
+  <a class="onglet" href="{% url 'ordonnances:demandes' %}" {% if onglet == "demandes" %}aria-current="page"{% endif %}>Demandes aux médecins</a>
+  <a class="onglet" href="{% url 'ordonnances:parametres' %}" {% if onglet == "parametres" %}aria-current="page"{% endif %}>Paramètres</a>
+</nav>

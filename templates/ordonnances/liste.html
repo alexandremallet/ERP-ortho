@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% load actes_ecrans %}
+{% block titre %}Ordonnances à traiter{% endblock %}
+{% block contenu %}
+  {% include "ordonnances/_onglets.html" %}
+  <h1>Ordonnances à traiter</h1>
+
+  <form method="get" class="filtre" action="{% url 'ordonnances:liste' %}">
+    <label class="libelle" for="filtre-lieu">Lieu</label>
+    <select name="lieu" id="filtre-lieu" onchange="this.form.submit()">
+      <option value="">Tous les lieux</option>
+      {% for l in lieux %}<option value="{{ l.pk }}" {% if lieu and lieu.pk == l.pk %}selected{% endif %}>{{ l }}</option>{% endfor %}
+    </select>
+    <noscript><button type="submit" class="bouton">Filtrer</button></noscript>
+  </form>
+
+  <section class="groupe-champs preparer">
+    <h2>Demandes aux médecins</h2>
+    <p>Un seul courrier par médecin : tous ses patients en attente et tous leurs points, plus la demande de numéro ADELI s'il manque. Rien ne part sans aperçu ni confirmation.</p>
+    <form method="post" action="{% url 'ordonnances:preparer_demandes' %}" class="actions-ligne">
+      {% csrf_token %}
+      <button type="submit" class="bouton bouton-principal">Préparer les demandes aux médecins</button>
+      <a class="bouton" href="{% url 'ordonnances:demandes' %}">Voir les demandes ({{ nb_demandes_ouvertes }} en cours)</a>
+    </form>
+  </section>
+
+  <section id="a-controler">
+    <h2>À contrôler <span class="compte">{{ a_controler|length }}</span></h2>
+    {% if a_controler %}
+      <ul class="liste-cartes">
+        {% for o in a_controler %}
+          <li class="carte">
+            <a class="carte-lien" href="{% url 'ordonnances:fiche' o.pk %}">
+              <strong>{{ o.patient.reference }}</strong>
+              <span class="discret">{{ o.patient.lieu_de_vie }} · reçue le {{ o.recue_le|date:"d/m/Y" }}{% if o.date_ordonnance %} · datée du {{ o.date_ordonnance|date:"d/m/Y" }}{% endif %}{% if o.prescripteur %} · Dr {{ o.prescripteur }}{% endif %}</span>
+            </a>
+            <span class="badge badge-attention">à contrôler</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}<p class="vide">Aucune ordonnance à contrôler.</p>{% endif %}
+  </section>
+
+  <section id="a-corriger">
+    <h2>Non conformes ou ALD à préciser <span class="compte">{{ a_corriger|length }}</span></h2>
+    {% if a_corriger %}
+      <ul class="liste-cartes">
+        {% for o in a_corriger %}
+          <li class="carte">
+            <a class="carte-lien" href="{% url 'ordonnances:fiche' o.pk %}">
+              <strong>{{ o.patient.reference }}</strong>
+              <span class="discret">{{ o.patient.lieu_de_vie }}{% if o.prescripteur %} · Dr {{ o.prescripteur }}{% endif %}</span>
+              {% if o.libelles %}<span>{{ o.libelles|join:" ; " }}</span>{% endif %}
+            </a>
+            {% if o.question_ald %}<span class="badge badge-attente">ALD à préciser</span>{% endif %}
+            {% if o.verdict == "non_conforme" %}<span class="badge badge-alerte">non conforme</span>{% endif %}
+            {% if o.en_demande %}<span class="badge">demande en cours</span>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}<p class="vide">Aucune ordonnance à faire corriger.</p>{% endif %}
+  </section>
+
+  <section id="sans-ordonnance">
+    <h2>Actes en attente sans ordonnance <span class="compte">{{ sans_ordonnance|length }}</span></h2>
+    {% if sans_ordonnance %}
+      <table class="tableau">
+        <thead><tr><th>Patient</th><th>Acte</th><th>Lieu</th><th>Prescripteur</th><th></th></tr></thead>
+        <tbody>
+          {% for a in sans_ordonnance %}
+            <tr>
+              <td>{{ a.patient.reference }}</td>
+              <td>{{ a.date|date:"d/m/Y" }} · {{ a.nomenclature.libelle }}{% if a.porte_deplacement %} <span class="badge badge-deplacement">porte le déplacement</span>{% endif %}</td>
+              <td>{{ a.visite.lieu }}</td>
+              <td>{% firstof a.prescripteur a.patient.prescripteur_habituel a.patient.medecin_traitant "—" %}</td>
+              <td><a class="bouton" href="{% url 'ordonnances:nouvelle' %}?patient={{ a.patient_id }}&amp;acte={{ a.pk }}">Joindre l'ordonnance</a></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}<p class="vide">Aucun acte en attente sans ordonnance.</p>{% endif %}
+  </section>
+{% endblock %}

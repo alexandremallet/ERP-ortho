@@ -1,0 +1,35 @@
+{% comment %}Zone d'envoi de la demande : préparation, aperçu, confirmation ; relance due.
+   Rafraîchie après chaque saisie de la fiche d'appel (static/js/ordonnances.js).{% endcomment %}
+<section class="groupe-champs zone-envoi" id="zone-envoi" data-url="{% url 'ordonnances:zone_envoi' demande.pk %}" aria-live="polite">
+  <h2 id="envoi">Envoi</h2>
+  {% if a_envoyer %}
+    {% if envoi and not envoi_a_refaire %}
+      <p class="etape-envoi"><span class="badge badge-attention">{{ envoi.get_statut_display }}</span> Envoi préparé par {{ apercu.canal_libelle }} : vérifiez l'aperçu, puis confirmez. Rien n'est parti.</p>
+      {% include "ordonnances/_apercu_envoi.html" with a=apercu envoi=envoi %}
+    {% else %}
+      {% if envoi and envoi.statut == "echec" %}<p class="rappel rappel-alerte">Le précédent envoi a échoué : {{ envoi.erreur|default:"refus du service" }}.</p>{% endif %}
+      {% if sans_canal %}
+        <p class="rappel rappel-attention">Aucun e-mail ni adresse Apicrypt connus pour ce médecin : appelez le secrétariat (fiche d'appel ci-dessus). Dès qu'une adresse est saisie, l'envoi est préparé ici, à confirmer.</p>
+        {% if not tache_appel_ouverte %}
+          <form method="post" action="{% url 'ordonnances:preparer_envoi' demande.pk %}">{% csrf_token %}<button type="submit" class="bouton">Ajouter l'appel à la liste à faire</button></form>
+        {% else %}
+          <p class="aide">Tâche d'appel ouverte dans la liste à faire.</p>
+        {% endif %}
+      {% else %}
+        <p>Canal prévu : <strong>{{ canal_prevu }}</strong>. Le courrier est préparé tel qu'affiché ci-dessus, puis montré en aperçu avant tout envoi.</p>
+        <form method="post" action="{% url 'ordonnances:preparer_envoi' demande.pk %}">{% csrf_token %}<button type="submit" class="bouton bouton-principal bouton-grand">Préparer l'envoi</button></form>
+      {% endif %}
+    {% endif %}
+  {% else %}
+    <p>{{ demande.get_statut_display }}{% if demande.envoyee_le %} — envoyée le {{ demande.envoyee_le|date:"d/m/Y" }}{% endif %}{% if demande.canal %} par {{ demande.get_canal_display }}{% endif %}{% if demande.relancee_le %}, relancée le {{ demande.relancee_le|date:"d/m/Y" }}{% endif %}{% if demande.reponse_le %}, réponse reçue le {{ demande.reponse_le|date:"d/m/Y" }}{% endif %}.</p>
+    {% if envoi %}{% if envoi.statut == "envoye" %}<p class="discret">Envoi {% if envoi.simule %}simulé{% elif envoi.detail == "manuel" %}fait depuis APImail{% else %}parti{% endif %} le {{ envoi.envoye_le|date:"d/m/Y H:i" }}.</p>{% endif %}{% endif %}
+  {% endif %}
+
+  {% if relance and relance.statut != "annule" %}
+    <div class="relance" id="relance">
+      <h3>Relance du médecin</h3>
+      {% if relance.statut == "a_confirmer" %}<p class="etape-envoi"><span class="badge badge-attention">À confirmer</span> Délai de relance dépassé : la relance reprend le même courrier. Rien n'est parti.</p>{% endif %}
+      {% include "ordonnances/_apercu_envoi.html" with a=apercu_relance envoi=relance %}
+    </div>
+  {% endif %}
+</section>

@@ -1,0 +1,27 @@
+{% comment %}Capture d'une ordonnance : photo par la caméra du poste, ou fichier choisi / glissé-déposé.
+   Le fichier part tel quel au serveur ; sans JavaScript, le choix de fichier suffit.{% endcomment %}
+<section class="groupe-champs capture" data-capture>
+  <h2>Ordonnance</h2>
+  <div class="capture-sources">
+    <div class="capture-camera">
+      <button type="button" class="bouton bouton-principal bouton-grand" data-camera-activer>📷 Photographier avec la caméra</button>
+      <video data-camera-video playsinline muted hidden></video>
+      <div class="actions-ligne">
+        <button type="button" class="bouton bouton-principal bouton-grand" data-camera-photo hidden>Prendre la photo</button>
+        <button type="button" class="bouton" data-camera-arreter hidden>Fermer la caméra</button>
+      </div>
+    </div>
+    <div class="zone-depot" data-depot>
+      <p><strong>Pièce jointe reçue par e-mail</strong> : glissez-déposez l'image ou le PDF ici, ou</p>
+      <label class="bouton bouton-grand" for="{{ form.fichier.id_for_label }}">Choisir un fichier</label>
+      {{ form.fichier }}
+      <p class="aide">Image (PNG, JPEG, WebP) ou PDF. Le fichier est rangé tel quel dans le dossier du patient : il ne sera jamais modifié.</p>
+    </div>
+  </div>
+  <p class="message-capture" data-capture-message role="status" aria-live="polite"></p>
+  <figure class="apercu-capture" data-capture-apercu hidden>
+    <img alt="Aperçu de l'ordonnance choisie" data-capture-image hidden>
+    <figcaption data-capture-nom></figcaption>
+  </figure>
+  {% if form.fichier.errors %}<ul class="erreurs">{% for e in form.fichier.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+</section>

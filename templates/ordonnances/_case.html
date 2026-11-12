@@ -1,0 +1,30 @@
+{# Une case de la liste de contrôle, enregistrée seule au changement (HTMX). #}
+<div class="case-controle{% if etat == 'erreur' %} champ-erreur{% elif etat == 'ok' %} champ-ok{% endif %}{% if valeur == '' and nature != 'texte' and nature != 'date' and nature != 'nomenclature' %} case-vide{% endif %}" id="{{ id_bloc }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+  {% if nature == "oui_non" or nature == "oui_non_requis" or nature == "zone_ald" %}
+    <fieldset class="interrupteur-groupe" hx-post="{{ url }}" hx-trigger="change" hx-target="#{{ id_bloc }}" hx-swap="outerHTML" hx-include="this" hx-sync="this:replace">
+      <legend class="libelle">{{ libelle }}</legend>
+      <div class="interrupteur">
+        {% if nature == "zone_ald" %}
+          <label><input type="radio" name="{{ nom }}" value="ald" {% if valeur == "ald" %}checked{% endif %}><span>Partie ALD</span></label>
+          <label><input type="radio" name="{{ nom }}" value="hors_ald" {% if valeur == "hors_ald" %}checked{% endif %}><span>Hors ALD</span></label>
+        {% else %}
+          <label class="choix-oui"><input type="radio" name="{{ nom }}" value="true" {% if valeur == "true" %}checked{% endif %}><span>Oui</span></label>
+          <label class="choix-non"><input type="radio" name="{{ nom }}" value="false" {% if valeur == "false" %}checked{% endif %}><span>Non</span></label>
+        {% endif %}
+      </div>
+    </fieldset>
+  {% elif nature == "prescripteur" or nature == "nomenclature" %}
+    <label class="libelle" for="{{ id_bloc }}-controle">{{ libelle }}</label>
+    <select id="{{ id_bloc }}-controle" name="{{ nom }}" hx-post="{{ url }}" hx-trigger="change" hx-target="#{{ id_bloc }}" hx-swap="outerHTML" hx-sync="this:replace">
+      <option value="">{% if nature == "prescripteur" %}Non identifié{% else %}—{% endif %}</option>
+      {% for v, l in choix %}<option value="{{ v }}" {% if v == valeur %}selected{% endif %}>{{ l }}</option>{% endfor %}
+    </select>
+  {% else %}
+    <label class="libelle" for="{{ id_bloc }}-controle">{{ libelle }}</label>
+    <input id="{{ id_bloc }}-controle" name="{{ nom }}" value="{{ valeur }}" {% if nature == "date" %}type="date"{% else %}type="text" autocomplete="off"{% endif %}
+           hx-post="{{ url }}" hx-trigger="change" hx-target="#{{ id_bloc }}" hx-swap="outerHTML" hx-sync="this:replace">
+  {% endif %}
+  <span class="etat" aria-live="polite">{% if etat == 'ok' %}Enregistré ✓{% elif etat == 'erreur' %}Non enregistré{% elif valeur == '' and nature != 'texte' and nature != 'date' and nature != 'nomenclature' %}À renseigner{% endif %}</span>
+  {% if erreurs %}<ul class="erreurs">{% for e in erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  {% if aide %}<p class="aide">{{ aide }}</p>{% endif %}
+</div>

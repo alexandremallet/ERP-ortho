@@ -1,0 +1,137 @@
+/* Ordonnances (lot 5) : capture, contrôle, demandes aux médecins.
+   Reprend les variables de socle.css et les badges et pastilles d'actes.css.
+   Cibles tactiles ≥ 44 px (48 px pour les interrupteurs) ; lisible à 1440×960 ;
+   aucune ressource externe. */
+
+.bouton-grand { min-height: 56px; padding: 10px 22px; font-weight: 600; }
+.bouton-alerte { border-color: var(--erreur); color: var(--erreur); }
+.actions-ligne { display: flex; flex-wrap: wrap; gap: 8px var(--espace); align-items: center; margin: var(--espace) 0; }
+.actions-ligne input[type="text"] { flex: 1 1 280px; width: auto; }
+.actions-ligne .libelle { margin: 0; }
+.actions-ligne select { width: auto; flex: 1 1 260px; }
+.compte { display: inline-flex; min-width: 32px; height: 32px; padding: 0 8px; align-items: center;
+  justify-content: center; border-radius: 16px; background: var(--gris-important); font-size: 0.95rem; }
+.liste-simple { list-style: none; padding: 0; margin: 0; }
+.rappel-attention { border-left-color: var(--attention); }
+.rappel-alerte { border-left-color: var(--erreur); color: var(--erreur); font-weight: 600; }
+.rappel { margin: 0 0 var(--espace); }
+
+/* --- Listes en cartes ------------------------------------------------------------- */
+
+.liste-cartes { list-style: none; margin: 0 0 var(--espace); padding: 0; }
+.carte { display: flex; align-items: center; flex-wrap: wrap; gap: 8px var(--espace);
+  padding: 8px 12px; margin-bottom: 6px; background: var(--surface);
+  border: 1px solid var(--bord); border-radius: var(--rayon); }
+.carte-lien, .carte-texte { flex: 1 1 320px; display: flex; flex-direction: column; justify-content: center;
+  min-height: var(--cible); color: var(--texte); text-decoration: none; }
+a.carte-lien strong { color: var(--accent); }
+.carte-action { align-items: flex-start; }
+.carte-texte .liste-simple { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+
+/* --- Capture -------------------------------------------------------------------------- */
+
+.capture-sources { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--espace); }
+.capture-camera { display: flex; flex-direction: column; gap: 8px; }
+.capture-camera video { width: 100%; max-height: 52vh; background: #000; border-radius: var(--rayon); }
+.zone-depot { border: 3px dashed var(--bord); border-radius: var(--rayon); padding: var(--espace);
+  min-height: 160px; display: flex; flex-direction: column; justify-content: center; gap: 8px;
+  background: var(--fond); }
+.zone-depot p { margin: 0; }
+.zone-depot.survol { border-color: var(--accent); background: #e6eef8; }
+.js-capture .zone-depot input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.zone-depot label.bouton { align-self: flex-start; }
+.message-capture { min-height: 1.4em; font-weight: 600; margin: 8px 0; }
+.message-capture.erreur { color: var(--erreur); }
+.apercu-capture { margin: 0; }
+.apercu-capture img { max-width: 100%; max-height: 50vh; border: 1px solid var(--bord); border-radius: var(--rayon); }
+.patient-choisi { display: flex; flex-wrap: wrap; align-items: center; gap: 8px var(--espace); margin: 0; }
+.choix-actes { display: flex; flex-direction: column; gap: 6px; }
+.case-grande { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 10px;
+  border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface); }
+.case-grande input { width: 30px; height: 30px; }
+.recherche input[type="search"] { width: 100%; min-height: var(--cible); padding: 8px 10px; font: inherit;
+  border: 1px solid var(--bord); border-radius: var(--rayon); }
+
+/* --- Fiche : visionneuse à gauche, contrôle à droite ----------------------------------- */
+
+.entete-ordonnance h1 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fiche-ordonnance { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: calc(var(--espace) * 1.5); align-items: start; }
+.visionneuse { position: sticky; top: 70px; }
+.scan { display: block; max-width: 100%; max-height: 72vh; margin: 0 auto; background: var(--surface);
+  border: 1px solid var(--bord); border-radius: var(--rayon); }
+.scan-pdf { width: 100%; height: 72vh; }
+.toile { display: block; max-width: 100%; max-height: 60vh; margin: 8px auto; border: 1px solid var(--bord);
+  background: repeating-conic-gradient(#eee 0 25%, #fff 0 50%) 0 0 / 20px 20px; touch-action: manipulation; }
+.toile.recadrage { touch-action: none; cursor: crosshair; outline: 3px solid var(--accent); }
+.chemin { margin-top: var(--espace); }
+.chemin input { font-family: Consolas, monospace; font-size: 0.85rem; }
+
+.intitule-attendu { padding: 10px 14px; background: #e6eef8; border-radius: var(--rayon); }
+.case-controle { padding: 8px 10px; margin-bottom: 8px; border-radius: var(--rayon); }
+.case-controle.case-vide { background: var(--gris-important); }
+.case-controle .etat { display: block; min-height: 1.2em; font-size: 0.85rem; color: var(--texte-doux); }
+.case-controle.champ-ok .etat { color: var(--ok); font-weight: 600; }
+.case-controle.champ-erreur .etat { color: var(--erreur); font-weight: 600; }
+.case-controle:has(.htmx-request) .etat::after { content: "Enregistrement…"; color: var(--texte-doux); }
+.interrupteur-groupe { border: 0; padding: 0; margin: 0; }
+.interrupteur-groupe legend { padding: 0; margin-bottom: 6px; }
+.interrupteur { display: inline-flex; border: 2px solid var(--bord); border-radius: 10px; overflow: hidden;
+  background: var(--surface); }
+.interrupteur label { position: relative; display: flex; }
+.interrupteur input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.interrupteur span { display: inline-flex; align-items: center; justify-content: center;
+  min-width: 110px; min-height: 48px; padding: 0 18px; font-weight: 600; cursor: pointer;
+  touch-action: manipulation; user-select: none; }
+.interrupteur label + label span { border-left: 2px solid var(--bord); }
+.interrupteur input:checked + span { background: var(--accent); color: var(--accent-texte); }
+.interrupteur .choix-oui input:checked + span { background: var(--ok); }
+.interrupteur .choix-non input:checked + span { background: var(--erreur); }
+.interrupteur input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: -4px; }
+
+.verdict { font-size: 1.25rem; font-weight: 700; margin: 0 0 8px; }
+.verdict-conforme { color: var(--ok); }
+.verdict-non_conforme { color: var(--erreur); }
+.non-conformites { margin: 0 0 8px; padding-left: 22px; }
+.non-conformites li { font-weight: 600; }
+.acte-lie { padding: 8px 0; border-bottom: 1px solid var(--bord); }
+.acte-lie:last-of-type { border-bottom: 0; }
+.acte-lie p { margin: 4px 0; }
+.acte-lie-titre { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.motifs { margin: 4px 0; padding-left: 22px; font-size: 0.9rem; color: var(--texte-doux); }
+
+/* --- Demandes et envois ------------------------------------------------------------------ */
+
+.statut-a_envoyer { background: #fbecc9; color: var(--attention); }
+.statut-envoyee, .statut-relancee { background: #dce8f6; color: var(--accent); }
+.statut-sans_reponse { background: #f7d6d3; color: var(--erreur); }
+.statut-ordonnance_recue { background: #d8efdf; color: var(--ok); }
+.tableau-demandes td { vertical-align: middle; }
+.bandeau-simulation { padding: 10px 14px; margin: 0 0 var(--espace); background: #fff3c4;
+  border: 2px dashed var(--attention); border-radius: var(--rayon); }
+.message-entete { display: grid; grid-template-columns: 150px 1fr; gap: 6px var(--espace); margin: 0 0 8px; }
+.message-entete > div { display: contents; }
+.message-entete dt { color: var(--texte-doux); }
+.message-entete dd { margin: 0; font-weight: 600; word-break: break-word; }
+.corps-message { white-space: pre-wrap; font-family: inherit; font-size: 0.95rem; margin: 0;
+  padding: var(--espace); background: var(--fond); border: 1px solid var(--bord); border-radius: var(--rayon); }
+.actions-envoi { display: flex; flex-direction: column; gap: 8px; margin-top: var(--espace); }
+.envoi-apimail { padding: var(--espace); border: 1px solid var(--bord); border-radius: var(--rayon); }
+.etape-envoi { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.relance { margin-top: calc(var(--espace) * 1.5); padding-top: var(--espace); border-top: 1px solid var(--bord); }
+.envoye { color: var(--ok); font-weight: 600; }
+
+.fiche-appel { border-left: 6px solid var(--attention); }
+.motif-appel { font-weight: 600; }
+.appels { display: flex; flex-wrap: wrap; gap: 8px; }
+.numero-appel, .bouton-appel { font-size: 1.3rem; font-weight: 700; min-height: 60px; }
+.point-demande { padding: 8px 0 12px; border-bottom: 1px solid var(--bord); }
+.point-demande:last-of-type { border-bottom: 0; }
+.point-demande h3 { margin: 4px 0; }
+.point-demande p { margin: 4px 0; }
+.reponse-ald { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+
+@media (max-width: 1100px) {
+  .fiche-ordonnance, .capture-sources { grid-template-columns: 1fr; }
+  .visionneuse { position: static; }
+}

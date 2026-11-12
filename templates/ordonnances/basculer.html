@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% load actes_ecrans %}
+{% block titre %}Facture totale au payeur{% endblock %}
+{% block contenu %}
+  {% include "ordonnances/_onglets.html" %}
+  <h1>Facturer le payeur en totalité ?</h1>
+  <section class="groupe-champs">
+    <p><strong>{{ point.patient.reference }}</strong> · acte du {{ acte.date|date:"d/m/Y" }} · {{ acte.nomenclature.libelle }} · {{ acte.visite.lieu }}</p>
+    <p>Circuit actuel : {% pastille_circuit acte.circuit %}</p>
+    <p>Le Dr {{ point.demande.medecin }} n'a pas répondu après le second délai. Confirmer fait passer l'acte au circuit F : le montant total{% if total %} ({{ total|euros }}){% endif %} sera facturé au payeur, avec demande d'attestation et relances.</p>
+    <form method="post" action="{% url 'ordonnances:basculer' point.pk %}">
+      {% csrf_token %}
+      <label class="case-grande"><input type="checkbox" name="confirmation" value="oui" required><span>Je confirme : facturer cet acte en totalité au payeur.</span></label>
+      <div class="actions-ligne">
+        <button type="submit" class="bouton bouton-principal bouton-grand">Confirmer la facture totale</button>
+        <a class="bouton" href="{% url 'ordonnances:demande' point.demande_id %}">Ne rien changer</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

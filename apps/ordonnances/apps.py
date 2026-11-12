@@ -34,3 +34,10 @@ class OrdonnancesConfig(AppConfig):
         enregistrer_modele(ParametresOrdonnances, champs=CHAMPS_PARAMETRES,
                            importants=IMPORTANTS_PARAMETRES)
         signals.brancher()
+
+        # Les ordonnances alimentent l'historique de la fiche patient.
+        from apps.referentiels.views import enregistrer_historique
+
+        from .historique import ordonnances_du_patient
+
+        enregistrer_historique(ordonnances_du_patient)

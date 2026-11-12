@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% load actes_ecrans %}
+{% block titre %}Ordonnance n°{{ ordonnance.pk }}{% endblock %}
+{% block contenu %}
+  {% include "ordonnances/_onglets.html" %}
+  <header class="entete-ordonnance">
+    <h1>Ordonnance — {{ patient.reference }}
+      {% if ordonnance.verdict == "conforme" %}<span class="badge badge-ok">conforme</span>{% elif ordonnance.verdict == "non_conforme" %}<span class="badge badge-alerte">non conforme</span>{% else %}<span class="badge badge-attention">à contrôler</span>{% endif %}
+      {% if ordonnance.question_ald %}<span class="badge badge-attente">ALD à préciser</span>{% endif %}
+    </h1>
+    <p class="discret">{% if patient.date_naissance %}Né(e) le {{ patient.date_naissance|date:"d/m/Y" }} · {% endif %}{{ patient.lieu_de_vie }} · reçue le {{ ordonnance.recue_le|date:"d/m/Y H:i" }}
+      {% if url_patient %}· <a href="{{ url_patient }}">fiche du patient</a>{% endif %}</p>
+    {% if ordonnance.remplace %}<p class="rappel">Ordonnance corrigée : elle remplace l'<a href="{% url 'ordonnances:fiche' ordonnance.remplace.pk %}">ordonnance n°{{ ordonnance.remplace.pk }}</a>, conservée telle quelle.</p>{% endif %}
+    {% for r in remplacee_par %}<p class="rappel">Remplacée par l'<a href="{% url 'ordonnances:fiche' r.pk %}">ordonnance corrigée n°{{ r.pk }}</a> ({{ r.get_verdict_display|lower }}).</p>{% endfor %}
+  </header>
+
+  <div class="fiche-ordonnance">
+    <section class="visionneuse" aria-label="Ordonnance scannée">
+      {% if scan_altere %}
+        <p class="rappel rappel-alerte">Fichier introuvable ou altéré : il ne correspond plus à son empreinte. Il n'est pas affiché.</p>
+      {% elif scan_image %}
+        <img class="scan" src="{% url 'ordonnances:scan' ordonnance.pk %}" alt="Ordonnance scannée (fichier d'origine)">
+      {% elif scan_pdf %}
+        <iframe class="scan scan-pdf" src="{% url 'ordonnances:scan' ordonnance.pk %}" title="Ordonnance scannée (PDF d'origine)"></iframe>
+      {% else %}
+        <p class="vide">Format non affichable : <a href="{% url 'ordonnances:scan' ordonnance.pk %}">ouvrir le fichier</a>.</p>
+      {% endif %}
+      <p class="aide">Fichier d'origine, jamais modifié. <a href="{% url 'ordonnances:scan' ordonnance.pk %}" target="_blank" rel="noopener">Ouvrir en grand</a></p>
+
+      <section class="groupe-champs" id="export">
+        <h2>Image pour Soins 2000</h2>
+        {% if scan_image %}
+          <div class="redressement" data-redressement data-src="{% url 'ordonnances:scan' ordonnance.pk %}" data-url-export="{% url 'ordonnances:exporter' ordonnance.pk %}">
+            {% csrf_token %}
+            <p class="aide">Tournez par quarts de tour, puis recadrez au doigt si besoin. L'image enregistrée est un document distinct : l'original garde son empreinte.</p>
+            <div class="actions-ligne">
+              <button type="button" class="bouton" data-tourner="-1" aria-label="Tourner d'un quart de tour vers la gauche">↺ ¼ de tour</button>
+              <button type="button" class="bouton" data-tourner="1" aria-label="Tourner d'un quart de tour vers la droite">↻ ¼ de tour</button>
+              <button type="button" class="bouton" data-recadrer aria-pressed="false">Recadrer</button>
+              <button type="button" class="bouton" data-appliquer hidden>Appliquer le recadrage</button>
+              <button type="button" class="bouton" data-reinitialiser>Revenir à l'original</button>
+            </div>
+            <canvas class="toile" data-toile aria-label="Image redressée pour Soins 2000"></canvas>
+            <p class="message-capture" data-redressement-message role="status" aria-live="polite"></p>
+            <button type="button" class="bouton bouton-principal bouton-grand" data-enregistrer-export>Enregistrer l'image pour Soins 2000</button>
+            <noscript><p class="aide">Le redressement demande JavaScript.</p></noscript>
+          </div>
+        {% elif scan_pdf %}
+          <p class="aide">PDF : importez le fichier d'origine dans Soins 2000 (dossier ci-dessous).</p>
+        {% endif %}
+        {% if ordonnance.document_export %}
+          <p>Image exportée le {{ ordonnance.document_export.cree_le|date:"d/m/Y H:i" }}{% if export_altere %} <span class="badge badge-alerte">fichier altéré</span>{% else %} — <a href="{% url 'ordonnances:image_export' ordonnance.pk %}" target="_blank" rel="noopener">voir l'image</a>{% endif %}.</p>
+          <div class="chemin">
+            <label class="libelle" for="chemin-export">Dossier de l'image pour l'import SCOR</label>
+            <div class="actions-ligne"><input type="text" id="chemin-export" value="{{ dossier_export }}" readonly>
+              <button type="button" class="bouton" data-copier="#chemin-export">Copier le chemin</button></div>
+          </div>
+        {% elif scan_pdf %}
+          <div class="chemin">
+            <label class="libelle" for="chemin-scan">Dossier du fichier d'origine</label>
+            <div class="actions-ligne"><input type="text" id="chemin-scan" value="{{ dossier_scan }}" readonly>
+              <button type="button" class="bouton" data-copier="#chemin-scan">Copier le chemin</button></div>
+          </div>
+        {% endif %}
+      </section>
+    </section>
+
+    <section class="controle" aria-label="Liste de contrôle">
+      <h2>Liste de contrôle</h2>
+      <p class="rappel">« À domicile » n'est exigée que pour l'acte qui porte le déplacement de la visite. Si un autre acte du même lieu, le même jour, porte déjà le déplacement, elle n'est pas demandée.</p>
+      {% if intitules %}<p class="intitule-attendu"><span class="discret">Intitulé exact attendu :</span> <strong>{{ intitules|join:" ; " }}</strong></p>{% endif %}
+      {{ case_prescripteur }}
+      {% for c in cases %}{{ c }}{% endfor %}
+      {% if case_nomenclature %}{{ case_nomenclature }}{% endif %}
+      {{ bandeau_controle }}
+      {% if erreur_controle %}<p class="rappel rappel-alerte" role="alert" id="erreur-controle">{{ erreur_controle }}</p>{% endif %}
+      <form method="post" action="{% url 'ordonnances:controler' ordonnance.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="bouton bouton-principal bouton-grand">Contrôler</button>
+      </form>
+
+      <section class="groupe-champs resultat" id="resultat" aria-live="polite">
+        <h2>Résultat du contrôle</h2>
+        {% if ordonnance.verdict == "a_controler" %}
+          <p class="vide">Pas encore contrôlée.</p>
+        {% else %}
+          <p class="verdict verdict-{{ ordonnance.verdict }}">{% if ordonnance.verdict == "conforme" %}Conforme{% else %}Non conforme{% endif %}{% if ordonnance.controlee_le %} <span class="discret">— contrôlée le {{ ordonnance.controlee_le|date:"d/m/Y H:i" }}</span>{% endif %}</p>
+          {% if libelles %}
+            <h3>Non-conformités</h3>
+            <ul class="non-conformites">{% for l in libelles %}<li>{{ l }}</li>{% endfor %}</ul>
+          {% endif %}
+          {% if ordonnance.question_ald %}<p class="question-ald"><strong>Question ALD :</strong> l'ordonnance et la fiche du patient ne concordent pas, ou l'ALD de la fiche est inconnue ; la question sera posée au médecin.</p>{% endif %}
+          {% if libelles_sans_acte %}<p class="aide">Sans acte lié : {{ libelles_sans_acte|join:" ; " }}.</p>{% endif %}
+        {% endif %}
+      </section>
+
+      <section class="groupe-champs" id="actes">
+        <h2>Actes couverts</h2>
+        {% for l in lignes_actes %}
+          <div class="acte-lie" id="acte-lie-{{ l.acte.pk }}">
+            <p class="acte-lie-titre"><span class="acte-circuit">{% pastille_circuit l.acte.circuit %}</span>
+              <a href="{% url 'actes:acte' l.acte.pk %}">{{ l.acte.date|date:"d/m/Y" }} · {{ l.acte.nomenclature.libelle }}</a>
+              {% if l.acte.porte_deplacement %}<span class="badge badge-deplacement">porte le déplacement</span>{% endif %}
+              {% if l.acte.est_fige %}<span class="badge badge-fige">facturé</span>{% endif %}</p>
+            <p class="discret">{{ l.acte.visite.lieu }}</p>
+            {% if l.controle %}
+              {% if l.libelles %}<p>Pour cet acte : {{ l.libelles|join:" ; " }}.</p>{% else %}<p>Pour cet acte : aucune non-conformité.</p>{% endif %}
+              {% if l.controle.question_ald %}<p>ALD à préciser pour cet acte.</p>{% endif %}
+            {% endif %}
+            {% if not l.courante %}<p class="aide">Une ordonnance plus récente couvre cet acte{% if l.courante_pk %} (<a href="{% url 'ordonnances:fiche' l.courante_pk %}">n°{{ l.courante_pk }}</a>){% endif %} : son circuit suit celle-là.</p>{% endif %}
+            {% if l.acte.motifs_circuit %}<ul class="motifs">{% for m in l.acte.motifs_circuit %}<li>{{ m }}</li>{% endfor %}</ul>{% endif %}
+          </div>
+        {% empty %}
+          <p class="vide">Aucun acte rattaché : ordonnance reçue avant la visite.</p>
+        {% endfor %}
+        {% if actes_a_lier %}
+          <form method="post" action="{% url 'ordonnances:lier_acte' ordonnance.pk %}" class="actions-ligne">
+            {% csrf_token %}
+            <label class="libelle" for="acte-a-lier">Rattacher un acte</label>
+            <select name="acte" id="acte-a-lier">{% for a in actes_a_lier %}<option value="{{ a.pk }}">{{ a.date|date:"d/m/Y" }} · {{ a.nomenclature.libelle }} · {{ a.visite.lieu }}</option>{% endfor %}</select>
+            <button type="submit" class="bouton">Rattacher</button>
+          </form>
+        {% endif %}
+      </section>
+
+      {% if points %}
+        <section class="groupe-champs">
+          <h2>Demandes aux médecins</h2>
+          <ul class="liste-simple">{% for p in points %}<li><a class="lien-ligne" href="{% url 'ordonnances:demande' p.demande_id %}">Demande au Dr {{ p.demande.medecin }} — {{ p.demande.get_statut_display|lower }}{% if not p.actif %} (point : {{ p.get_resolution_display|lower }}){% endif %}</a></li>{% endfor %}</ul>
+        </section>
+      {% endif %}
+    </section>
+  </div>
+{% endblock %}

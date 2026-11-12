@@ -1,0 +1,16 @@
+<div id="patients-trouves">
+  {% if recherche %}
+    {% if patients %}
+      <ul class="liste-cartes">
+        {% for p in patients %}
+          <li class="carte"><a class="carte-lien" href="{% url 'ordonnances:nouvelle' %}?patient={{ p.pk }}{% if acte_pk %}&amp;acte={{ acte_pk }}{% endif %}"><strong>{{ p.reference }}</strong><span class="discret">{% if p.date_naissance %}né(e) le {{ p.date_naissance|date:"d/m/Y" }} · {% endif %}{{ p.lieu_de_vie }}</span></a></li>
+        {% endfor %}
+      </ul>
+      {% if total > patients|length %}<p class="aide">{{ total }} patients correspondent : précisez la recherche.</p>{% endif %}
+    {% else %}
+      <p class="vide">Aucun patient actif ne correspond à « {{ recherche }} ».</p>
+    {% endif %}
+  {% else %}
+    <p class="aide">Tapez une partie du nom ou du prénom.</p>
+  {% endif %}
+</div>
