@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     "apps.actes",
     "apps.facturation",
     "apps.paiements",
+    "apps.relances",
     "apps.ordonnances",
 ]
 
