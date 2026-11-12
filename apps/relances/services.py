@@ -47,6 +47,7 @@ from apps.referentiels.models import Contact, ContactPatient, RoleContact
 from apps.socle import horloge, taches
 from apps.socle.journal import tracer
 from apps.socle.models import Tache
+from connecteurs.base import AdressePostale
 from regles import relances as regles
 from regles.relances import Canal, CodeEtape, Decision, EtapeCalendrier
 
@@ -87,6 +88,9 @@ CANAUX_RELANCE = (CanalEnvoi.EMAIL, CanalEnvoi.SMS, CanalEnvoi.COURRIER_SIMPLE)
 _ENVOIS_NON_PARTIS = (StatutEnvoi.A_CONFIRMER, StatutEnvoi.CONFIRME, StatutEnvoi.EN_ATTENTE_RESEAU)
 # Rôles qui peuvent recevoir une mise en demeure (brief §6.7, §7 règle 4).
 ROLES_MISE_EN_DEMEURE = (RoleContact.PAYEUR, RoleContact.REPRESENTANT_LEGAL)
+# Destinataire d'une relance de facture d'établissement : l'établissement lui-même, sans
+# contact (e-mail de facturation de l'entité ou du lieu, adresse figée de la facture).
+ETABLISSEMENT = "etablissement"
 
 
 # --- Erreurs -----------------------------------------------------------------------
@@ -202,8 +206,10 @@ def faits_de(facture: Facture) -> regles.FaitsFacture:
         solde=soldes.solde_facture(facture),
         etapes_faites=tuple((CodeEtape(r.etape), _jour(r.envoyee_le)) for r in faites),
         contestee=bool(suivi and suivi.contestee),
-        # Facture d'établissement mensuelle : aucun patient unique (lot 6).
-        patient_decede=patient is not None and patient.date_deces is not None,
+        # Facture d'établissement : l'établissement paie, le décès d'un résident n'arrête
+        # rien ; une facture mensuelle n'a d'ailleurs pas de patient unique (lot 6).
+        patient_decede=(not facture.est_etablissement and patient is not None
+                        and patient.date_deces is not None),
         basculee_assurance_maladie=(facture.statut == StatutFacture.ANNULEE
                                     or Avoir.objects.filter(facture_id=facture.pk).exists()),
         abandonnee=bool(suivi and suivi.abandonnee_le),
@@ -227,17 +233,34 @@ class DestinatairePropose:
     ``canaux_possibles`` : canaux de l'étape pour lesquels il a une coordonnée ;
     ``autres_canaux`` : canaux hors de l'étape qu'il peut recevoir, au choix de
     l'utilisatrice (repli). Les tâches (appel, décision) ne figurent pas ici.
+
+    Facture d'établissement : ``contact`` vaut None, ``roles`` vaut (« etablissement »,) ;
+    ``nom``, ``email`` et ``adresse_postale`` portent les coordonnées de facturation de
+    l'entité (à défaut du lieu). ``identifiant`` vaut alors ``ETABLISSEMENT``.
     """
 
-    contact: Contact
+    contact: Contact | None
     roles: tuple[str, ...]
     coche: bool
     canaux_possibles: tuple[str, ...]
     autres_canaux: tuple[str, ...] = ()
+    nom: str = ""
+    email: str = ""
+    adresse_postale: str = ""
 
     @property
     def joignable(self) -> bool:
         return bool(self.canaux_possibles)
+
+    @property
+    def identifiant(self) -> str:
+        """Identifiant du contact, ou ``ETABLISSEMENT`` : valeur à rendre dans
+        ``destinataires`` de ``preparer_relance``."""
+        return str(self.contact.pk) if self.contact is not None else ETABLISSEMENT
+
+    @property
+    def libelle(self) -> str:
+        return str(self.contact) if self.contact is not None else self.nom
 
 
 @dataclass(frozen=True)
@@ -263,8 +286,14 @@ class RelanceDue:
         return self.etape.code is CodeEtape.MISE_EN_DEMEURE
 
     @property
-    def destinataires_coches(self) -> list[Contact]:
-        return [d.contact for d in self.destinataires if d.coche]
+    def destinataires_coches(self) -> list:
+        """Contacts cochés ; pour une facture d'établissement, ``[ETABLISSEMENT]``."""
+        return [d.contact if d.contact is not None else ETABLISSEMENT
+                for d in self.destinataires if d.coche]
+
+    @property
+    def etablissement(self) -> bool:
+        return self.facture.est_etablissement
 
 
 @dataclass(frozen=True)
@@ -291,8 +320,11 @@ class Examen:
 
 def destinataire_par_defaut(facture: Facture) -> Contact | None:
     """Le destinataire de la facture ; sous mesure de protection, le représentant légal
-    (brief §7 Règles de relance, règle 4)."""
+    (brief §7 Règles de relance, règle 4). None pour une facture d'établissement : son
+    destinataire n'est pas un contact (voir ``coordonnees_etablissement``)."""
     patient = facture.patient
+    if facture.est_etablissement or patient is None:
+        return None
     if patient.sous_protection:
         representant = patient.representant_legal()
         if representant is not None:
@@ -300,7 +332,51 @@ def destinataire_par_defaut(facture: Facture) -> Contact | None:
     return facture.destinataire or patient.destinataire_facture()
 
 
+@dataclass(frozen=True)
+class CoordonneesEtablissement:
+    """Destinataire d'une relance de facture d'établissement, sans contact.
+
+    ``adresse_postale`` : texte complet (nom, voie, code postal et ville) lisible par
+    ``AdressePostale.depuis_texte``, vide si l'adresse figée de la facture est absente ou
+    incomplète."""
+
+    nom: str
+    email: str
+    adresse_postale: str
+    telephone: str
+
+
+def coordonnees_etablissement(facture: Facture) -> CoordonneesEtablissement:
+    """E-mail de facturation de l'entité (à défaut du lieu), adresse postale figée à
+    l'émission, téléphone du lieu (brief §6.8)."""
+    from apps.facturation.etablissements import destinataire_relance
+
+    nom, email = destinataire_relance(facture)
+    adresse = ""
+    if facture.destinataire_adresse.strip():
+        try:
+            adresse = AdressePostale.depuis_texte(
+                f"{nom}\n{facture.destinataire_adresse}").en_texte()
+        except ValueError:
+            adresse = ""
+    telephone = facture.lieu.telephone if facture.lieu_id else ""
+    return CoordonneesEtablissement(nom=nom, email=email or "", adresse_postale=adresse,
+                                    telephone=telephone or "")
+
+
+def _canaux_etablissement(coordonnees: CoordonneesEtablissement) -> set[str]:
+    """Pas de SMS vers un établissement."""
+    canaux = set()
+    if coordonnees.email:
+        canaux.add(CanalEnvoi.EMAIL.value)
+    if coordonnees.adresse_postale:
+        canaux.update({CanalEnvoi.COURRIER_SIMPLE.value, CanalEnvoi.RECOMMANDE_AR.value})
+    return canaux
+
+
 def _contacts_actifs(facture: Facture) -> dict[int, tuple[Contact, list[str]]]:
+    if facture.patient_id is None or facture.est_etablissement:
+        return {}
     liens = (ContactPatient.objects
              .filter(patient_id=facture.patient_id, archive_le__isnull=True,
                      contact__archive_le__isnull=True)
@@ -333,8 +409,19 @@ def destinataires_proposes(facture: Facture, etape: EtapeCalendrier,
                            ) -> tuple[DestinatairePropose, ...]:
     """Destinataire par défaut coché, puis les autres contacts actifs du patient, non
     cochés (brief §6.7 « Destinataires »). Mise en demeure : payeur ou représentant
-    légal seulement."""
+    légal seulement. Facture d'établissement : l'établissement seul, coché."""
     params = params or parametres()
+    if facture.est_etablissement:
+        coordonnees = coordonnees_etablissement(facture)
+        joignables = _canaux_etablissement(coordonnees)
+        possibles = tuple(c for c in _canaux_etape(etape) if c in joignables)
+        autres = () if etape.code is CodeEtape.MISE_EN_DEMEURE else tuple(
+            c for c in CANAUX_RELANCE if c in joignables and c not in possibles)
+        return (DestinatairePropose(
+            contact=None, roles=(ETABLISSEMENT,), coche=True, canaux_possibles=possibles,
+            autres_canaux=autres, nom=coordonnees.nom, email=coordonnees.email,
+            adresse_postale=coordonnees.adresse_postale,
+        ),)
     defaut = destinataire_par_defaut(facture)
     contacts = _contacts_actifs(facture)
     ordre: list[tuple[Contact, list[str]]] = []
@@ -366,16 +453,12 @@ def destinataires_proposes(facture: Facture, etape: EtapeCalendrier,
 
 
 def _factures_suivies():
-    """Factures des patients envoyées, sans décision de fin de procédure.
-
-    Les factures d'établissement (lot 6) n'y sont pas : leur destinataire est l'e-mail de
-    facturation du lieu, pas un contact ; leur relance reste à brancher (brief §6.8).
-    """
-    return (Facture.objects.filter(statut=StatutFacture.ENVOYEE, envoyee_le__isnull=False,
-                                   patient__isnull=False)
-            .exclude(type=TypeFacture.ETABLISSEMENT)
+    """Factures envoyées (patients et établissements), sans décision de fin de procédure.
+    Les factures d'établissement suivent le même calendrier (brief §6.8)."""
+    return (Facture.objects.filter(statut=StatutFacture.ENVOYEE, envoyee_le__isnull=False)
             .exclude(recouvrement__decision_finale__gt="")
-            .select_related("patient", "destinataire").order_by("envoyee_le", "pk"))
+            .select_related("patient", "destinataire", "lieu", "entite")
+            .order_by("envoyee_le", "pk"))
 
 
 def examiner(aujourd_hui: date | None = None) -> Examen:
@@ -458,12 +541,6 @@ def _exiger_utilisateur(utilisateur) -> None:
         raise ValueError("Une validation se fait par un utilisateur identifié.")
 
 
-def _exiger_facture_patient(facture: Facture) -> None:
-    if facture.patient_id is None or facture.type == TypeFacture.ETABLISSEMENT:
-        raise ErreurRelance("Les relances des factures d'établissement ne sont pas encore "
-                            "branchées (brief §6.8, lot 6).")
-
-
 def _generateur(generer_pdf: GenerateurPDF | None) -> GenerateurPDF:
     if generer_pdf is not None:
         return generer_pdf
@@ -472,7 +549,12 @@ def _generateur(generer_pdf: GenerateurPDF | None) -> GenerateurPDF:
     return html_vers_pdf
 
 
-def _produire_pdf(html: str, generer_pdf: GenerateurPDF, *, nom: str, patient) -> Document:
+def _produire_pdf(html: str, generer_pdf: GenerateurPDF, *, nom: str, facture: Facture) -> Document:
+    """PDF rangé dans le dossier du patient ; facture d'établissement : dans celui du lieu."""
+    if facture.est_etablissement:
+        rangement = {"patient": None, "lieu": facture.lieu}
+    else:
+        rangement = {"patient": facture.patient}
     with tempfile.TemporaryDirectory(prefix="ortho-relance-") as dossier:
         chemin = Path(dossier) / "courrier.pdf"
         generer_pdf(html, chemin)
@@ -481,7 +563,7 @@ def _produire_pdf(html: str, generer_pdf: GenerateurPDF, *, nom: str, patient) -
         with open(chemin, "rb") as f:
             if f.read(5) != b"%PDF-":
                 raise PDFInvalide("Le fichier produit n'est pas un PDF.")
-        return stockage.ranger(chemin, type=TypeDocument.COURRIER, nom=nom, patient=patient)
+        return stockage.ranger(chemin, type=TypeDocument.COURRIER, nom=nom, **rangement)
 
 
 def _retirer_fichiers(documents: list[Document]) -> None:
@@ -493,28 +575,23 @@ def _retirer_fichiers(documents: list[Document]) -> None:
             logger.warning("relances fichier_orphelin document=%s", document.pk)
 
 
-def _annuler_envoi(envoi: Envoi, utilisateur) -> None:
-    """Annule un envoi pas encore parti. ``envois.annuler`` exige un utilisateur ; un arrêt
-    automatique (signal sans utilisateur) fait la même transition, tracée « automatique »."""
-    if utilisateur is not None:
-        try:
+def _annuler_envoi(envoi: Envoi, utilisateur, motif: str) -> None:
+    """Annule un envoi pas encore parti : par l'utilisatrice, ou automatiquement (signal
+    sans utilisateur : paiement, avoir, décès) par ``envois.annuler_automatiquement``."""
+    try:
+        if utilisateur is not None:
             service_envois.annuler(envoi, utilisateur)
-        except service_envois.TransitionInterdite:
-            pass
-        return
-    with service_envois._verrou_expedition, transaction.atomic():
-        envoi = Envoi.objects.get(pk=envoi.pk)
-        if envoi.statut in _ENVOIS_NON_PARTIS:
-            envoi.statut = StatutEnvoi.ANNULE
-            envoi.save(update_fields=["statut"])
-            tracer("envoi_annule", envoi, canal=envoi.canal, automatique=True)
+        else:
+            service_envois.annuler_automatiquement(envoi, motif.split(":")[0] or "relance")
+    except service_envois.TransitionInterdite:
+        pass  # parti ou en échec entre-temps : rien à annuler
 
 
 def _annuler(relance: Relance, utilisateur, motif: str) -> Relance:
     if not relance.en_cours:
         return relance
     for envoi in relance.envois.filter(statut__in=_ENVOIS_NON_PARTIS):
-        _annuler_envoi(envoi, utilisateur)
+        _annuler_envoi(envoi, utilisateur, motif)
     relance.statut = StatutRelance.ANNULEE
     relance.annulee_le = horloge.maintenant()
     relance.motif_annulation = motif[:40]
@@ -566,6 +643,7 @@ def apercu(relance: Relance) -> dict:
         "tache_appel": relance.tache_appel_id,
         "mise_en_demeure": relance.est_mise_en_demeure,
         "date_limite": relance.date_limite,
+        "etablissement": relance.destinataire_nom,
     }
 
 
@@ -576,7 +654,13 @@ def _valider_destinataires(facture: Facture, destinataires: Iterable, *,
                            roles_permis: tuple[str, ...] | None = None) -> list[Contact]:
     contacts = []
     for d in destinataires:
-        contact = d if isinstance(d, Contact) else Contact.objects.get(pk=int(d))
+        if isinstance(d, Contact):
+            contact = d
+        else:
+            try:
+                contact = Contact.objects.get(pk=int(d))
+            except (TypeError, ValueError, Contact.DoesNotExist):
+                raise DestinataireInvalide(f"Destinataire inconnu : {d!r}.") from None
         if contact.pk not in {c.pk for c in contacts}:
             contacts.append(contact)
     if not contacts:
@@ -595,74 +679,156 @@ def _valider_destinataires(facture: Facture, destinataires: Iterable, *,
     return contacts
 
 
-def _plan_canaux(contacts: list[Contact], etape: EtapeCalendrier, canaux,
-                 params: ParametresRelances) -> tuple[dict[int, list[str]], list[dict]]:
-    """Canaux retenus par contact et signalements. ``canaux`` : None (canaux de l'étape),
-    une liste pour tous, ou ``{contact ou identifiant: [canaux]}``."""
+@dataclass(frozen=True)
+class _Cible:
+    """Destinataire d'une relance : un contact du patient, ou l'établissement facturé
+    (``contact`` None, coordonnées de facturation)."""
+
+    cle: str
+    contact: Contact | None
+    nom: str
+    email: str
+    adresse_postale: str
+    canaux: frozenset[str]
+
+    def adresse(self, canal: str) -> str:
+        """Adresse à passer à ``envois.preparer`` : vide pour un contact (elle est lue sur
+        sa fiche), explicite pour l'établissement."""
+        if self.contact is not None:
+            return ""
+        if canal == CanalEnvoi.EMAIL:
+            return self.email
+        if canal in (CanalEnvoi.COURRIER_SIMPLE, CanalEnvoi.RECOMMANDE_AR):
+            return self.adresse_postale
+        return ""
+
+    def bloc_lettre(self):
+        """Destinataire tel qu'imprimé sur une lettre."""
+        if self.contact is not None:
+            return self.contact
+        lignes = self.adresse_postale.splitlines()
+        return {"nom": self.nom, "adresse": lignes[1:]}
+
+
+def _cible_contact(contact: Contact, params: ParametresRelances) -> _Cible:
+    adresse = service_envois.adresse_postale_du_contact(contact)
+    return _Cible(cle=str(contact.pk), contact=contact, nom=str(contact),
+                  email=contact.email, adresse_postale=adresse.en_texte() if adresse else "",
+                  canaux=frozenset(joignable_par(contact, params)))
+
+
+def _cible_etablissement(facture: Facture) -> _Cible:
+    coordonnees = coordonnees_etablissement(facture)
+    return _Cible(cle=ETABLISSEMENT, contact=None, nom=coordonnees.nom,
+                  email=coordonnees.email, adresse_postale=coordonnees.adresse_postale,
+                  canaux=frozenset(_canaux_etablissement(coordonnees)))
+
+
+def _cibles(facture: Facture, destinataires, params: ParametresRelances, *,
+            roles_permis: tuple[str, ...] | None = None) -> list[_Cible]:
+    """Facture d'établissement : l'établissement seul (``destinataires`` vide ou
+    ``[ETABLISSEMENT]``) ; facture d'un patient : les contacts choisis, contrôlés."""
+    if facture.est_etablissement:
+        valeurs = [d for d in (destinataires or ()) if d is not None]
+        if any(v != ETABLISSEMENT for v in valeurs):
+            raise DestinataireInvalide(
+                "Une facture d'établissement se relance auprès de l'établissement seul.")
+        return [_cible_etablissement(facture)]
+    contacts = _valider_destinataires(facture, destinataires or (), roles_permis=roles_permis)
+    return [_cible_contact(c, params) for c in contacts]
+
+
+def _cle_canaux(cle) -> str:
+    if isinstance(cle, Contact):
+        return str(cle.pk)
+    return ETABLISSEMENT if cle == ETABLISSEMENT else str(int(cle))
+
+
+def _plan_canaux(cibles: list[_Cible], etape: EtapeCalendrier, canaux,
+                 params: ParametresRelances) -> tuple[dict[str, list[str]], list[dict]]:
+    """Canaux retenus par destinataire et signalements. ``canaux`` : None (canaux de
+    l'étape), une liste pour tous, ou ``{contact, identifiant ou ETABLISSEMENT: [canaux]}``."""
     defaut = _canaux_etape(etape)
-    explicites: dict[int, list[str]] = {}
+    explicites: dict[str, list[str]] = {}
     if isinstance(canaux, dict):
         for cle, valeur in canaux.items():
-            explicites[cle.pk if isinstance(cle, Contact) else int(cle)] = list(valeur)
+            explicites[_cle_canaux(cle)] = list(valeur)
     elif canaux is not None:
         commun = list(canaux)
-        explicites = {c.pk: commun for c in contacts}
-    plan: dict[int, list[str]] = {}
+        explicites = {c.cle: commun for c in cibles}
+    plan: dict[str, list[str]] = {}
     signalements: list[dict] = []
-    for contact in contacts:
-        joignables = joignable_par(contact, params)
-        explicite = contact.pk in explicites
-        demandes = explicites.get(contact.pk, defaut)
+    for cible in cibles:
+        ident = cible.contact.pk if cible.contact is not None else ETABLISSEMENT
+        explicite = cible.cle in explicites
         retenus = []
-        for canal in demandes:
+        for canal in explicites.get(cible.cle, defaut):
             canal = CanalEnvoi(canal).value
             if canal not in CANAUX_RELANCE:
                 raise ValueError(f"Canal « {canal} » non permis pour une relance 1 à 3.")
-            if canal == CanalEnvoi.SMS and not params.sms_actif:
+            if canal == CanalEnvoi.SMS and (cible.contact is None or not params.sms_actif):
+                # Jamais de SMS à un établissement ; option désactivée pour les autres.
                 if explicite:
-                    signalements.append({"contact": contact.pk, "canal": canal,
-                                         "motif": "sms_inactif"})
+                    signalements.append({"contact": ident, "canal": canal,
+                                         "motif": "sms_inactif" if cible.contact else
+                                         "sms_etablissement"})
                 continue
-            if canal not in joignables:
+            if canal not in cible.canaux:
                 # SMS sans portable : option du calendrier (« si portable connu »).
                 if explicite or canal != CanalEnvoi.SMS:
-                    signalements.append({"contact": contact.pk, "canal": canal,
+                    signalements.append({"contact": ident, "canal": canal,
                                          "motif": "coordonnee_manquante"})
                 continue
             if canal not in retenus:
                 retenus.append(canal)
         if not retenus:
-            signalements.append({"contact": contact.pk, "canal": "", "motif": "aucun_canal"})
-        plan[contact.pk] = retenus
+            signalements.append({"contact": ident, "canal": "", "motif": "aucun_canal"})
+        plan[cible.cle] = retenus
     return plan, signalements
 
 
 def _ouvrir_tache_appel(relance: Relance, facture: Facture, utilisateur,
                         signalements: list[dict]) -> Tache:
-    payeur = destinataire_par_defaut(facture)
-    telephone = ""
-    if payeur is not None:
-        telephone = payeur.telephone_portable or payeur.telephone_fixe
+    """Tâche d'appel de la relance : le payeur (portable, sinon fixe) ; pour une facture
+    d'établissement, le téléphone du lieu."""
+    if facture.est_etablissement:
+        telephone = facture.lieu.telephone if facture.lieu_id else ""
+        qui, saisis = "l'établissement", {"lieu": facture.lieu_id}
+        ident = ETABLISSEMENT
+    else:
+        payeur = destinataire_par_defaut(facture)
+        telephone = (payeur.telephone_portable or payeur.telephone_fixe) if payeur else ""
+        qui, saisis = "le payeur", {"contact": payeur.pk if payeur else None}
+        ident = payeur.pk if payeur else None
     if not telephone:
-        signalements.append({"contact": payeur.pk if payeur else None, "canal": "tache_appel",
+        signalements.append({"contact": ident, "canal": "tache_appel",
                              "motif": "telephone_manquant"})
     # Aucun nom dans le libellé : la liste « à faire » s'affiche à l'accueil.
     tache = taches.ouvrir(
         Tache.Type.APPEL,
-        f"Appeler le payeur de la facture {facture.numero} "
+        f"Appeler {qui} de la facture {facture.numero} "
         f"({LIBELLES_ETAPES[relance.code].lower()}, solde {euros(relance.montant)})",
         cle=cle_appel(facture.pk), objet=facture, echeance=horloge.aujourdhui(),
         rouvrir=True, utilisateur=utilisateur,
     )
-    tache.champs_saisis = {**(tache.champs_saisis or {}), "contact": payeur.pk if payeur else None,
-                           "telephone": telephone, "relance": relance.pk,
-                           "motif": relance.etape}
+    tache.champs_saisis = {**(tache.champs_saisis or {}), **saisis, "telephone": telephone,
+                           "relance": relance.pk, "motif": relance.etape}
     tache.save(update_fields=["champs_saisis"])
     return tache
 
 
-def _memes_destinataires(relance: Relance, contacts: list[Contact]) -> bool:
-    return set(relance.destinataires.values_list("pk", flat=True)) == {c.pk for c in contacts}
+def _memes_destinataires(relance: Relance, cibles: list[_Cible]) -> bool:
+    return (set(relance.destinataires.values_list("pk", flat=True))
+            == {c.contact.pk for c in cibles if c.contact is not None})
+
+
+def _noter_etablissement(relance: Relance, cibles: list[_Cible]) -> None:
+    """Copie, sur la relance, des coordonnées de l'établissement (destinataire sans contact)."""
+    for cible in cibles:
+        if cible.contact is None:
+            relance.destinataire_nom = cible.nom[:300]
+            relance.destinataire_email = cible.email
+            relance.destinataire_adresse = cible.adresse_postale
 
 
 def preparer_relance(facture: Facture, etape, destinataires: Iterable, *, canaux=None,
@@ -675,6 +841,11 @@ def preparer_relance(facture: Facture, etape, destinataires: Iterable, *, canaux
     coordonnée est noté dans ``relance.signalements`` ; si rien n'est possible, lève
     ``AucunEnvoiPossible`` et rien n'est créé. Rappelée avec les mêmes destinataires,
     rend la relance déjà préparée.
+
+    Facture d'établissement (brief §6.8) : ``destinataires`` vide ou ``[ETABLISSEMENT]`` ;
+    e-mail de facturation de l'entité (à défaut du lieu), sans contact ; jamais de SMS ;
+    relance 3 : courrier à l'adresse figée de la facture si elle existe, sinon tâche
+    d'appel au téléphone du lieu.
     """
     code = _code(etape)
     if code is CodeEtape.MISE_EN_DEMEURE:
@@ -686,67 +857,72 @@ def preparer_relance(facture: Facture, etape, destinataires: Iterable, *, canaux
     try:
         with transaction.atomic():
             facture = Facture.objects.select_for_update().select_related(
-                "patient", "destinataire", "document").get(pk=facture.pk)
-            _exiger_facture_patient(facture)
+                "patient", "destinataire", "document", "lieu", "entite").get(pk=facture.pk)
             params = parametres()
             aujourd_hui = horloge.aujourdhui()
             resultat = regles.prochaine_action(faits_de(facture), params.vers_calendrier(),
                                                aujourd_hui)
             _exiger_due(resultat, code)
-            contacts = _valider_destinataires(facture, destinataires)
+            cibles = _cibles(facture, destinataires, params)
             existante = Relance.objects.filter(facture_id=facture.pk, etape=code.value,
                                                statut__in=STATUTS_EN_COURS).first()
             if existante is not None:
-                if _memes_destinataires(existante, contacts):
+                if _memes_destinataires(existante, cibles):
                     return existante
                 raise RelanceDejaPreparee(existante)
 
             etape_cal = resultat.etape
             solde = resultat.montant_a_relancer
-            plan, signalements = _plan_canaux(contacts, etape_cal, canaux, params)
-            relance = Relance.objects.create(
-                facture=facture, etape=code.value, statut=StatutRelance.A_CONFIRMER,
-                date_due=resultat.date_due, montant=solde,
-                canaux={str(pk): canaux_ for pk, canaux_ in plan.items()},
-            )
-            relance.destinataires.set(contacts)
+            plan, signalements = _plan_canaux(cibles, etape_cal, canaux, params)
+            relance = Relance(facture=facture, etape=code.value,
+                              statut=StatutRelance.A_CONFIRMER, date_due=resultat.date_due,
+                              montant=solde, canaux=plan)
+            _noter_etablissement(relance, cibles)
+            relance.save()
+            relance.destinataires.set([c.contact for c in cibles if c.contact is not None])
             message = messages.message_relance(facture, code, solde, params)
             envois = []
-            for contact in contacts:
-                for canal in plan[contact.pk]:
+            for cible in cibles:
+                for canal in plan[cible.cle]:
                     try:
                         if canal == CanalEnvoi.EMAIL:
                             if facture.document is None:
                                 raise service_envois.ContenuInvalide("facture sans PDF")
                             envoi = service_envois.preparer(
-                                canal=canal, destinataire=contact, objet=message.objet,
+                                canal=canal, destinataire=cible.contact,
+                                adresse=cible.adresse(canal), objet=message.objet,
                                 corps=message.corps, pieces=[facture.document],
                                 objet_lie=relance)
                         elif canal == CanalEnvoi.SMS:
                             envoi = service_envois.preparer(
-                                canal=canal, destinataire=contact,
+                                canal=canal, destinataire=cible.contact,
                                 corps=messages.texte_sms(facture, solde, params),
                                 objet_lie=relance)
                         else:
                             html = messages.html_courrier_relance(
-                                facture, code, solde, contact, date_lettre=aujourd_hui,
-                                parametres=params)
+                                facture, code, solde, cible.bloc_lettre(),
+                                date_lettre=aujourd_hui, parametres=params)
                             document = _produire_pdf(
-                                html, generer_pdf, patient=facture.patient,
+                                html, generer_pdf, facture=facture,
                                 nom=f"{LIBELLES_ETAPES[code]} {facture.numero}.pdf")
                             documents.append(document)
                             envoi = service_envois.preparer(
-                                canal=canal, destinataire=contact, objet=message.objet,
+                                canal=canal, destinataire=cible.contact,
+                                adresse=cible.adresse(canal), objet=message.objet,
                                 pieces=[document], objet_lie=relance)
                     except service_envois.ErreurEnvoi as erreur:
-                        signalements.append({"contact": contact.pk, "canal": canal,
-                                             "motif": type(erreur).__name__})
+                        signalements.append({
+                            "contact": cible.contact.pk if cible.contact else ETABLISSEMENT,
+                            "canal": canal, "motif": type(erreur).__name__})
                         continue
                     envois.append(envoi)
             if envois:
                 relance.envois.set(envois)
             tache = None
-            if Canal.TACHE_APPEL in etape_cal.canaux:
+            courrier_parti = any(e.canal == CanalEnvoi.COURRIER_SIMPLE for e in envois)
+            if Canal.TACHE_APPEL in etape_cal.canaux and not (
+                    facture.est_etablissement and courrier_parti):
+                # Établissement : l'appel ne remplace le courrier que faute d'adresse.
                 tache = _ouvrir_tache_appel(relance, facture, utilisateur, signalements)
                 relance.tache_appel = tache
             if not envois and tache is None:
@@ -755,7 +931,7 @@ def preparer_relance(facture: Facture, etape, destinataires: Iterable, *, canaux
             relance.save(update_fields=["signalements", "tache_appel", "modifie_le"])
             tracer("relance_preparee", relance, utilisateur=utilisateur, etape=code.value,
                    facture=facture.pk, montant=solde, envois=[e.pk for e in envois],
-                   signalements=len(signalements))
+                   signalements=len(signalements), etablissement=facture.est_etablissement)
     except BaseException:
         _retirer_fichiers(documents)
         raise
@@ -897,82 +1073,93 @@ def synchroniser_envois() -> int:
 # --- Mise en demeure ------------------------------------------------------------------------
 
 
-def preparer_mise_en_demeure(facture: Facture, destinataire: Contact | None = None,
+def preparer_mise_en_demeure(facture: Facture, destinataire: Contact | str | None = None,
                              utilisateur=None, *,
                              generer_pdf: GenerateurPDF | None = None) -> Relance:
     """Prépare la mise en demeure « à confirmer » (brief §6.7, §7 règle 6) : lettre PDF
     datée du jour, envoi en recommandé avec avis de réception (simulé en développement),
     copie par e-mail si l'adresse est connue et l'étape la prévoit. Destinataire : le
     payeur ou le représentant légal (par défaut, celui de la facture ; sous mesure de
-    protection, le représentant légal)."""
+    protection, le représentant légal). Facture d'établissement : l'établissement
+    (``destinataire`` None ou ``ETABLISSEMENT``), à l'adresse figée de la facture."""
     generer_pdf = _generateur(generer_pdf)
     documents: list[Document] = []
     try:
         with transaction.atomic():
             facture = Facture.objects.select_for_update().select_related(
-                "patient", "destinataire", "document").get(pk=facture.pk)
-            _exiger_facture_patient(facture)
+                "patient", "destinataire", "document", "lieu", "entite").get(pk=facture.pk)
             params = parametres()
             calendrier = params.vers_calendrier()
             aujourd_hui = horloge.aujourdhui()
             resultat = regles.prochaine_action(faits_de(facture), calendrier, aujourd_hui)
             _exiger_due(resultat, CodeEtape.MISE_EN_DEMEURE)
-            contact = destinataire or destinataire_par_defaut(facture)
-            if contact is None:
-                raise DestinataireInvalide("Aucun payeur ni représentant légal pour cette facture.")
-            (contact,) = _valider_destinataires(facture, [contact],
-                                                roles_permis=ROLES_MISE_EN_DEMEURE)
+            if facture.est_etablissement:
+                (cible,) = _cibles(facture, [destinataire], params)
+            else:
+                contact = destinataire or destinataire_par_defaut(facture)
+                if contact is None:
+                    raise DestinataireInvalide(
+                        "Aucun payeur ni représentant légal pour cette facture.")
+                (cible,) = _cibles(facture, [contact], params,
+                                   roles_permis=ROLES_MISE_EN_DEMEURE)
+            ident = cible.contact.pk if cible.contact is not None else ETABLISSEMENT
             existante = Relance.objects.filter(facture_id=facture.pk,
                                                etape=CodeEtape.MISE_EN_DEMEURE.value,
                                                statut__in=STATUTS_EN_COURS).first()
             if existante is not None:
-                if _memes_destinataires(existante, [contact]) and existante.date_lettre == aujourd_hui:
+                if _memes_destinataires(existante, [cible]) and existante.date_lettre == aujourd_hui:
                     return existante
                 raise RelanceDejaPreparee(existante)
-            if service_envois.adresse_postale_du_contact(contact) is None:
-                raise AucunEnvoiPossible([{"contact": contact.pk, "canal": "recommande_ar",
+            if not cible.adresse_postale:
+                raise AucunEnvoiPossible([{"contact": ident, "canal": "recommande_ar",
                                            "motif": "coordonnee_manquante"}])
 
             solde = resultat.montant_a_relancer
             date_limite = regles.date_limite_mise_en_demeure(aujourd_hui, calendrier)
-            relance = Relance.objects.create(
+            relance = Relance(
                 facture=facture, etape=CodeEtape.MISE_EN_DEMEURE.value,
                 statut=StatutRelance.A_CONFIRMER, date_due=resultat.date_due, montant=solde,
                 date_lettre=aujourd_hui, date_limite=date_limite,
             )
-            relance.destinataires.set([contact])
-            html = messages.html_mise_en_demeure(facture, solde, contact,
+            _noter_etablissement(relance, [cible])
+            relance.save()
+            if cible.contact is not None:
+                relance.destinataires.set([cible.contact])
+            html = messages.html_mise_en_demeure(facture, solde, cible.bloc_lettre(),
                                                  date_lettre=aujourd_hui,
                                                  date_limite=date_limite, parametres=params)
-            document = _produire_pdf(html, generer_pdf, patient=facture.patient,
+            document = _produire_pdf(html, generer_pdf, facture=facture,
                                      nom=f"Mise en demeure {facture.numero}.pdf")
             documents.append(document)
             objet = messages.message_copie_mise_en_demeure(
                 facture, solde, date_lettre=aujourd_hui, date_limite=date_limite,
                 parametres=params)
             envois = [service_envois.preparer(
-                canal=CanalEnvoi.RECOMMANDE_AR, destinataire=contact, objet=objet.objet,
+                canal=CanalEnvoi.RECOMMANDE_AR, destinataire=cible.contact,
+                adresse=cible.adresse(CanalEnvoi.RECOMMANDE_AR), objet=objet.objet,
                 pieces=[document], objet_lie=relance)]
             canaux = [CanalEnvoi.RECOMMANDE_AR.value]
             signalements = []
             if Canal.EMAIL in resultat.etape.canaux:
-                if contact.email:
+                if cible.email:
                     pieces = [document] + ([facture.document] if facture.document else [])
                     envois.append(service_envois.preparer(
-                        canal=CanalEnvoi.EMAIL, destinataire=contact, objet=objet.objet,
+                        canal=CanalEnvoi.EMAIL, destinataire=cible.contact,
+                        adresse=cible.adresse(CanalEnvoi.EMAIL), objet=objet.objet,
                         corps=objet.corps, pieces=pieces, objet_lie=relance))
                     canaux.append(CanalEnvoi.EMAIL.value)
                 else:
-                    signalements.append({"contact": contact.pk, "canal": "email",
+                    signalements.append({"contact": ident, "canal": "email",
                                          "motif": "coordonnee_manquante"})
             relance.envois.set(envois)
             relance.document = document
-            relance.canaux = {str(contact.pk): canaux}
+            relance.canaux = {cible.cle: canaux}
             relance.signalements = signalements
             relance.save(update_fields=["document", "canaux", "signalements", "modifie_le"])
             tracer("mise_en_demeure_preparee", relance, utilisateur=utilisateur,
                    facture=facture.pk, montant=solde, date_limite=date_limite,
-                   envois=[e.pk for e in envois], document=document.pk)
+                   envois=[e.pk for e in envois], document=document.pk,
+                   etablissement=facture.est_etablissement)
     except BaseException:
         _retirer_fichiers(documents)
         raise
@@ -1020,13 +1207,18 @@ def enregistrer_avis_reception(relance: Relance, contenu: bytes | Path, nom: str
     """Rattache l'avis de réception (scan ou PDF) à la mise en demeure et au dossier."""
     with transaction.atomic():
         relance = Relance.objects.select_for_update().select_related(
-            "facture__patient").get(pk=relance.pk)
+            "facture__patient", "facture__lieu").get(pk=relance.pk)
         if not relance.est_mise_en_demeure or relance.statut != StatutRelance.ENVOYEE:
             raise ErreurRelance("L'avis de réception se rattache à une mise en demeure envoyée.")
         if relance.avis_reception_id:
             raise ErreurRelance("Un avis de réception est déjà rattaché à cette mise en demeure.")
+        facture = relance.facture
+        if facture.est_etablissement:
+            rangement = {"patient": None, "lieu": facture.lieu}
+        else:
+            rangement = {"patient": facture.patient}
         document = stockage.ranger(contenu, type=TypeDocument.PREUVE_ENVOI, nom=nom,
-                                   patient=relance.facture.patient)
+                                   **rangement)
         relance.avis_reception = document
         relance.save(update_fields=["avis_reception", "modifie_le"])
         tracer("avis_reception", relance, utilisateur=utilisateur, document=document.pk,
@@ -1103,7 +1295,9 @@ def suspendre_pour_deces(patient, utilisateur=None) -> list[Tache]:
     ouvertes = []
     if patient.date_deces is None:
         return ouvertes
-    for facture in Facture.objects.filter(patient_id=patient.pk, statut=StatutFacture.ENVOYEE):
+    # Facture d'établissement d'un résident : l'établissement paie, le décès n'arrête rien.
+    for facture in (Facture.objects.filter(patient_id=patient.pk, statut=StatutFacture.ENVOYEE)
+                    .exclude(type=TypeFacture.ETABLISSEMENT)):
         if soldes.solde_facture(facture) <= 0:
             continue
         n = _annuler_en_cours(facture.pk, utilisateur, "deces")

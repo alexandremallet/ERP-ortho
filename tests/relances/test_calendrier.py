@@ -167,20 +167,3 @@ def test_facture_non_envoyee_ni_relancee(ancre, creer_acte, creer_patient, utili
     facturation.emettre(brouillon, utilisateur, generer_pdf=faux_pdf)
     horloge.jour(60)
     assert services.relances_dues() == []
-
-
-def test_facture_d_etablissement_hors_du_circuit_des_patients(facture, lieu, horloge):
-    """Lot 6 : une facture d'établissement (sans patient ni contact destinataire) ne fait
-    pas échouer l'examen ; sa relance n'est pas encore branchée."""
-    from apps.facturation.models import Facture, TypeFacture
-
-    etablissement = Facture.objects.create(
-        type=TypeFacture.ETABLISSEMENT, lieu=lieu, numero="ETAB-FICTIVE-1",
-        statut=StatutFacture.ENVOYEE, envoyee_le=J0, total=D("100.00"),
-        reference_paiement="ETAB-FICTIVE-1",
-    )
-    horloge.jour(30)
-    assert [d.facture for d in services.relances_dues()] == [facture]
-    assert not services.faits_de(etablissement).patient_decede
-    with pytest.raises(services.ErreurRelance):
-        services.preparer_relance(etablissement, "relance_1", [])

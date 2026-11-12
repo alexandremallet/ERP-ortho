@@ -112,6 +112,10 @@ def _cabinet(cabinet: ParametresCabinet) -> dict:
 
 
 def _destinataire(contact) -> dict:
+    """Bloc destinataire d'une lettre : un contact, ou ``{"nom", "adresse": [lignes]}``
+    déjà prêt (établissement destinataire d'une facture d'établissement)."""
+    if isinstance(contact, dict):
+        return {"nom": contact.get("nom", ""), "adresse": list(contact.get("adresse", []))}
     adresse = adresse_postale_du_contact(contact) if contact is not None else None
     if adresse is None:
         nom = str(contact) if contact is not None else ""

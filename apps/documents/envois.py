@@ -396,6 +396,28 @@ def annuler(envoi: Envoi, utilisateur) -> Envoi:
     return envoi
 
 
+def annuler_automatiquement(envoi: Envoi, motif: str) -> Envoi:
+    """Annule, sans utilisateur, un envoi qui n'est pas encore parti : arrêt décidé par une
+    règle (paiement rapproché, avoir, décès…). Même transition que ``annuler`` ; refusée
+    pour un envoi parti ou en échec. ``motif`` est un code court (jamais un nom ni un
+    texte saisi) : il est écrit au journal avec ``automatique=True``."""
+    motif = (motif or "").strip()
+    if not motif:
+        raise ValueError("Une annulation automatique porte un motif.")
+    with _verrou_expedition, transaction.atomic():
+        envoi = _recharger(envoi)
+        if envoi.statut == StatutEnvoi.ANNULE:
+            return envoi
+        if envoi.statut not in (StatutEnvoi.A_CONFIRMER, StatutEnvoi.CONFIRME,
+                                StatutEnvoi.EN_ATTENTE_RESEAU):
+            raise TransitionInterdite(f"Envoi {envoi.get_statut_display().lower()} : "
+                                      "annulation impossible.")
+        envoi.statut = StatutEnvoi.ANNULE
+        envoi.save(update_fields=["statut"])
+        tracer("envoi_annule", envoi, canal=envoi.canal, automatique=True, motif=motif)
+    return envoi
+
+
 def enregistrer_envoi_manuel(envoi: Envoi, utilisateur) -> Envoi:
     """Note d'un clic un envoi fait à la main hors application (Apicrypt depuis APImail,
     brief §9). Aucun connecteur n'est appelé."""

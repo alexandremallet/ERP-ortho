@@ -407,6 +407,35 @@ def test_annulation(envoi_email, payeur, utilisateur, boite):
         envois.annuler(parti, utilisateur)
 
 
+def test_annulation_automatique_sans_utilisateur(envoi_email, payeur, utilisateur, boite,
+                                                 donnees):
+    with pytest.raises(ValueError):
+        envois.annuler_automatiquement(envoi_email, "  ")
+    envoi = envois.annuler_automatiquement(envoi_email, "paiement")
+    assert envoi.statut == StatutEnvoi.ANNULE
+    assert envois.annuler_automatiquement(envoi, "paiement").statut == StatutEnvoi.ANNULE
+    entree = Journal.objects.get(action="envoi_annule", objet_id=envoi.pk)
+    assert entree.utilisateur is None
+    assert entree.detail == {"canal": "email", "automatique": True, "motif": "paiement"}
+    with pytest.raises(TransitionInterdite):
+        envois.expedier(envoi)
+    # Confirmé puis en attente du réseau : encore annulable ; parti : refusé.
+    faux = MessagerieSimulee(donnees)
+    faux.hors_ligne = True
+    with registre.remplacer(messagerie=faux):
+        attente = envois.preparer(canal="email", destinataire=payeur, corps="x")
+        attente = envois.expedier(envois.confirmer(attente, utilisateur))
+        assert attente.statut == StatutEnvoi.EN_ATTENTE_RESEAU
+        assert envois.annuler_automatiquement(attente, "avoir").statut == StatutEnvoi.ANNULE
+        faux.hors_ligne = False
+        assert envois.expedier_en_attente() == 0
+    parti = envois.preparer(canal="email", destinataire=payeur, corps="x")
+    parti = envois.expedier(envois.confirmer(parti, utilisateur))
+    with pytest.raises(TransitionInterdite):
+        envois.annuler_automatiquement(parti, "paiement")
+    assert Envoi.objects.get(pk=parti.pk).statut == StatutEnvoi.ENVOYE
+
+
 def test_annulation_pendant_l_attente_du_reseau(envoi_email, utilisateur, donnees):
     faux = MessagerieSimulee(donnees)
     faux.hors_ligne = True

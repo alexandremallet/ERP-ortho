@@ -428,6 +428,12 @@ class Relance(SansSuppression):
     date_due = models.DateField("due le")
     montant = _montant("solde relancé")
     destinataires = models.ManyToManyField(Contact, blank=True, related_name="relances")
+    # Facture d'établissement : destinataire sans contact (brief §6.8), copie des
+    # coordonnées de facturation au moment de la préparation.
+    destinataire_nom = models.CharField("établissement destinataire", max_length=300,
+                                        blank=True)
+    destinataire_email = models.EmailField("e-mail de facturation", blank=True)
+    destinataire_adresse = models.TextField("adresse postale de l'établissement", blank=True)
     canaux = models.JSONField(
         default=dict, blank=True,
         help_text="Canaux retenus par destinataire : {identifiant du contact: [canaux]}.",
