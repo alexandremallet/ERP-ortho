@@ -206,6 +206,9 @@ class ParametresFacturation(SansSuppression):
 class SerieNumero(models.TextChoices):
     FACTURE = "facture", "Factures"
     AVOIR = "avoir", "Avoirs"
+    # Factures reprises du classeur de suivi (annexe F) : série à part, hors de la série
+    # légale des factures émises par l'application (aucun trou, aucun doublon dans celle-ci).
+    REPRISE = "reprise", "Factures reprises du classeur"
 
 
 class Compteur(SansSuppression):
@@ -230,6 +233,17 @@ class TypeFacture(models.TextChoices):
     TICKET_MODERATEUR = "ticket_moderateur", "Ticket modérateur"
     TOTAL = "total", "Montant total"
     ETABLISSEMENT = "etablissement", "Établissement"
+    # Facture reprise du classeur de suivi : le classeur ne dit pas s'il s'agit d'un
+    # ticket modérateur ou d'un montant total ; le type n'est pas deviné.
+    REPRISE = "reprise", "Reprise du classeur (type d'origine inconnu)"
+
+
+class OrigineFacture(models.TextChoices):
+    """D'où vient une facture, ou une créance : émise par l'application, ou reprise du
+    classeur de suivi « Comptes Factures Cab Ortho » (brief §6.6, annexe F)."""
+
+    APPLICATION = "", "Émise par l'application"
+    CLASSEUR = "classeur", "Reprise du classeur de suivi"
 
 
 class StatutFacture(models.TextChoices):
@@ -316,6 +330,16 @@ class Facture(SansSuppression):
     envoyee_le = models.DateTimeField("envoyée le", null=True, blank=True)
     payee_le = models.DateTimeField("payée le", null=True, blank=True)
     annulee_le = models.DateTimeField("annulée le", null=True, blank=True)
+    # Reprise du classeur de suivi (lot 4, annexe F) : origine, clé d'idempotence (empreinte
+    # SHA-256 de « patient normalisé | date | montant | rang », sans nom en clair) et note
+    # de reprise (valeurs interprétées, jamais le texte brut des cellules).
+    origine = models.CharField(
+        max_length=10, choices=OrigineFacture.choices, blank=True,
+        default=OrigineFacture.APPLICATION,
+    )
+    cle_origine = models.CharField("clé d'origine (reprise)", max_length=64, blank=True,
+                                   default="", editable=False)
+    note_reprise = models.TextField("note de reprise", blank=True)
 
     objects = FactureQuerySet.as_manager()
 
@@ -339,6 +363,16 @@ class Facture(SansSuppression):
             models.CheckConstraint(
                 condition=~Q(type="etablissement") | Q(lieu__isnull=False),
                 name="facture_etablissement_avec_lieu",
+            ),
+            # Reprise du classeur : une clé d'origine par facture reprise ; le type
+            # « reprise » est réservé aux factures reprises.
+            models.UniqueConstraint(
+                fields=["cle_origine"], condition=~Q(cle_origine=""),
+                name="facture_cle_origine_unique",
+            ),
+            models.CheckConstraint(
+                condition=~Q(type="reprise") | Q(origine="classeur"),
+                name="facture_type_reprise_reprise",
             ),
         ]
 
@@ -509,9 +543,15 @@ class Creance(SansSuppression):
     payeur = models.ForeignKey(
         Contact, on_delete=models.PROTECT, related_name="creances", null=True, blank=True
     )
-    acte = models.ForeignKey(Acte, on_delete=models.PROTECT, related_name="creances")
+    # Vide seulement pour une créance reprise du classeur de suivi (contrainte ci-dessous).
+    acte = models.ForeignKey(Acte, on_delete=models.PROTECT, related_name="creances",
+                             null=True, blank=True)
     facture = models.ForeignKey(
         Facture, on_delete=models.PROTECT, related_name="creances", null=True, blank=True
+    )
+    origine = models.CharField(
+        max_length=10, choices=OrigineFacture.choices, blank=True,
+        default=OrigineFacture.APPLICATION,
     )
     montant = _montant("montant")
     echeance = models.DateField("échéance", null=True, blank=True)
@@ -531,6 +571,13 @@ class Creance(SansSuppression):
                 name="une_creance_par_acte_et_debiteur",
             ),
             models.CheckConstraint(condition=Q(montant__gt=0), name="creance_montant_positif"),
+            # Toute créance naît d'un acte, sauf une créance reprise du classeur (rattachée
+            # à sa facture reprise).
+            models.CheckConstraint(
+                condition=Q(acte__isnull=False)
+                | (Q(origine="classeur") & Q(facture__isnull=False)),
+                name="creance_acte_ou_reprise",
+            ),
         ]
 
     def __str__(self):
@@ -545,6 +592,9 @@ class Creance(SansSuppression):
         """
         if self.facture_id and self.facture.date_emission:
             return self.facture.date_emission
+        if self.acte_id is None:
+            # Créance reprise sans date de facture (ne devrait pas arriver) : sa création.
+            return horloge.aujourdhui() if self.cree_le is None else self.cree_le.date()
         return self.acte.date
 
     def anciennete(self, aujourd_hui: date | None = None) -> int:
@@ -598,7 +648,7 @@ class DemandeAttestation(SansSuppression):
 
 __all__ = [
     "MESSAGE_SANS_SUPPRESSION", "ContenuFige", "ParametresFacturation", "Compteur",
-    "SerieNumero", "TypeFacture", "StatutFacture", "StatutFeuilleSoins", "Facture",
+    "SerieNumero", "TypeFacture", "OrigineFacture", "StatutFacture", "StatutFeuilleSoins", "Facture",
     "LigneFacture", "NatureLigne", "Avoir", "Debiteur", "StatutCreance", "Creance",
     "StatutAttestation", "DemandeAttestation", "STATUTS_EMIS",
     "VARIABLES_MESSAGE_ETABLISSEMENT",
