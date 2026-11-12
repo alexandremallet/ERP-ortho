@@ -24,6 +24,8 @@ from .base import (
     ConnecteurReelIndisponible,
     ConnecteurSms,
 )
+from .annuaire import NOM_FICHIER_MSSANTE, NOM_FICHIER_PERSONNES, SOURCE_MSSANTE, \
+    SOURCE_PERSONNES, AnnuaireSimule, ConnecteurAnnuaire
 from .simulation import CourrierSimule, MessagerieSimulee, SmsSimule, boite_envoi
 
 _remplacements: dict[str, object] = {}
@@ -66,6 +68,24 @@ def sms() -> ConnecteurSms:
     if mode_simulation():
         return SmsSimule(Path(settings.DATA_DIR))
     _indisponible("sms")
+
+
+def annuaire() -> ConnecteurAnnuaire:
+    """Téléchargement de l'Annuaire Santé (brief §9) : fichiers fictifs en simulation.
+
+    Mode réel : pas encore de téléchargement automatique ; les deux fichiers se
+    téléchargent à la main depuis data.gouv.fr (``manage.py importer_annuaire --help``).
+    Les tests injectent le leur par ``_remplacements["annuaire"]``.
+    """
+    if "annuaire" in _remplacements:
+        return _remplacements["annuaire"]
+    if mode_simulation():
+        return AnnuaireSimule()
+    raise ConnecteurReelIndisponible(
+        "Aucun téléchargement automatique de l'Annuaire Santé : téléchargez à la main "
+        f"« {NOM_FICHIER_PERSONNES} » ({SOURCE_PERSONNES}) et « {NOM_FICHIER_MSSANTE} » "
+        f"({SOURCE_MSSANTE}), puis lancez manage.py importer_annuaire --personnes … --mssante …"
+    )
 
 
 def service_du_canal(canal: str) -> str:

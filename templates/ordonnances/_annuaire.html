@@ -1,0 +1,41 @@
+{% load dossiers %}{% comment %}Fiche d'appel : ce que l'Annuaire Santé local propose pour le médecin (brief §6.3
+   Envoi, §9). Aide à l'appel (numéro du site) ; rien n'est écrit sur la fiche sans le clic
+   « Reprendre sur la fiche ». Variables : p (PropositionAnnuaire), medecin, retour.{% endcomment %}
+<div class="bloc-annuaire" id="annuaire" aria-label="Annuaire Santé">
+  <h3>Annuaire Santé</h3>
+  {% if p.etat == "absent" %}
+    <p class="aide">{{ etat_annuaire.en_texte|default:"Annuaire Santé non importé : voir « manage.py importer_annuaire --help »." }}</p>
+  {% elif p.etat == "aucun" %}
+    <p class="vide">{% if p.par == "rpps" %}Le RPPS de la fiche est absent de l'annuaire.{% else %}Médecin introuvable dans l'Annuaire Santé.{% endif %} <a href="{% url 'referentiels:contact' medecin.pk %}#annuaire">Chercher depuis la fiche du médecin</a>.</p>
+  {% elif p.etat == "incomplet" %}
+    <p class="vide">Fiche sans nom ni RPPS : rien à chercher.</p>
+  {% else %}
+    {% if p.etat == "trouve" %}
+      <p class="rappel">Trouvé dans l'Annuaire Santé{% if p.par == "rpps" %} (par le RPPS de la fiche){% endif %}.</p>
+    {% else %}
+      <p class="rappel rappel-attention">{{ p.candidats|length }} médecins de ce nom{% if p.tronquee %} (liste limitée){% endif %} : choisissez le bon. Reprendre son RPPS rattache la fiche à ce médecin.</p>
+    {% endif %}
+    {% for fp in p.candidats %}
+      <article class="fiche-annuaire" id="annuaire-{{ fp.fiche.rpps }}">
+        <h4>{{ fp.fiche.civilite }} {{ fp.fiche.nom_complet }} <span class="discret">RPPS {{ fp.fiche.rpps }}</span>{% if fp.fiche.apicrypt_interop %} <span class="pastille pastille-accent">Apicrypt</span>{% endif %}</h4>
+        <ul class="liste-simple">
+          {% for s in fp.fiche.sites %}<li>{{ s.libelle }}{% if s.adresse and s.raison_sociale %} · {{ s.adresse }}{% endif %}{% for t in s.telephones %} <a class="bouton bouton-appel numero-appel" href="tel:{{ t|tel }}">{{ t }}</a>{% endfor %}</li>{% endfor %}
+        </ul>
+        {% if fp.fiche.boites %}<p>MSSanté : {{ fp.fiche.adresses_mssante|join:", " }}</p>{% endif %}
+        {% if fp.fiche.apicrypt_interop %}<p class="aide">Ce médecin utilise Apicrypt : demandez son adresse Apicrypt au secrétariat.</p>{% endif %}
+        {% for r in fp.reprises %}
+          <form method="post" action="{% url 'referentiels:annuaire_reprendre' medecin.pk %}" class="reprise-annuaire">
+            {% csrf_token %}
+            <input type="hidden" name="rpps" value="{{ fp.fiche.rpps }}">
+            <input type="hidden" name="champ" value="{{ r.champ }}">
+            <input type="hidden" name="choix" value="{{ r.choix }}">
+            <input type="hidden" name="retour" value="{{ retour }}">
+            <span>{{ r.libelle }} : <strong>{{ r.valeur }}</strong></span>
+            <button type="submit" class="bouton">Reprendre sur la fiche</button>
+          </form>
+        {% endfor %}
+      </article>
+    {% endfor %}
+    <p class="aide">Une adresse MSSanté reprise ne déclenche aucun envoi : seuls l'e-mail et l'adresse Apicrypt saisis ci-dessus préparent l'envoi.</p>
+  {% endif %}
+</div>

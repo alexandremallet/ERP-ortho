@@ -4,6 +4,7 @@
 {% block contenu %}
   <h1>Médecins à appeler</h1>
   <p class="aide">Médecins sans e-mail ni adresse Apicrypt, du plus grand nombre de patients concernés au plus petit. Saisissez pendant l'appel : chaque champ s'enregistre seul.</p>
+  <p class="aide etat-annuaire">{{ etat_annuaire.en_texte }}</p>
   {% if medecins %}
     <ul class="liste-appels">
       {% for m in medecins %}
@@ -18,6 +19,16 @@
             {% if m.telephone_portable %}<a class="bouton bouton-appel" href="tel:{{ m.telephone_portable|tel }}">Portable {{ m.telephone_portable }}</a>{% endif %}
             {% if not m.telephone_secretariat and not m.telephone_fixe and not m.telephone_portable %}<span class="manque">Aucun numéro connu</span>{% endif %}
           </p>
+          {% if m.annuaire.fiche %}
+            <p class="appels annuaire-sites">Annuaire Santé :
+              {% for s in m.annuaire.fiche.sites %}{% for t in s.telephones %}<a class="bouton bouton-appel" href="tel:{{ t|tel }}">{{ s.libelle }} {{ t }}</a> {% endfor %}{% endfor %}
+              {% if not m.annuaire.fiche.telephones %}<span class="manque">aucun numéro de site</span>{% endif %}
+              {% if m.annuaire.fiche.apicrypt_interop %}<span class="pastille pastille-accent">Apicrypt</span>{% endif %}
+              · <a href="{% url 'referentiels:contact' m.pk %}#annuaire">reprendre sur la fiche</a>
+            </p>
+          {% elif m.annuaire.homonymes %}
+            <p class="aide">Annuaire Santé : {{ m.annuaire.candidats|length }} homonymes — <a href="{% url 'referentiels:contact' m.pk %}#annuaire">choisir sur la fiche</a>.</p>
+          {% endif %}
           <div class="grille-champs">
             {% champ_ref m "email" %}
             {% champ_ref m "adresse_apicrypt" %}

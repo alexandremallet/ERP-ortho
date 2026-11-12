@@ -62,6 +62,54 @@
     </section>
   </div>
 
+  {% if annuaire %}{% with p=annuaire.proposition %}
+  <section class="groupe-champs bloc-annuaire" id="annuaire" aria-label="Annuaire Santé">
+    <h2>Annuaire Santé</h2>
+    <p class="aide">{{ annuaire.etat.en_texte }} Consultation locale, sans réseau ; rien n'est écrit sur la fiche sans votre clic « Reprendre sur la fiche ».</p>
+    {% if annuaire.etat.present %}
+      <form method="get" action="{% url 'referentiels:contact' contact.pk %}#annuaire" class="recherche-annuaire">
+        <label>Nom <input type="search" name="annuaire_nom" value="{{ annuaire.criteres.nom }}" maxlength="100"></label>
+        <label>Prénom <input type="search" name="annuaire_prenom" value="{{ annuaire.criteres.prenom }}" maxlength="100"></label>
+        <label>Code postal ou département <input type="search" name="annuaire_code_postal" value="{{ annuaire.criteres.code_postal }}" maxlength="5" inputmode="numeric"></label>
+        <label>ou RPPS <input type="search" name="annuaire_rpps" value="{{ annuaire.criteres.rpps }}" maxlength="12" inputmode="numeric"></label>
+        <button type="submit" class="bouton">Chercher dans l'Annuaire Santé</button>
+      </form>
+      {% if p.etat == "incomplet" %}
+        <p class="vide">Saisissez un nom ou un RPPS pour chercher.</p>
+      {% elif p.etat == "aucun" %}
+        <p class="vide">{% if p.par == "rpps" %}Le RPPS de la fiche est absent de l'annuaire : vérifiez le numéro.{% else %}Aucun médecin trouvé dans l'Annuaire Santé.{% endif %}</p>
+      {% elif p.etat == "trouve" %}
+        <p class="rappel">Trouvé dans l'Annuaire Santé{% if p.par == "rpps" %} (par le RPPS de la fiche){% endif %}.</p>
+      {% elif p.etat == "homonymes" %}
+        <p class="rappel rappel-attention">{{ p.candidats|length }} médecins trouvés{% if p.tronquee %} (liste limitée : précisez le prénom ou le code postal){% endif %} : choisissez le bon. Reprendre son RPPS rattache la fiche à ce médecin.</p>
+      {% endif %}
+      {% for fp in p.candidats %}
+        <article class="fiche-annuaire" id="annuaire-{{ fp.fiche.rpps }}">
+          <h3>{{ fp.fiche.civilite }} {{ fp.fiche.nom_complet }} <span class="discret">RPPS {{ fp.fiche.rpps }}</span>{% if fp.fiche.apicrypt_interop %} <span class="pastille pastille-accent">Apicrypt</span>{% endif %}</h3>
+          {% if fp.fiche.savoir_faire %}<p class="discret">{{ fp.fiche.savoir_faire|join:", " }}</p>{% endif %}
+          <ul class="liste-simple">
+            {% for s in fp.fiche.sites %}<li>{{ s.libelle }}{% if s.mode_exercice %} · {{ s.mode_exercice }}{% endif %}{% if s.adresse and s.raison_sociale %} · {{ s.adresse }}{% endif %}{% for t in s.telephones %} <a class="bouton bouton-appel" href="tel:{{ t|tel }}">{{ t }}</a>{% endfor %}</li>{% endfor %}
+          </ul>
+          {% if fp.fiche.boites %}<p>MSSanté : {{ fp.fiche.adresses_mssante|join:", " }}</p>{% endif %}
+          {% if fp.fiche.apicrypt_interop %}<p class="aide">Ce médecin utilise Apicrypt (adresse d'interopérabilité MSSanté) : demandez son adresse Apicrypt au secrétariat.</p>{% endif %}
+          {% if fp.autre_rpps %}<p class="rappel rappel-attention">La fiche porte un autre RPPS : rien à reprendre de ce médecin.</p>{% endif %}
+          {% for r in fp.reprises %}
+            <form method="post" action="{% url 'referentiels:annuaire_reprendre' contact.pk %}" class="reprise-annuaire">
+              {% csrf_token %}
+              <input type="hidden" name="rpps" value="{{ fp.fiche.rpps }}">
+              <input type="hidden" name="champ" value="{{ r.champ }}">
+              <input type="hidden" name="choix" value="{{ r.choix }}">
+              <input type="hidden" name="retour" value="{{ annuaire.retour }}">
+              <span>{{ r.libelle }} : <strong>{{ r.valeur }}</strong></span>
+              <button type="submit" class="bouton">Reprendre sur la fiche</button>
+            </form>
+          {% endfor %}
+        </article>
+      {% endfor %}
+    {% endif %}
+  </section>
+  {% endwith %}{% endif %}
+
   <section class="groupe-champs">
     <h2>Lieux rattachés</h2>
     {% if rattachements %}

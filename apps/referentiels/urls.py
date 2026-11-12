@@ -27,6 +27,8 @@ urlpatterns = [
     path("contacts/nouveau/", views.creer_contact, name="creer_contact"),
     path("contacts/chercher/", views.chercher_contacts, name="chercher_contacts"),
     path("contacts/<int:pk>/", views.contact, name="contact"),
+    path("contacts/<int:pk>/annuaire/reprendre/", views.annuaire_reprendre,
+         name="annuaire_reprendre"),
     path("medecins-a-appeler/", views.medecins_a_appeler, name="medecins_a_appeler"),
     path("<slug:modele>/<int:pk>/archiver/", views.archiver, name="archiver"),
     path("<slug:modele>/<int:pk>/desarchiver/", views.desarchiver, name="desarchiver"),

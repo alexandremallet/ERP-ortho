@@ -25,7 +25,7 @@ from apps.socle import edition as ed
 from apps.socle.journal import tracer
 from apps.socle.models import Tache
 
-from . import coordonnees
+from . import annuaire, coordonnees
 from .forms import (CreationContactForm, CreationContactLieForm, CreationContactRattacheForm,
                     CreationLieuForm, CreationPatientForm, EntiteForm, LienPatientForm,
                     RattachementForm, doublons_probables)
@@ -700,15 +700,74 @@ def contacts(request):
     })
 
 
+CRITERES_ANNUAIRE = ("rpps", "nom", "prenom", "code_postal")
+
+
+def _proposition_sure(fonction, *args, **kwargs) -> annuaire.PropositionAnnuaire:
+    """Annuaire absent ou illisible : l'écran s'affiche quand même."""
+    import sqlite3
+
+    try:
+        return fonction(*args, **kwargs)
+    except (annuaire.ErreurAnnuaire, sqlite3.Error, OSError) as erreur:
+        logger.warning("annuaire erreur=%s", type(erreur).__name__)
+        return annuaire.PropositionAnnuaire(annuaire.ETAT_ABSENT)
+
+
+def _contexte_annuaire(request, contact: Contact) -> dict:
+    """Bloc « Annuaire Santé » d'une fiche médecin : recherche pré-remplie avec son nom,
+    proposition automatique (RPPS, sinon nom + prénom), ou résultats d'une recherche
+    saisie (``?annuaire_nom=…``). Lecture seule : seul « Reprendre sur la fiche » écrit."""
+    saisis = {c: request.GET.get(f"annuaire_{c}", "").strip()[:100] for c in CRITERES_ANNUAIRE}
+    manuelle = any(saisis.values())
+    if manuelle:
+        proposition = _proposition_sure(annuaire.proposer_recherche, contact, **saisis)
+    else:
+        proposition = _proposition_sure(annuaire.proposer, contact)
+    criteres = saisis if manuelle else {"rpps": "", "nom": contact.nom, "prenom": contact.prenom,
+                                        "code_postal": ""}
+    return {
+        "etat": annuaire.etat(),
+        "proposition": proposition,
+        "criteres": criteres,
+        "manuelle": manuelle,
+        "retour": request.get_full_path(),
+    }
+
+
+@require_POST
+def annuaire_reprendre(request, pk: int):
+    """« Reprendre sur la fiche » : écrit UNE information de l'Annuaire Santé absente de
+    la fiche du médecin, relue dans l'annuaire (jamais prise du formulaire), tracée au
+    journal sans sa valeur. Retour à la page d'origine (fiche contact ou fiche d'appel)."""
+    from apps.socle.middleware import url_sure
+
+    objet = get_object_or_404(Contact, pk=pk)
+    retour = url_sure(request, request.POST.get("retour")) or url_fiche(objet)
+    try:
+        champs = annuaire.reprendre(objet, rpps=request.POST.get("rpps", ""),
+                                    champ=request.POST.get("champ", ""),
+                                    choix=request.POST.get("choix", ""),
+                                    utilisateur=request.user)
+    except annuaire.RepriseImpossible as erreur:
+        messages.error(request, str(erreur))
+    else:
+        noms = ", ".join(str(Contact._meta.get_field(c).verbose_name) for c in champs)
+        messages.success(request, f"Repris de l'Annuaire Santé sur la fiche : {noms}.")
+    return redirect(retour)
+
+
 def contact(request, pk: int):
     objet = get_object_or_404(Contact, pk=pk)
     liens = (objet.liens_patients.select_related("patient")
              .order_by("archive_le", "patient__nom", "patient__prenom"))
     suivis = Patient.objects.filter(Q(medecin_traitant=objet) | Q(prescripteur_habituel=objet)) \
         .select_related("lieu_de_vie").order_by("nom", "prenom")
+    est_medecin = objet.type == TypeContact.MEDECIN
     return render(request, "referentiels/contact.html", {
         "contact": objet,
-        "est_medecin": objet.type == TypeContact.MEDECIN,
+        "est_medecin": est_medecin,
+        "annuaire": _contexte_annuaire(request, objet) if est_medecin else None,
         "rattachements": objet.rattachements.select_related("lieu", "contact").order_by("lieu__nom_affichage"),
         "liens": liens,
         "suivis": suivis,
@@ -741,7 +800,14 @@ def chercher_contacts(request):
 
 
 def medecins_a_appeler(request):
+    medecins = list(coordonnees.medecins_a_appeler())
+    etat = annuaire.etat()
+    for m in medecins:
+        # Numéro du site trouvé dans l'Annuaire Santé local, affiché à côté du médecin.
+        m.annuaire = (_proposition_sure(annuaire.proposer, m) if etat.present
+                      else annuaire.PropositionAnnuaire(annuaire.ETAT_ABSENT))
     return render(request, "referentiels/medecins_a_appeler.html", {
-        "medecins": list(coordonnees.medecins_a_appeler()),
+        "medecins": medecins,
+        "etat_annuaire": etat,
     })
 

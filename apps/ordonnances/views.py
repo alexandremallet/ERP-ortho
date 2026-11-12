@@ -39,6 +39,7 @@ from apps.actes.models import Acte, CircuitFacturation
 from apps.documents import envois
 from apps.documents.models import CanalEnvoi, Envoi, StatutEnvoi
 from apps.documents.stockage import DocumentAltere, ouvrir
+from apps.referentiels import annuaire
 from apps.referentiels.models import Contact, Lieu, Patient, TypeContact
 from apps.socle import horloge
 from apps.socle.journal import tracer
@@ -736,6 +737,7 @@ def _contexte_demande(request, demande: DemandeMedecin) -> dict:
         "erreur_courrier": erreur_courrier,
         "pieces": pieces,
         "fiche_appel": fiche_appel,
+        "etat_annuaire": annuaire.etat() if fiche_appel is not None else None,
         "url_medecin": _url_ou_vide("referentiels:contact", demande.medecin_id),
         **contexte_envoi,
     }

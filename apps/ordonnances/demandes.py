@@ -16,6 +16,7 @@ délai ; elle ne bascule jamais seule (``basculer_vers_payeur`` exige un utilisa
 from __future__ import annotations
 
 import logging
+import sqlite3
 from dataclasses import dataclass
 from datetime import date
 
@@ -28,6 +29,7 @@ from apps.actes.models import Acte, BasePriseEnCharge, CircuitFacturation, Reali
 from apps.documents import envois
 from apps.documents.models import Envoi, StatutEnvoi
 from apps.documents.stockage import DocumentAltere
+from apps.referentiels import annuaire
 from apps.referentiels.models import ALD, Contact, Patient, TypeLieu
 from apps.socle import horloge, taches
 from apps.socle.journal import tracer
@@ -192,10 +194,26 @@ def canal_pour(medecin: Contact, parametres: ParametresOrdonnances | None = None
     )
 
 
-def rechercher_adresse_annuaire(medecin: Contact) -> str | None:
-    """Point d'extension : recherche d'une adresse dans l'Annuaire Santé téléchargé
-    (brief §6.3 Envoi, §9). Non livré : rend None, sans réseau."""
-    return None
+def proposition_annuaire(medecin: Contact) -> annuaire.PropositionAnnuaire:
+    """Proposition de l'Annuaire Santé local pour la fiche d'appel (homonymes compris).
+    Annuaire absent ou illisible : proposition « absent », sans erreur."""
+    try:
+        return annuaire.proposer(medecin)
+    except (annuaire.ErreurAnnuaire, sqlite3.Error, OSError) as erreur:
+        logger.warning("annuaire medecin=%s erreur=%s", medecin.pk, type(erreur).__name__)
+        return annuaire.PropositionAnnuaire(annuaire.ETAT_ABSENT)
+
+
+def rechercher_adresse_annuaire(medecin: Contact) -> annuaire.FicheAnnuaire | None:
+    """Recherche du médecin dans l'Annuaire Santé téléchargé, interrogé en local (brief
+    §6.3 Envoi, §9) : par son RPPS s'il est connu, sinon par nom + prénom et seulement
+    s'il n'y a qu'un résultat. Rend la fiche trouvée (RPPS, sites, téléphones, adresses
+    MSSanté, drapeau Apicrypt), ou None (absent, homonymes, annuaire non importé).
+
+    C'est une PROPOSITION : rien n'est écrit sur la fiche du médecin (seul le clic
+    « Reprendre sur la fiche » écrit, ``apps.referentiels.annuaire.reprendre``). La tâche
+    d'appel s'ouvre toujours : l'annuaire aide l'appel (numéro du site). Sans réseau."""
+    return proposition_annuaire(medecin).fiche
 
 
 # --- Actes en attente --------------------------------------------------------------------
@@ -984,6 +1002,13 @@ def fiche_appel(demande: DemandeMedecin) -> dict:
     patients = list(dict.fromkeys(
         p.patient.reference for p in demande.points.filter(actif=True).select_related("patient")
     ))
+    # Annuaire Santé local : aide à l'appel (numéro du site) et propositions à reprendre
+    # sur la fiche ; aucune donnée de patient n'entre dans la recherche.
+    proposition = proposition_annuaire(medecin)
+    numeros_annuaire = []
+    if proposition.fiche is not None:
+        numeros_annuaire = [(site.libelle, numero) for site in proposition.fiche.sites
+                            for numero in site.telephones]
     return {
         "demande": demande.pk,
         "medecin": medecin.pk,
@@ -992,6 +1017,8 @@ def fiche_appel(demande: DemandeMedecin) -> dict:
         "motif": "obtenir l'e-mail ou l'adresse Apicrypt du médecin pour lui adresser la demande",
         "patients": patients,
         "champs": ("email", "adresse_apicrypt", "adeli", "notes"),
+        "annuaire": proposition,
+        "numeros_annuaire": numeros_annuaire,
     }
 
 

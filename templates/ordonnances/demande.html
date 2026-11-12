@@ -17,7 +17,7 @@
         {% if medecin.telephone_secretariat %}<a class="bouton bouton-appel numero-appel" href="tel:{{ medecin.telephone_secretariat|tel }}">Secrétariat {{ medecin.telephone_secretariat }}</a>{% endif %}
         {% if medecin.telephone_fixe %}<a class="bouton bouton-appel numero-appel" href="tel:{{ medecin.telephone_fixe|tel }}">Fixe {{ medecin.telephone_fixe }}</a>{% endif %}
         {% if medecin.telephone_portable %}<a class="bouton bouton-appel numero-appel" href="tel:{{ medecin.telephone_portable|tel }}">Portable {{ medecin.telephone_portable }}</a>{% endif %}
-        {% if not fiche_appel.numero %}<span class="a-renseigner">Aucun numéro connu : complétez la fiche du médecin.</span>{% endif %}
+        {% if not fiche_appel.numero %}{% if fiche_appel.numeros_annuaire %}{% for site, numero in fiche_appel.numeros_annuaire %}<a class="bouton bouton-appel numero-appel numero-annuaire" href="tel:{{ numero|tel }}">{{ site }} {{ numero }} (Annuaire Santé)</a> {% endfor %}{% else %}<span class="a-renseigner">Aucun numéro connu : complétez la fiche du médecin.</span>{% endif %}{% endif %}
       </p>
       {% if fiche_appel.patients %}<p>Patients concernés : <strong>{{ fiche_appel.patients|join:", " }}</strong></p>{% endif %}
       <p class="aide">À remplir pendant l'appel : chaque champ s'enregistre seul sur la fiche du médecin. Une adresse saisie prépare l'envoi ci-dessous, qui reste à confirmer.</p>
@@ -27,6 +27,7 @@
         {% champ_ref medecin "adeli" %}
         {% champ_ref medecin "notes" libelle="Note de l'appel" %}
       </div>
+      {% include "ordonnances/_annuaire.html" with p=fiche_appel.annuaire retour=request.get_full_path %}
     </section>
   {% endif %}
 
