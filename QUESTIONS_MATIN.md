@@ -107,7 +107,15 @@ j'applique la décision et je déplace la question dans « Traitées ».
   que faut-il écrire quand la demande vient d'un aidant ?
 - **ALD lue sur l'ordonnance.** Si l'on décide de reprendre l'ALD de l'ordonnance quand la
   fiche dit « inconnue », faut-il aussi mettre à jour la fiche patient ?
-- Fichiers : `regles/ordonnances.py`, `regles/demandes_medecin.py`.
+- **Accès direct et ALD inconnue.** Un acte en accès direct dont l'ALD est « à préciser »
+  n'entre dans aucune demande (il n'y a pas d'ordonnance à demander). Faut-il poser la
+  question ALD au médecin traitant ?
+- **Canaux vers le médecin.** Seuls Apicrypt et l'e-mail sont proposés pour l'instant ; un
+  canal préféré « courrier » ou « MSSanté » retombe sur cet ordre. Faut-il envoyer la
+  demande par courrier postal (Pingen) quand c'est le canal préféré ?
+- **Ordonnance reçue avant la visite.** J'ai ajouté le champ « acte prévu » sur
+  l'ordonnance : sans lui, rien n'indique quel intitulé demander au médecin.
+- Fichiers : `regles/ordonnances.py`, `regles/demandes_medecin.py`, `apps/ordonnances/`.
 
 ### Q8 sexies — Facturation : cinq choix à confirmer
 - **Numérotation.** La séquence continue d'une année sur l'autre ; l'année n'est qu'un
@@ -124,7 +132,28 @@ j'applique la décision et je déplace la question dans « Traitées ».
 - **Textes des e-mails de facture.** Rédigés par moi en attendant tes messages actuels.
 - Fichiers : `apps/facturation/services.py`, `numerotation.py`, `messages.py`.
 
+### Q8 septies — Factures d'établissement : quatre points
+- **Rattachement EHPAD / SMR** (question du brief §14). Sur un site à plusieurs entités, un
+  patient sans entité de facturation est signalé « à rattacher » et reste hors facture
+  tant que sa fiche ne le dit pas. Est-ce le bon fonctionnement ?
+- **Colonnes de l'ancien modèle.** « Part Sécurité sociale », « part mutuelle » et « passage
+  Vitale » ne sont pas reprises sur la facture d'établissement (brief §14). À garder ?
+- **Série de numéros.** La même que pour les factures des patients.
+- **Virement d'une facture mensuelle.** Le rapprochement automatique compare une ligne du
+  relevé à une créance ; un virement qui règle toute une facture mensuelle (plusieurs
+  créances) n'est donc pas proposé et se valide à la main. Recommandation : ajouter la
+  correspondance « montant de la facture + numéro de facture ».
+- Fichiers : `apps/facturation/etablissements.py`, `regles/rapprochement.py`.
+
 ### Q9 — Relances : rattrapage et cas limites
+- **Payeur sans e-mail aux relances 1 et 2.** Le calendrier ne prévoit que l'e-mail (et le
+  SMS) : la relance est signalée et le courrier postal proposé, envoyé seulement si tu le
+  choisis. Faut-il un repli automatique sur le courrier ?
+- **Après un décès.** Les relances sont suspendues et une décision est demandée (abandon ou
+  action en justice). Faut-il prévoir une suite vers la succession ou le notaire ?
+- **Date de la mise en demeure.** La lettre est datée du jour où elle est préparée ; si elle
+  est validée un autre jour, il faut la préparer de nouveau. Le délai de 15 jours court
+  depuis cette date.
 - **Écart minimal entre deux relances.** Si la relance 1 part en retard (revue hebdomadaire
   à J+44), la relance 2 ne part pas le lendemain : j'impose un écart minimal, 7 jours par
   défaut. Valeur à confirmer.

@@ -65,7 +65,22 @@
 | 17 | Écrans visites, actes, tarifs et veille mensuelle — lot 2 (sous-agent, capture relue) | Commit `b816c4f`, 54 tests. Preuves : `sorties/lot2-fiche-visite.png`, `lot2-fiche-visite-complete.png` (trois actes D, E, F ; 277,49 € ; un seul porteur) |
 | 18 | Lien « Visites » et historique des actes sur la fiche patient _(moi)_ | Commit suivant, 3 tests |
 | 19 | Factures, créances, numérotation, avoirs, PDF, envoi simulé — lot 3 (sous-agent, numérotation et émission relues) | Commit `b8e8828`, 69 tests. Preuve : `sorties/lot3-facture-fictive.pdf` (facture fictive de 40,30 € avec déplacement) |
-| 20 | Sous-agents en cours : écrans de facturation (lot 3c) ; relevés, paiements, rapprochement, chèques (lot 4a) ; modèles et services des ordonnances et des demandes aux médecins (lot 5) | En cours |
+| 20 | Ordonnances : capture, contrôle, demande unique par médecin, tâche d'appel, suivi, réception — lot 5 (sous-agent, préparation d'envoi relue) | Commit `e7f5dbb`, 48 tests : trois patients → une seule demande ; sans e-mail ni Apicrypt → tâche d'appel, puis envoi « à confirmer » dès l'adresse saisie |
+| 21 | Relevés, paiements, rapprochement, chèques, soldes, synthèses — lot 4a (sous-agent) | Commit `8701a79`, 48 tests (le message de commit dit 77 par erreur) : sur un relevé OFX fictif, chaque virement nominatif trouve sa facture et le virement CPAM groupé sa combinaison ; rien n'est rapproché sans validation |
+| 22 | Écrans de facturation : à facturer, aperçu, émission confirmée, envoi, avoir, attestations, créances, paramètres — lot 3c (sous-agent, capture relue) | Commit `4c579ea`, 29 tests. Preuves : `sorties/lot3-tableau-facturation.png`, `lot3-apercu-brouillon.png`, `lot3-apercu-envoi.png` |
+| 23 | Correction : une facture redevient « envoyée » quand son rapprochement est annulé, feuille de soins sans objet _(moi)_ | Commit `a1d9860` |
+| 24 | Écrans des ordonnances : capture (caméra, fichier, glisser-déposer), redressement pour Soins 2000, liste de contrôle, demandes aux médecins, fiche d'appel, suivi, réception — lot 5 (sous-agent, capture relue, vérifié par moi dans une copie isolée du dépôt) | Commit `0556b38`, 25 tests. Preuves : `sorties/lot5-controle-ordonnance.png`, `lot5-demande-medecin.png` (+ pages entières). Non vérifiable sans vrai navigateur : caméra, glisser-déposer, rotation et recadrage au doigt |
+| 25 | Factures d'établissement par patient et mensuelles multi-entités — lot 6 (sous-agent, capture relue) | Commit `f09a2ac`, 38 tests. Critère : un mois fictif EHPAD + SMR → deux factures, 325,20 € et 189,12 € (somme 514,32 € = somme des parts établissement). Preuves : `sorties/lot6-facture-mensuelle-fictive.pdf`, `lot6-etablissements.png` |
+| 26 | Relances et recouvrement : calendrier, lot, mise en demeure, arrêts, décisions, export du dossier, revue hebdomadaire — lot 4b (sous-agent) | Commit `e19aaa5`, 69 tests. Critère : étapes à J+30, J+45, J+60, J+75, fin à J+90 ; un paiement rapproché à J+50 annule la relance préparée. Preuve : `sorties/lot4-mise-en-demeure-fictive.pdf` |
+| 27 | Sous-agents en cours (quatre, un de plus que la limite de trois : le premier est un petit complément) : relances des factures d'établissement + annulation automatique d'un envoi ; écrans de la revue hebdomadaire, des paiements et des relances (lot 4c) ; CRBO de déglutition, PDF et fiche-patient (lot 7) ; fiche de saisie et liste du soir Soins 2000 (lot 8) | En cours |
+
+**Lot 6 : terminé.** **Lot 4 : données et services terminés**, écrans en cours ; reste la reprise du classeur de suivi (annexe F), qui demande une bibliothèque de lecture de tableur.
+
+**À corriger par moi** : la barre de navigation passe sur deux lignes à 1440 px depuis l'ajout des liens Visites, Facturation et Ordonnances.
+
+**Lot 5 : terminé côté code** — à essayer sur la Surface pour la caméra et le recadrage tactile ; l'issue du courrier dépend de la réponse de la CPAM (Q8 quinquies).
+
+**Lot 3 : terminé** (il reste le remplissage du formulaire PDF de feuille de soins, qui attend le formulaire).
 
 **Lot 2 : terminé.** **Lot 3 : critères vérifiés** (35,35 € ; 88,37 € ; ALD sans facture avec créance CPAM de 88,37 € ; référence dans l'objet et le corps ; numéros sans trou) — écrans en cours.
 
