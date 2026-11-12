@@ -1,0 +1,386 @@
+"""Ordonnances : capture, contrôle, rattachement aux actes (brief §6.3 « Capture »,
+« Contrôle dès réception », « Réception », « Accès direct » ; §7 « Contrôle des
+ordonnances », règles 1 à 4).
+
+Aucune règle ici : les faits sont lus en base, ``regles.ordonnances.controler`` rend le
+verdict, et les actes sont recalculés par ``apps.actes.services``.
+
+Le scan d'origine n'est jamais modifié : ``importer_ordonnance`` le range tel quel
+(empreinte gardée) ; l'image redressée pour Soins 2000 est un AUTRE document
+(``enregistrer_export``) ; une ordonnance corrigée est une AUTRE ordonnance qui
+``remplace`` la première.
+"""
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from django.db import transaction
+
+from apps.actes import services as services_actes
+from apps.actes.models import (
+    Acte,
+    BasePriseEnCharge,
+    CircuitFacturation,
+    EtatOrdonnance,
+    Realisation,
+    Visite,
+)
+from apps.documents.models import Document, TypeDocument
+from apps.documents.stockage import ranger
+from apps.socle import horloge, taches
+from apps.socle.journal import tracer
+from apps.socle.models import Tache
+from regles import circuits as regles_circuits
+from regles import ordonnances as regles_ordonnances
+from regles.ordonnances import NonConformite
+
+from .models import Ordonnance, ParametresOrdonnances, Verdict
+
+logger = logging.getLogger("ortho.ordonnances")
+
+# Clé du résultat d'un contrôle sans acte (ordonnance reçue avant la visite).
+CLE_SANS_ACTE = "-"
+
+SIGNAL_ACTE_FIGE = "acte_fige_non_modifie"
+SIGNAL_ALD_DEDUITE = "ald_deduite_fiche_non_modifiee"
+
+
+class ControleIncomplet(ValueError):
+    """Les cases du contrôle (signature, identifications, libellé, zone ALD) ne sont pas
+    toutes renseignées."""
+
+
+class OrdonnanceInvalide(ValueError):
+    """Rattachement incohérent (autre patient, ordonnance remplacée d'un autre patient…)."""
+
+
+@dataclass(frozen=True)
+class ResultatControle:
+    """Résultat du contrôle d'une ordonnance, pour tous ses actes.
+
+    ``par_acte`` : identifiant de l'acte (None sans acte) → résultat de
+    ``regles.ordonnances.controler``. ``ald_deduite`` : ALD reprise de l'ordonnance quand
+    ``ald_inconnue_suit_ordonnance`` est actif ; la fiche patient N'EST PAS modifiée.
+    """
+
+    ordonnance: Ordonnance
+    verdict: str
+    non_conformites: tuple[NonConformite, ...]
+    question_ald: bool
+    par_acte: dict = field(default_factory=dict)
+    actes_figes: tuple[int, ...] = ()
+    ald_deduite: regles_circuits.ALDPatient | None = None
+    signalements: tuple[str, ...] = ()
+
+    @property
+    def conforme(self) -> bool:
+        return self.verdict == Verdict.CONFORME
+
+
+# --- Clés et libellés des tâches (aucun nom de patient) ---------------------------------
+
+
+def cle_tache_ordonnance(acte_id: int) -> str:
+    return f"ordonnance:acte:{acte_id}"
+
+
+def cle_tache_crbo(acte_id: int) -> str:
+    return f"crbo:acte:{acte_id}"
+
+
+def cle_tache_dmp(acte_id: int) -> str:
+    return f"dmp:acte:{acte_id}"
+
+
+def _designation(acte: Acte) -> str:
+    return f"acte n°{acte.pk} du {acte.date:%d/%m/%Y}"
+
+
+# --- Capture ------------------------------------------------------------------------------
+
+
+def importer_ordonnance(contenu: bytes | Path, *, nom: str, patient, prescripteur=None,
+                        actes=(), remplace: Ordonnance | None = None, date_ordonnance=None,
+                        utilisateur=None) -> Ordonnance:
+    """Range le fichier d'origine tel quel (type ordonnance, dossier du patient) et crée
+    l'ordonnance « à contrôler ». Sert à la photo prise sur place comme à la pièce jointe
+    reçue par e-mail avant la visite (brief §6.2, §6.3 « Capture »)."""
+    actes = list(actes)
+    if patient is None or patient.pk is None:
+        raise OrdonnanceInvalide("Le patient doit être enregistré.")
+    for acte in actes:
+        if acte.patient_id != patient.pk:
+            raise OrdonnanceInvalide(f"L'acte n°{acte.pk} est d'un autre patient.")
+    if remplace is not None and remplace.patient_id != patient.pk:
+        raise OrdonnanceInvalide("L'ordonnance remplacée est d'un autre patient.")
+    document = ranger(contenu, type=TypeDocument.ORDONNANCE, nom=nom, patient=patient)
+    with transaction.atomic():
+        ordonnance = Ordonnance(
+            patient=patient,
+            prescripteur=prescripteur,
+            date_ordonnance=date_ordonnance,
+            document=document,
+            remplace=remplace,
+            recue_le=horloge.maintenant(),
+        )
+        ordonnance.full_clean()
+        ordonnance.save()
+        if actes:
+            ordonnance.actes.set(actes)
+        tracer(
+            "ordonnance_importee", ordonnance, utilisateur=utilisateur,
+            document=document.pk, actes=[a.pk for a in actes],
+            remplace=remplace.pk if remplace is not None else None,
+        )
+    return ordonnance
+
+
+def enregistrer_export(ordonnance: Ordonnance, contenu: bytes | Path, *, nom: str,
+                       utilisateur=None) -> Document:
+    """Range l'image redressée ou recadrée pour l'import SCOR de Soins 2000 comme un
+    document DÉRIVÉ ; le scan d'origine n'est pas touché (brief §1, §6.3 « Capture »).
+
+    La rotation et le recadrage se font à l'écran ; ce service reçoit l'image produite.
+    Un nouvel export remplace le lien vers le précédent, qui reste rangé.
+    """
+    ordonnance = Ordonnance.objects.select_related("patient").get(pk=ordonnance.pk)
+    document = ranger(contenu, type=TypeDocument.ORDONNANCE, nom=nom, patient=ordonnance.patient)
+    with transaction.atomic():
+        ordonnance.document_export = document
+        ordonnance.save(update_fields=["document_export", "modifie_le"])
+        tracer("ordonnance_exportee", ordonnance, utilisateur=utilisateur, document=document.pk)
+    return document
+
+
+def ordonnance_courante(acte: Acte) -> Ordonnance | None:
+    """Dernière ordonnance rattachée à l'acte (une ordonnance corrigée suit l'initiale)."""
+    return Ordonnance.objects.filter(actes=acte).order_by("-pk").first()
+
+
+# --- Contrôle ----------------------------------------------------------------------------
+
+
+def _exiger_cases(ordonnance: Ordonnance) -> None:
+    if not ordonnance.cases_renseignees:
+        raise ControleIncomplet(
+            "Contrôle incomplet : signature, identification du prescripteur et du patient, "
+            "libellé et zone ALD doivent être renseignés."
+        )
+
+
+def faits_de(ordonnance: Ordonnance, acte: Acte | None = None) -> regles_ordonnances.FaitsOrdonnance:
+    """Faits du contrôle de l'ordonnance pour un acte (ou sans acte : reçue avant la visite).
+
+    ``mention_a_domicile_exigee`` : vrai seulement pour l'acte qui porte le déplacement de
+    sa visite quand aucun acte de la visite n'a la mention (§7 règle 4), tel que calculé
+    par ``apps.actes.services.recalculer_visite`` (``Visite.mention_a_domicile_a_demander``).
+    """
+    _exiger_cases(ordonnance)
+    from apps.referentiels.models import Patient
+
+    patient = Patient.objects.get(pk=ordonnance.patient_id)
+    date_acte = None
+    exigee = False
+    if acte is not None:
+        acte = Acte.objects.select_related("visite").get(pk=acte.pk)
+        date_acte = acte.date
+        exigee = bool(acte.porte_deplacement and acte.visite.mention_a_domicile_a_demander)
+    return regles_ordonnances.FaitsOrdonnance(
+        signature_presente=bool(ordonnance.signature_presente),
+        date_ordonnance=ordonnance.date_ordonnance,
+        date_acte=date_acte,
+        prescripteur_identifie=bool(ordonnance.prescripteur_identifie),
+        patient_identifie=bool(ordonnance.patient_identifie),
+        libelle_conforme=bool(ordonnance.libelle_conforme),
+        zone_ald=regles_circuits.ZoneALD(ordonnance.zone_ald),
+        ald_patient=regles_circuits.ALDPatient(patient.ald),
+        mention_a_domicile=bool(ordonnance.mention_a_domicile),
+        mention_a_domicile_exigee=exigee,
+    )
+
+
+def _etat_deplacement(visite_id: int) -> tuple:
+    return tuple(
+        Visite.objects.filter(pk=visite_id)
+        .values_list("acte_porteur_id", "mention_a_domicile_a_demander").get()
+    )
+
+
+def _recharger_acte(acte: Acte) -> Acte:
+    return Acte.objects.select_related("visite__lieu", "patient", "nomenclature").get(pk=acte.pk)
+
+
+def controler(ordonnance: Ordonnance, utilisateur=None, *, _cascade: bool = True) -> ResultatControle:
+    """Contrôle l'ordonnance pour chaque acte lié (ou sans acte), enregistre le verdict et
+    le reporte sur chaque acte lié NON figé dont elle est l'ordonnance courante, puis
+    recalcule leur visite (le circuit passe à C, D ou reste E).
+
+    Si la mention « à domicile » reportée change l'acte porteur du déplacement, les autres
+    ordonnances déjà contrôlées de la visite sont recontrôlées (§7 règle 4).
+    """
+    ordonnance = Ordonnance.objects.get(pk=ordonnance.pk)
+    _exiger_cases(ordonnance)
+    parametres = ParametresOrdonnances.charger().vers_parametres_controle()
+    par_acte: dict = {}
+    figes: list[int] = []
+    visites_a_revoir: set[int] = set()
+    actes = [_recharger_acte(a) for a in ordonnance.actes.order_by("pk")]
+
+    with transaction.atomic():
+        if not actes:
+            par_acte[None] = regles_ordonnances.controler(faits_de(ordonnance), parametres)
+        for acte in actes:
+            courante = ordonnance_courante(acte)
+            reporter = courante is not None and courante.pk == ordonnance.pk and not acte.est_fige
+            if acte.est_fige:
+                figes.append(acte.pk)
+            if reporter and acte.mention_a_domicile != ordonnance.mention_a_domicile:
+                avant = _etat_deplacement(acte.visite_id)
+                acte.mention_a_domicile = ordonnance.mention_a_domicile
+                acte = _recharger_acte(services_actes.enregistrer_acte(acte))
+                if _etat_deplacement(acte.visite_id) != avant:
+                    visites_a_revoir.add(acte.visite_id)
+            resultat = regles_ordonnances.controler(faits_de(ordonnance, acte), parametres)
+            par_acte[acte.pk] = resultat
+            if reporter:
+                acte.etat_ordonnance = (
+                    EtatOrdonnance.CONFORME if resultat.conforme else EtatOrdonnance.NON_CONFORME
+                )
+                acte.zone_ald_ordonnance = ordonnance.zone_ald
+                services_actes.enregistrer_acte(acte)
+
+        trouvees = {nc for r in par_acte.values() for nc in r.non_conformites}
+        non_conformites = tuple(nc for nc in NonConformite if nc in trouvees)
+        question_ald = any(r.question_ald for r in par_acte.values())
+        deduites = {r.ald_patient_deduite for r in par_acte.values()} - {None}
+        ald_deduite = deduites.pop() if len(deduites) == 1 else None
+
+        ordonnance.verdict = Verdict.NON_CONFORME if non_conformites else Verdict.CONFORME
+        ordonnance.non_conformites = [nc.value for nc in non_conformites]
+        ordonnance.question_ald = question_ald
+        ordonnance.controles = {
+            (str(cle) if cle is not None else CLE_SANS_ACTE): {
+                "non_conformites": [nc.value for nc in r.non_conformites],
+                "question_ald": r.question_ald,
+            }
+            for cle, r in par_acte.items()
+        }
+        ordonnance.controlee_le = horloge.maintenant()
+        ordonnance.save(update_fields=[
+            "verdict", "non_conformites", "question_ald", "controles", "controlee_le",
+            "modifie_le",
+        ])
+        tracer(
+            "ordonnance_controlee", ordonnance, utilisateur=utilisateur,
+            verdict=ordonnance.verdict, non_conformites=ordonnance.non_conformites,
+            question_ald=question_ald, actes=[a.pk for a in actes], actes_figes=figes,
+        )
+
+        if _cascade:
+            for visite_id in sorted(visites_a_revoir):
+                _recontroler_visite(visite_id, exclure=ordonnance.pk, utilisateur=utilisateur)
+
+        from . import demandes
+
+        demandes.ordonnance_controlee(ordonnance, actes)
+
+    signalements = []
+    if figes:
+        signalements.append(SIGNAL_ACTE_FIGE)
+    if ald_deduite is not None:
+        # DÉCISION PROVISOIRE (question du brief §14) : l'ALD déduite de l'ordonnance
+        # n'est pas reportée sur la fiche patient ; l'acte reste « ALD à préciser ».
+        signalements.append(SIGNAL_ALD_DEDUITE)
+    return ResultatControle(
+        ordonnance=ordonnance,
+        verdict=ordonnance.verdict,
+        non_conformites=non_conformites,
+        question_ald=question_ald,
+        par_acte=par_acte,
+        actes_figes=tuple(figes),
+        ald_deduite=ald_deduite,
+        signalements=tuple(signalements),
+    )
+
+
+def _recontroler_visite(visite_id: int, *, exclure: int, utilisateur=None) -> None:
+    """Recontrôle les ordonnances déjà contrôlées des autres actes de la visite."""
+    vues = {exclure}
+    for acte in Acte.objects.filter(visite_id=visite_id, fige_le__isnull=True).order_by("pk"):
+        courante = ordonnance_courante(acte)
+        if courante is None or courante.pk in vues:
+            continue
+        vues.add(courante.pk)
+        if courante.verdict != Verdict.A_CONTROLER and courante.cases_renseignees:
+            controler(courante, utilisateur, _cascade=False)
+
+
+def lier_acte(ordonnance: Ordonnance, acte: Acte, utilisateur=None) -> ResultatControle | None:
+    """Rattache un acte à l'ordonnance (après coup : ordonnance reçue avant la visite) et
+    relance le contrôle si les cases sont renseignées."""
+    ordonnance = Ordonnance.objects.get(pk=ordonnance.pk)
+    if acte.patient_id != ordonnance.patient_id:
+        raise OrdonnanceInvalide(f"L'acte n°{acte.pk} est d'un autre patient.")
+    with transaction.atomic():
+        ordonnance.actes.add(acte)
+        tracer("ordonnance_liee", ordonnance, utilisateur=utilisateur, acte=acte.pk)
+        from . import demandes
+
+        demandes.rattacher_points_sans_acte(ordonnance, acte)
+    if ordonnance.cases_renseignees:
+        return controler(ordonnance, utilisateur)
+    return None
+
+
+# --- Tâches d'un acte (receveur post_save d'Acte, voir signals.py) ------------------------
+
+
+def _ouvrir_ou_clore(requise: bool, type_, libelle: str, cle: str, objet, *,
+                     statut_cloture: str, rouvrir_si: str) -> None:
+    if requise:
+        derniere = Tache.objects.filter(cle=cle).order_by("-cree_le", "-id").first()
+        rouvrir = derniere is not None and derniere.statut == rouvrir_si
+        taches.ouvrir(type_, libelle, cle=cle, objet=objet, rouvrir=rouvrir)
+    else:
+        taches.clore(cle, statut=statut_cloture)
+
+
+def synchroniser_taches_acte(acte: Acte) -> None:
+    """Tâches nées de l'acte (idempotent) :
+
+    - ordonnance à obtenir, contrôler ou faire corriger : acte réalisé sur ordonnance en
+      circuit E (clé ``ordonnance:acte:<id>``), close comme faite dès qu'il en sort ;
+    - accès direct (§6.3) : envoi du CRBO au médecin traitant et dépôt au DMP, tâches
+      obligatoires (``crbo:acte:<id>``, ``dmp:acte:<id>``), closes comme annulées si
+      l'acte repasse sur ordonnance ou n'est pas réalisé.
+    """
+    if acte is None or acte.pk is None:
+        return
+    realise = acte.realisation == Realisation.REALISE
+    sur_ordonnance = acte.base_prise_en_charge == BasePriseEnCharge.ORDONNANCE
+    acces_direct = acte.base_prise_en_charge == BasePriseEnCharge.ACCES_DIRECT
+    designation = _designation(acte)
+
+    # DÉCISION PROVISOIRE : une tâche close automatiquement est rouverte si le besoin
+    # revient ; une tâche close à la main dans l'autre sens ne l'est pas.
+    _ouvrir_ou_clore(
+        realise and sur_ordonnance and acte.circuit == CircuitFacturation.E,
+        Tache.Type.ORDONNANCE,
+        f"Ordonnance à obtenir, contrôler ou faire corriger : {designation}",
+        cle_tache_ordonnance(acte.pk), acte,
+        statut_cloture=Tache.Statut.FAITE, rouvrir_si=Tache.Statut.FAITE,
+    )
+    _ouvrir_ou_clore(
+        realise and acces_direct, Tache.Type.CRBO,
+        f"Accès direct : envoyer le bilan et le CRBO au médecin traitant ({designation})",
+        cle_tache_crbo(acte.pk), acte,
+        statut_cloture=Tache.Statut.ANNULEE, rouvrir_si=Tache.Statut.ANNULEE,
+    )
+    _ouvrir_ou_clore(
+        realise and acces_direct, Tache.Type.DMP,
+        f"Accès direct : verser le bilan et le CRBO au DMP ({designation})",
+        cle_tache_dmp(acte.pk), acte,
+        statut_cloture=Tache.Statut.ANNULEE, rouvrir_si=Tache.Statut.ANNULEE,
+    )
