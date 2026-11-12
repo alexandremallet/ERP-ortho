@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Essai PDF — facture fictive</title>
+<style>
+  /* Aucune ressource externe : polices du système, styles intégrés. */
+  @page { size: A4; margin: 18mm 16mm 18mm 16mm; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10.5pt; color: #222; margin: 0;
+         padding-bottom: 16mm; }
+  .bandeau { border: 2px dashed #b00; color: #b00; text-align: center; font-weight: bold;
+             padding: 3mm; margin-bottom: 8mm; letter-spacing: .05em; }
+  header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10mm; }
+  .emetteur strong { font-size: 13pt; }
+  .titre { text-align: right; }
+  .titre h1 { font-size: 20pt; margin: 0 0 2mm 0; }
+  .destinataire { margin: 0 0 8mm 55%; padding: 3mm 4mm; border: 1px solid #ccc; }
+  .reference { background: #f2f2f2; padding: 2.5mm 4mm; margin-bottom: 6mm; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 2.2mm 2mm; border-bottom: 1px solid #ddd; vertical-align: top; }
+  th { background: #e8eef4; text-align: left; font-weight: 600; }
+  .montant { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  tfoot td { border-bottom: none; font-weight: bold; }
+  tfoot tr.total td { border-top: 2px solid #222; font-size: 12pt; }
+  .paiement { margin-top: 10mm; }
+  footer { position: fixed; bottom: 0; left: 0; right: 0; text-align: center; background: #fff;
+           font-size: 8.5pt; color: #666; border-top: 1px solid #ccc; padding-top: 2mm; }
+</style>
+</head>
+<body>
+  <div class="bandeau">DOCUMENT D'ESSAI — DONNÉES FICTIVES — SANS VALEUR</div>
+
+  <header>
+    <div class="emetteur">
+      <strong>{{ cabinet.nom }}</strong><br>
+      {{ cabinet.adresse }}<br>
+      {{ cabinet.ville }}<br>
+      N° d'identification : {{ cabinet.identifiant }}
+    </div>
+    <div class="titre">
+      <h1>Facture</h1>
+      N° {{ numero }}<br>
+      Émise le {{ date_emission }}<br>
+      Échéance : {{ echeance }}
+    </div>
+  </header>
+
+  <div class="destinataire">
+    <strong>{{ payeur.nom }}</strong><br>
+    {{ payeur.adresse }}<br>
+    {{ payeur.ville }}
+  </div>
+
+  <p class="reference">
+    Patient : <strong>{{ patient.nom }}</strong>, né(e) le {{ patient.naissance }} —
+    référence à rappeler : <strong>{{ reference }}</strong>
+  </p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Date</th>
+        <th>Prestation</th>
+        <th>Cotation</th>
+        <th class="montant">Tarif</th>
+        <th class="montant">Part CPAM</th>
+        <th class="montant">Montant dû</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for ligne in lignes %}
+      <tr>
+        <td>{{ ligne.date }}</td>
+        <td>{{ ligne.libelle }}</td>
+        <td>{{ ligne.cotation }}</td>
+        <td class="montant">{{ ligne.tarif }}</td>
+        <td class="montant">{{ ligne.part_cpam }}</td>
+        <td class="montant">{{ ligne.du }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr class="total">
+        <td colspan="5">Total à régler</td>
+        <td class="montant">{{ total }}</td>
+      </tr>
+    </tfoot>
+  </table>
+
+  <div class="paiement">
+    <p><strong>Moyens de paiement</strong> — virement (IBAN fictif : {{ cabinet.iban }}) ou chèque
+      à l'ordre de {{ cabinet.nom }}. Merci de recopier la référence « {{ reference }} ».</p>
+    <p>Caractères de contrôle : é è ê ë à â ç ô ù û ï î œ Œ « » — € ½ ° ’</p>
+  </div>
+
+  <footer>
+    {{ cabinet.nom }} — {{ cabinet.adresse }}, {{ cabinet.ville }} — Pied de page fixe,
+    repris plus tard des paramètres du cabinet — Document généré le {{ genere_le }} (essai, données fictives)
+  </footer>
+</body>
+</html>
