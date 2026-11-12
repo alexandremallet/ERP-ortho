@@ -4,6 +4,7 @@ waitress>=3.0
 whitenoise>=6.7
 cryptography>=44
 keyring>=25
+openpyxl>=3.1  # reprise du classeur de suivi (couleurs de ligne)
 
 # Tests
 pytest>=8
