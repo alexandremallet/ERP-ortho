@@ -1,14 +1,15 @@
 # Journal de nuit
 
-## Au réveil — nuit du 12/11/2026
+## Au réveil — session du 12/11/2026
 
-**Travail repris après une interruption** (limite d'utilisation du compte) : les trois sous-agents arrêtés ont été relancés sur leurs fichiers. Le résumé ci-dessous décrit l'état au moment de l'interruption ; il sera réécrit en fin de session.
+**Arrêt sur la limite d'utilisation du compte** (deuxième fois), pas sur un blocage.
 
-- **Fait** : 10 commits sur `nuit-2026-11-12`, dernière suite complète relancée : 536 tests verts, plus 198 tests de règles et 8 tests d'avertissements ajoutés et verts depuis. Lot 0 terminé (socle, sauvegarde chiffrée restaurée, PDF d'essai). Lot 2 : calcul terminé (88,37 € = 53,02 + 35,35 ; 61,85 € ; 277,49 € ; circuits A–F). Lot 1 : modèles. Lot 4 : règles pures (relances, rapprochement, relevés).
-- **Arrêté en cours de route, NON relu, NON commité** (fichiers présents dans le dossier de travail, à reprendre ou à jeter) : import CSV + données fictives (`apps/referentiels/importation.py`, `fictif.py`, `management/`) ; écrans du lot 1 (`apps/referentiels/views.py`, `urls.py`, `templates/referentiels/`, `templates/base.html`) ; documents, envois et connecteurs simulés (`apps/documents/models.py`, `stockage.py`, `envois.py`, `connecteurs/`). La suite de tests peut être rouge à cause de ces fichiers inachevés : `git stash -u` ou `git status` pour faire le tri.
-- **Restant** : finir le lot 1 (écrans, import), écran de saisie des actes (lot 2), lot 3 (factures, numérotation, avoirs, PDF, envoi simulé), puis lots 4 à 9.
-- **Décisions provisoires** : 12, listées dans `QUESTIONS_MATIN.md` (P1 à P12).
-- **Questions qui t'attendent** : 10 dans `QUESTIONS_MATIN.md` (Q1 à Q10). À lire en premier : Q3 (`/sync-brief` pointe vers le brief d'un autre projet) et Q1 (architecture appliquée sans validation).
+- **Fait** : 39 commits sur `nuit-2026-11-12`, rien n'est poussé. Lots 0, 1, 2, 3, 5, 6, 7 et 8 terminés côté code ; lot 4 : règles, paiements, rapprochement, relances faits. Chaque livraison a été testée avant son commit ; la suite complète n'a PAS été relancée en une fois sur le dernier commit (dernière exécution complète verte rapportée par un sous-agent : 1640 tests sauf un, corrigé depuis).
+- **Arrêté en route, NON relu, NON commité** (fichiers présents dans le dossier de travail) : écrans de la revue hebdomadaire (`apps/paiements/views.py`, `apps/relances/views.py`, `templates/paiements/`, `templates/relances/`) ; entretien périodique, sauvegarde automatique et son écran, export patient (`apps/socle/entretien.py`, `apps/sauvegarde/automatique.py`, `views.py`, `apps/referentiels/export.py`) ; reprise du classeur de suivi (`apps/facturation/reprise.py`). La suite peut être rouge à cause d'eux : `git stash -u` les met de côté.
+- **Restant** : finir ces trois chantiers ; module « Demandes » (brief §6.2) ; formulaire de feuille de soins ; lot 9 (options, sur décision).
+- **Décisions provisoires** : listées dans `QUESTIONS_MATIN.md` (P1 à P12, plus celles notées dans chaque question).
+- **Questions qui t'attendent** : une vingtaine (Q1 à Q10). En premier : Q8 quinquies (réponse de la CPAM sur l'ordonnance de régularisation), Q3 (`/sync-brief` pointe vers un autre projet), Q1 (architecture non validée).
+- **À essayer sur la Surface** : PDF avec Edge, caméra et recadrage des ordonnances, bouton Copier de la fiche Soins 2000.
 
 ---
 
