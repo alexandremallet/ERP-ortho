@@ -1,0 +1,10 @@
+# Exécution
+Django>=5.2.8,<5.3
+waitress>=3.0
+whitenoise>=6.7
+cryptography>=44
+keyring>=25
+
+# Tests
+pytest>=8
+pytest-django>=4.9

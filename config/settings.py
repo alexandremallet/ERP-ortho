@@ -1,0 +1,145 @@
+"""Réglages de l'application locale (brief §3, §10, §11).
+
+Les données (base SQLite, documents, clé de session) vivent HORS du dépôt, dans
+ORTHO_DATA_DIR (par défaut %LOCALAPPDATA%\\OrthoGestion). Rien de ce dossier
+n'est versionné ni lu par les tests, qui utilisent un dossier temporaire
+(voir config/settings_test.py).
+"""
+import os
+import secrets
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+# --- Dossier des données, hors dépôt -------------------------------------
+DATA_DIR = Path(
+    os.environ.get("ORTHO_DATA_DIR")
+    or Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "OrthoGestion"
+)
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+DOCUMENTS_DIR = DATA_DIR / "documents"
+JOURNAUX_DIR = DATA_DIR / "journaux"
+
+
+def _cle_de_session() -> str:
+    """Clé Django générée au premier lancement et gardée dans le dossier des données.
+
+    # DÉCISION PROVISOIRE : fichier dans DATA_DIR (hors dépôt). À déplacer dans le
+    # gestionnaire d'identifiants de Windows avec les autres secrets (brief §10).
+    """
+    fichier = DATA_DIR / "cle_session.txt"
+    if not fichier.exists():
+        fichier.write_text(secrets.token_urlsafe(64), encoding="utf-8")
+    return fichier.read_text(encoding="utf-8").strip()
+
+
+SECRET_KEY = _cle_de_session()
+DEBUG = os.environ.get("ORTHO_DEBUG") == "1"
+
+# Le serveur n'écoute que sur la boucle locale (brief §10).
+ADRESSE_ECOUTE = "127.0.0.1"
+PORT_ECOUTE = int(os.environ.get("ORTHO_PORT", "8765"))
+ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+
+INSTALLED_APPS = [
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    "apps.socle",
+    "apps.sauvegarde",
+    "apps.documents",
+    "apps.referentiels",
+    "apps.actes",
+    "apps.facturation",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.socle.middleware.VerrouillageMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+
+ROOT_URLCONF = "config.urls"
+
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [BASE_DIR / "templates"],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ],
+        },
+    },
+]
+
+WSGI_APPLICATION = "config.wsgi.application"
+
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": DATA_DIR / "ortho.sqlite3",
+        "OPTIONS": {
+            "transaction_mode": "IMMEDIATE",
+            "init_command": "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;",
+        },
+    }
+}
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+     "OPTIONS": {"min_length": 10}},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+]
+
+LOGIN_URL = "socle:connexion"
+LOGIN_REDIRECT_URL = "socle:accueil"
+LOGOUT_REDIRECT_URL = "socle:connexion"
+
+# Verrouillage après inactivité (brief §10). Valeur de repli ; le délai effectif
+# est un paramètre du cabinet, modifiable dans l'application.
+VERROUILLAGE_INACTIVITE_MINUTES = 15
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Strict"
+
+LANGUAGE_CODE = "fr-fr"
+TIME_ZONE = "Europe/Paris"
+USE_I18N = True
+USE_TZ = True
+
+STATIC_URL = "static/"
+STATICFILES_DIRS = [BASE_DIR / "static"]
+STATIC_ROOT = DATA_DIR / "static_collecte"
+
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# --- Connecteurs externes (brief §9) --------------------------------------
+# Tout flux sortant passe par une interface ; la simulation est le mode par
+# défaut. Le mode réel s'active service par service, jamais dans les tests.
+CONNECTEURS_MODE_SIMULATION = os.environ.get("ORTHO_CONNECTEURS_REELS") != "1"
+
+# --- Journaux techniques : ni nom de patient ni contenu de document -------
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "technique": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s"},
+    },
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "formatter": "technique"},
+    },
+    "root": {"handlers": ["console"], "level": "INFO"},
+}

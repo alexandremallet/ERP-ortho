@@ -1,0 +1,14 @@
+[project]
+name = "ortho-gestion"
+version = "0.1.0"
+description = "Gestion d'activité orthophonique (domicile & EHPAD) — application locale"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings_test"
+python_files = ["test_*.py"]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "navigateur: test qui lance un navigateur Chromium sans interface (ignoré si aucun n'est installé)",
+]
