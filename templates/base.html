@@ -23,6 +23,8 @@
       {% url 'socle:parametres' as u_parametres %}{% url 'socle:journal' as u_journal %}
       <a href="{{ u_accueil }}" {% if request.path == u_accueil %}aria-current="page"{% endif %}>Accueil</a>
       <a href="{{ u_taches }}" {% if request.path == u_taches %}aria-current="page"{% endif %}>Tâches</a>
+      {% url 'actes:visites' as u_visites %}
+      <a href="{{ u_visites }}" {% if u_visites in request.path %}aria-current="page"{% endif %}>Visites</a>
       {% url 'referentiels:contacts' as u_contacts %}{% url 'referentiels:medecins_a_appeler' as u_medecins %}
       <a href="{{ u_contacts }}" {% if request.path == u_contacts %}aria-current="page"{% endif %}>Contacts</a>
       <a href="{{ u_medecins }}" {% if request.path == u_medecins %}aria-current="page"{% endif %}>Médecins à appeler</a>
