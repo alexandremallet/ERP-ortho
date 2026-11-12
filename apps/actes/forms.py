@@ -363,3 +363,250 @@ class AjoutActeForm(forms.Form):
 def prescripteur_par_defaut(patient: Patient):
     """« Une information saisie une fois n'est jamais ressaisie » (brief §2)."""
     return patient.prescripteur_habituel or patient.medecin_traitant
+
+
+# --- Demandes de bilan (brief §6.2) ---------------------------------------------------
+
+CHOIX_NOUVEAU = "nouveau"
+CHOIX_INCONNU = "inconnu"
+CHOIX_AUCUN = "aucun"
+
+TYPES_DEMANDEUR = [
+    (valeur, libelle) for valeur, libelle in TypeContact.choices
+    if valeur in (TypeContact.IDEC, TypeContact.INFIRMIERE, TypeContact.AIDANT,
+                  TypeContact.TUTEUR_CURATEUR, TypeContact.SECRETARIAT, TypeContact.MEDECIN,
+                  TypeContact.AUTRE)
+]
+
+
+def lieux_actifs():
+    return Lieu.objects.filter(archive_le__isnull=True).order_by("nom_affichage")
+
+
+def demandeurs_possibles(lieu: Lieu | None):
+    """Demandeurs proposés : contacts rattachés au lieu, puis aidants, référents et
+    représentants des patients du lieu (actifs)."""
+    from apps.referentiels.models import RoleContact
+
+    if lieu is None:
+        return Contact.objects.none()
+    filtre = models.Q(rattachements__lieu=lieu, rattachements__archive_le__isnull=True) | models.Q(
+        liens_patients__patient__lieu_de_vie=lieu,
+        liens_patients__patient__archive_le__isnull=True,
+        liens_patients__archive_le__isnull=True,
+        liens_patients__role__in=(RoleContact.AIDANT, RoleContact.REFERENT_FAMILIAL,
+                                  RoleContact.REPRESENTANT_LEGAL),
+    )
+    return (Contact.objects.filter(archive_le__isnull=True).filter(filtre).distinct()
+            .order_by("type", "nom", "prenom", "pk"))
+
+
+def nomenclature_habituelle(lieu: Lieu | None):
+    """Acte envisagé proposé : celui de la dernière demande du lieu, sinon du dernier acte
+    du lieu, sinon de la dernière demande (« jamais ressaisi », brief §2)."""
+    from .models import Demande
+
+    candidats = []
+    if lieu is not None:
+        candidats.append(Demande.objects.filter(lieu=lieu, nomenclature_prevue__isnull=False)
+                         .order_by("-date", "-pk").values_list("nomenclature_prevue", flat=True))
+        candidats.append(Acte.objects.filter(visite__lieu=lieu).order_by("-date", "-pk")
+                         .values_list("nomenclature", flat=True))
+    candidats.append(Demande.objects.filter(nomenclature_prevue__isnull=False)
+                     .order_by("-date", "-pk").values_list("nomenclature_prevue", flat=True))
+    for qs in candidats:
+        pk = qs.first()
+        if pk is not None and Nomenclature.objects.filter(pk=pk, archive_le__isnull=True).exists():
+            return pk
+    return None
+
+
+def lire_fichier_ordonnance(fichier) -> tuple[bytes, str]:
+    """Même contrôle que l'écran des ordonnances : taille et signature des premiers
+    octets (image PNG, JPEG, WebP ou PDF) ; le nom et le type annoncés ne font pas foi."""
+    from apps.ordonnances.forms import TAILLE_MAX_OCTETS, type_de_fichier
+
+    if fichier.size > TAILLE_MAX_OCTETS:
+        raise forms.ValidationError(
+            f"Fichier trop lourd : {TAILLE_MAX_OCTETS // (1024 * 1024)} Mo au plus.")
+    contenu = fichier.read()
+    if not contenu:
+        raise forms.ValidationError("Le fichier est vide.")
+    trouve = type_de_fichier(contenu[:16])
+    if trouve is None:
+        raise forms.ValidationError("Type de fichier non pris en charge : une image (PNG, JPEG, "
+                                    "WebP) ou un PDF est attendu.")
+    return contenu, trouve[0]
+
+
+_DATE = forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
+_FICHIER = forms.ClearableFileInput(
+    attrs={"accept": "image/png,image/jpeg,image/webp,application/pdf"})
+
+
+class _PatientDemandeMixin:
+    """Choix du patient : un patient du lieu, un nouveau patient, ou un nom en attendant."""
+
+    def _champs_patient(self):
+        self.fields["patient"] = forms.CharField(required=False)
+        self.fields["patient_nom"] = forms.CharField(label="Nom", max_length=120, required=False)
+        self.fields["patient_prenom"] = forms.CharField(label="Prénom", max_length=120,
+                                                        required=False)
+        self.fields["patient_naissance"] = forms.DateField(label="Date de naissance",
+                                                           required=False, widget=_DATE)
+        self.fields["creer_quand_meme"] = forms.BooleanField(required=False)
+        for nom in ("patient_nom", "patient_prenom"):
+            self.fields[nom].widget.attrs["autocomplete"] = "off"
+        self.doublons = []
+        self.patient_choisi = None
+
+    def _nettoyer_patient(self, donnees, *, inconnu_permis: bool):
+        from apps.referentiels.forms import doublons_probables
+
+        choix = (donnees.get("patient") or "").strip()
+        if choix.isdigit():
+            patient = patients_possibles(self.lieu).filter(pk=int(choix)).first()
+            if patient is None:
+                self.add_error("patient", "Choisissez un patient actif de ce lieu.")
+            self.patient_choisi = patient
+        elif choix == CHOIX_NOUVEAU:
+            nom = (donnees.get("patient_nom") or "").strip()
+            prenom = (donnees.get("patient_prenom") or "").strip()
+            if not nom or not prenom:
+                self.add_error("patient", "Nom et prénom du nouveau patient, s'il vous plaît.")
+            else:
+                essai = Patient(nom=nom, prenom=prenom,
+                                date_naissance=donnees.get("patient_naissance"))
+                self.doublons = list(doublons_probables(essai)[:10])
+                if self.doublons and not donnees.get("creer_quand_meme"):
+                    self.add_error("patient", "Un patient de même nom existe déjà : choisissez-le "
+                                              "ci-dessus, ou cochez « Créer quand même ».")
+        elif choix == CHOIX_INCONNU and inconnu_permis:
+            if not (donnees.get("nom_patient_libre") or "").strip():
+                self.add_error("nom_patient_libre", "Notez le nom donné pour ce patient.")
+        else:
+            self.add_error("patient", "Choisissez le patient, créez-le, ou notez son nom.")
+        return choix
+
+
+class NouvelleDemandeForm(_PatientDemandeMixin, forms.Form):
+    """Saisie rapide d'une demande de bilan dans un lieu (brief §6.2)."""
+
+    nom_patient_libre = forms.CharField(label="Nom du patient, tel que donné", max_length=200,
+                                        required=False)
+    demandeur = forms.CharField(required=False)
+    demandeur_type = forms.ChoiceField(label="Fonction", choices=TYPES_DEMANDEUR, required=False,
+                                       initial=TypeContact.IDEC)
+    demandeur_nom = forms.CharField(label="Nom", max_length=120, required=False)
+    demandeur_prenom = forms.CharField(label="Prénom", max_length=120, required=False)
+    demandeur_email = forms.EmailField(label="E-mail", required=False)
+    demandeur_telephone = forms.CharField(label="Téléphone portable", max_length=30,
+                                          required=False)
+    motif = forms.CharField(label="Motif (court, sans détail clinique)", max_length=120,
+                            required=False)
+    nomenclature_prevue = _ChoixNomenclature(queryset=Nomenclature.objects.none(),
+                                             label="Acte envisagé", required=False,
+                                             empty_label="— à préciser —")
+    date = forms.DateField(label="Date de la demande", widget=_DATE)
+    canal = forms.ChoiceField(label="Reçue par", widget=forms.RadioSelect)
+    note = forms.CharField(label="Note", required=False,
+                           widget=forms.Textarea(attrs={"rows": 2}))
+    fichier = forms.FileField(label="Ordonnance jointe", required=False, widget=_FICHIER)
+
+    def __init__(self, lieu: Lieu, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from .models import CanalDemande
+
+        self.lieu = lieu
+        self._champs_patient()
+        self.fields["canal"].choices = CanalDemande.choices
+        self.fields["nomenclature_prevue"].queryset = nomenclatures_possibles()
+        for nom in ("demandeur_nom", "demandeur_prenom", "demandeur_telephone",
+                    "nom_patient_libre", "motif"):
+            self.fields[nom].widget.attrs["autocomplete"] = "off"
+        self.demandeur_choisi = None
+        self.contenu = None
+        self.extension = ""
+
+    def clean_fichier(self):
+        fichier = self.cleaned_data.get("fichier")
+        if fichier:
+            self.contenu, self.extension = lire_fichier_ordonnance(fichier)
+        return fichier
+
+    def clean(self):
+        donnees = super().clean()
+        choix = self._nettoyer_patient(donnees, inconnu_permis=True)
+        if self.contenu is not None and choix == CHOIX_INCONNU:
+            self.add_error("fichier", "Pour ranger l'ordonnance dans le dossier du patient, "
+                                      "choisissez ou créez le patient.")
+        demandeur = (donnees.get("demandeur") or "").strip()
+        if demandeur.isdigit():
+            self.demandeur_choisi = demandeurs_possibles(self.lieu).filter(pk=int(demandeur)).first()
+            if self.demandeur_choisi is None:
+                self.add_error("demandeur", "Choisissez un contact de ce lieu.")
+        elif demandeur == CHOIX_NOUVEAU:
+            if not (donnees.get("demandeur_nom") or "").strip():
+                self.add_error("demandeur_nom", "Nom du demandeur, s'il vous plaît.")
+            if not donnees.get("demandeur_type"):
+                self.add_error("demandeur_type", "Fonction du demandeur, s'il vous plaît.")
+        elif demandeur not in ("", CHOIX_AUCUN):
+            self.add_error("demandeur", "Choix de demandeur inconnu.")
+        return donnees
+
+
+class IdentifierPatientForm(_PatientDemandeMixin, forms.Form):
+    """Patient enfin identifié d'une demande : un patient du lieu, ou un nouveau."""
+
+    def __init__(self, lieu: Lieu, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.lieu = lieu
+        self._champs_patient()
+
+    def clean(self):
+        donnees = super().clean()
+        self._nettoyer_patient(donnees, inconnu_permis=False)
+        return donnees
+
+
+class OrdonnanceDemandeForm(forms.Form):
+    fichier = forms.FileField(label="Ordonnance jointe", widget=_FICHIER)
+
+    def clean_fichier(self):
+        fichier = self.cleaned_data.get("fichier")
+        self.contenu, self.extension = lire_fichier_ordonnance(fichier)
+        return fichier
+
+
+class PlanifierForm(forms.Form):
+    """Choisir un jour pour des demandes d'un lieu : crée LA visite de ce jour."""
+
+    lieu = forms.ModelChoiceField(queryset=Lieu.objects.all())
+    date = forms.DateField(label="Jour de la visite", widget=_DATE,
+                           error_messages={"required": "Choisissez le jour de la visite."})
+    demandes = forms.ModelMultipleChoiceField(
+        queryset=None, error_messages={"required": "Cochez au moins une demande."})
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from .models import Demande, StatutDemande
+
+        self.fields["demandes"].queryset = Demande.objects.filter(
+            statut=StatutDemande.A_PLANIFIER)
+
+    def clean(self):
+        donnees = super().clean()
+        lieu, demandes = donnees.get("lieu"), donnees.get("demandes")
+        if lieu is not None and demandes and any(d.lieu_id != lieu.pk for d in demandes):
+            self.add_error("demandes", "Ces demandes ne sont pas toutes de ce lieu.")
+        return donnees
+
+
+class DeplacerDemandeForm(forms.Form):
+    date = forms.DateField(label="Nouveau jour", widget=_DATE, required=False)
+
+
+class AnnulerDemandeForm(forms.Form):
+    note = forms.CharField(label="Pourquoi la demande est-elle annulée ?", max_length=500,
+                           widget=forms.Textarea(attrs={"rows": 2}),
+                           error_messages={"required": "Indiquez pourquoi la demande est annulée."})

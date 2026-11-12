@@ -536,3 +536,244 @@ class NoteSeance(SansSuppression):
 
     def __repr__(self):
         return f"<NoteSeance n°{self.pk} acte={self.acte_id}>"
+
+
+# --- Demandes de bilan (brief §5 étapes 1 et 2, §6.2, §8 « Demande ») ----------------------
+
+
+class CanalDemande(models.TextChoices):
+    EMAIL = "email", "E-mail"
+    REPONDEUR = "repondeur", "Répondeur"
+    TELEPHONE = "telephone", "Téléphone"
+    SUR_PLACE = "sur_place", "Sur place"
+    AUTRE = "autre", "Autre"
+
+
+class StatutDemande(models.TextChoices):
+    A_PLANIFIER = "a_planifier", "À planifier"
+    PLANIFIEE = "planifiee", "Planifiée"
+    REALISEE = "realisee", "Réalisée"
+    ANNULEE = "annulee", "Annulée"
+
+
+# Valeurs par défaut des paramètres des demandes : textes sobres, modifiables à l'écran.
+# DÉCISION PROVISOIRE : rédigés en attendant les messages actuels (brief §14).
+# Aucune date n'est demandée pour l'ordonnance (brief §1) : la seule date citée est celle
+# de la visite. Aucune donnée clinique : nom du patient et intitulé de l'acte seulement.
+DEFAUTS_ANNONCE = {
+    "objet_annonce": "Visite de l'orthophoniste le {date_visite} – {lieu}",
+    "introduction_annonce": (
+        "Bonjour,\n\n"
+        "Je viendrai à {lieu} le {date_visite} pour réaliser les bilans orthophoniques "
+        "demandés. Pour chaque patient ci-dessous, merci de préparer les pièces indiquées :"
+    ),
+    "ligne_patient": "- {patient} : {pieces}.",
+    "piece_vitale": "carte Vitale ou attestation de droits",
+    "piece_payeur": (
+        "nom et coordonnées (adresse postale ou e-mail) de la personne qui réglera la facture"
+    ),
+    "piece_ordonnance": "ordonnance portant exactement le libellé {libelle}",
+    "piece_ordonnance_sans_intitule": "ordonnance de bilan orthophonique",
+    "ordonnance_recue": "ordonnance reçue, merci",
+    "ordonnance_a_controler": "ordonnance reçue, merci (en cours de vérification)",
+    "ordonnance_non_conforme": (
+        "ordonnance reçue : une demande de correction ou de précision est en cours ou va "
+        "être adressée au médecin"
+    ),
+    "rappel_a_domicile": "Rappel : l'ordonnance doit porter la mention « à domicile ».",
+    "formule_fin": "Merci par avance,\n\n{signature}",
+    "motif_par_defaut": "Bilan de déglutition",
+}
+
+# Champs variables admis par chaque texte (accolades) ; tout autre est refusé.
+VARIABLES_ANNONCE = {
+    "objet_annonce": frozenset({"date_visite", "lieu"}),
+    "introduction_annonce": frozenset({"date_visite", "lieu"}),
+    "ligne_patient": frozenset({"patient", "pieces"}),
+    "piece_vitale": frozenset(),
+    "piece_payeur": frozenset(),
+    "piece_ordonnance": frozenset({"libelle"}),
+    "piece_ordonnance_sans_intitule": frozenset(),
+    "ordonnance_recue": frozenset(),
+    "ordonnance_a_controler": frozenset(),
+    "ordonnance_non_conforme": frozenset(),
+    "rappel_a_domicile": frozenset(),
+    "formule_fin": frozenset({"signature"}),
+}
+# Variables obligatoires : le message n'a pas de sens sans elles.
+VARIABLES_OBLIGATOIRES = {
+    "ligne_patient": frozenset({"patient", "pieces"}),
+    "piece_ordonnance": frozenset({"libelle"}),
+}
+
+
+def variables_du_texte(texte: str) -> set[str]:
+    """Noms entre accolades d'un texte ; ValueError si une accolade est mal formée."""
+    from string import Formatter
+
+    trouvees = set()
+    for _, champ, specification, conversion in Formatter().parse(texte):
+        if champ is None:
+            continue
+        if specification or conversion:
+            raise ValueError(f"format interdit dans {{{champ}}}")
+        trouvees.add(champ)
+    return trouvees
+
+
+def _texte_annonce(nom: str, verbose: str, longueur: int | None = None):
+    if longueur is None:
+        return models.TextField(verbose, default=DEFAUTS_ANNONCE[nom])
+    return models.CharField(verbose, max_length=longueur, default=DEFAUTS_ANNONCE[nom])
+
+
+def _liste_variables(noms) -> str:
+    return ", ".join(f"{{{v}}}" for v in sorted(noms)) or "aucune"
+
+
+class ParametresDemandes(SansSuppression):
+    """Paramètres des demandes de bilan et de l'e-mail d'annonce d'une visite (pk = 1)."""
+
+    PK_UNIQUE = 1
+
+    # DÉCISION PROVISOIRE : 14 jours avant qu'une demande non planifiée crée une tâche.
+    delai_attente_jours = models.PositiveSmallIntegerField(
+        "demande à planifier : tâche après (jours)", default=14,
+    )
+    motif_par_defaut = _texte_annonce("motif_par_defaut", "motif proposé à la saisie", 120)
+    objet_annonce = _texte_annonce(
+        "objet_annonce", "objet de l'annonce ({date_visite}, {lieu})", 200)
+    introduction_annonce = _texte_annonce(
+        "introduction_annonce", "introduction ({date_visite}, {lieu})")
+    ligne_patient = _texte_annonce(
+        "ligne_patient", "ligne d'un patient ({patient}, {pieces})", 200)
+    piece_vitale = _texte_annonce("piece_vitale", "pièce : carte Vitale ou attestation", 200)
+    piece_payeur = _texte_annonce("piece_payeur", "pièce : coordonnées du payeur", 300)
+    piece_ordonnance = _texte_annonce(
+        "piece_ordonnance", "pièce : ordonnance à faire établir ({libelle})", 300)
+    piece_ordonnance_sans_intitule = _texte_annonce(
+        "piece_ordonnance_sans_intitule", "pièce : ordonnance, acte envisagé non précisé", 300)
+    ordonnance_recue = _texte_annonce("ordonnance_recue", "ordonnance reçue et conforme", 300)
+    ordonnance_a_controler = _texte_annonce(
+        "ordonnance_a_controler", "ordonnance reçue, pas encore contrôlée", 300)
+    ordonnance_non_conforme = _texte_annonce(
+        "ordonnance_non_conforme", "ordonnance reçue non conforme", 300)
+    rappel_a_domicile = _texte_annonce(
+        "rappel_a_domicile", "rappel de la mention « à domicile »")
+    formule_fin = _texte_annonce("formule_fin", "formule de fin ({signature})")
+
+    class Meta:
+        verbose_name = "paramètres des demandes de bilan"
+        verbose_name_plural = "paramètres des demandes de bilan"
+
+    def __str__(self):
+        return "Paramètres des demandes de bilan"
+
+    @classmethod
+    def charger(cls) -> "ParametresDemandes":
+        objet, _ = cls.objects.get_or_create(pk=cls.PK_UNIQUE)
+        return objet
+
+    def save(self, *args, **kwargs):
+        self.pk = self.PK_UNIQUE
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        super().clean()
+        erreurs = {}
+        for nom, admises in VARIABLES_ANNONCE.items():
+            texte = getattr(self, nom) or ""
+            if not texte.strip():
+                erreurs[nom] = "Ce texte ne peut pas être vide."
+                continue
+            try:
+                trouvees = variables_du_texte(texte)
+            except ValueError as erreur:
+                erreurs[nom] = f"Accolade mal formée : {erreur}."
+                continue
+            inconnues = trouvees - admises
+            manquantes = VARIABLES_OBLIGATOIRES.get(nom, frozenset()) - trouvees
+            if inconnues:
+                erreurs[nom] = (f"Variable inconnue : {_liste_variables(inconnues)}. "
+                                f"Variables permises : {_liste_variables(admises)}.")
+            elif manquantes:
+                erreurs[nom] = f"Variable obligatoire absente : {_liste_variables(manquantes)}."
+        if not (self.motif_par_defaut or "").strip():
+            erreurs["motif_par_defaut"] = "Ce texte ne peut pas être vide."
+        if erreurs:
+            raise ValidationError(erreurs)
+
+
+class Demande(SansSuppression):
+    """Demande de bilan reçue d'une IDEC, d'un aidant… (brief §5 étape 1, §6.2, §8).
+
+    Le patient peut ne pas être encore identifié (``nom_patient_libre`` en attendant) ;
+    le lieu se déduit alors du lieu de vie du patient. Aucune donnée clinique : le motif
+    reste court (« Bilan de déglutition ») et ne sort jamais dans un message.
+    Statut, visite, acte et ordonnance ne se posent que par ``apps.actes.demandes``.
+    """
+
+    demandeur = models.ForeignKey(
+        Contact, on_delete=models.PROTECT, related_name="demandes_bilan", null=True, blank=True
+    )
+    patient = models.ForeignKey(
+        Patient, on_delete=models.PROTECT, related_name="demandes_bilan", null=True, blank=True
+    )
+    nom_patient_libre = models.CharField(
+        "patient (nom, tant qu'il n'est pas identifié)", max_length=200, blank=True
+    )
+    lieu = models.ForeignKey(
+        Lieu, on_delete=models.PROTECT, related_name="demandes_bilan", null=True, blank=True
+    )
+    motif = models.CharField("motif", max_length=120, blank=True,
+                             help_text="Court, sans détail clinique.")
+    nomenclature_prevue = models.ForeignKey(
+        Nomenclature, on_delete=models.PROTECT, related_name="+", null=True, blank=True,
+        verbose_name="acte envisagé",
+    )
+    date = models.DateField("date de la demande")
+    canal = models.CharField(max_length=20, choices=CanalDemande.choices,
+                             default=CanalDemande.EMAIL)
+    statut = models.CharField(max_length=20, choices=StatutDemande.choices,
+                              default=StatutDemande.A_PLANIFIER, db_index=True, editable=False)
+    visite = models.ForeignKey(
+        Visite, on_delete=models.PROTECT, related_name="demandes", null=True, blank=True,
+        editable=False,
+    )
+    acte = models.ForeignKey(
+        Acte, on_delete=models.PROTECT, related_name="demandes", null=True, blank=True,
+        editable=False,
+    )
+    ordonnance = models.ForeignKey(
+        "ordonnances.Ordonnance", on_delete=models.PROTECT, related_name="demandes_bilan",
+        null=True, blank=True, editable=False,
+    )
+    note = models.TextField(blank=True)
+    note_annulation = models.TextField("motif de l'annulation", blank=True, editable=False)
+    annulee_le = models.DateTimeField("annulée le", null=True, blank=True, editable=False)
+
+    class Meta:
+        verbose_name = "demande de bilan"
+        verbose_name_plural = "demandes de bilan"
+        ordering = ["date", "pk"]
+
+    def __str__(self):
+        # Aucun nom de patient : peut apparaître dans un journal.
+        return f"Demande n°{self.pk} du {self.date}"
+
+    @property
+    def designation_patient(self) -> str:
+        if self.patient_id is not None:
+            return self.patient.reference
+        return self.nom_patient_libre or "Patient à identifier"
+
+    @property
+    def ouverte(self) -> bool:
+        return self.statut in (StatutDemande.A_PLANIFIER, StatutDemande.PLANIFIEE)
+
+    def clean(self):
+        super().clean()
+        if self.patient_id is None and not (self.nom_patient_libre or "").strip():
+            raise ValidationError(
+                {"nom_patient_libre": "Choisissez le patient, ou notez son nom en attendant."}
+            )

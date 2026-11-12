@@ -89,7 +89,13 @@ def test_toutes_les_pages_exigent_une_session(client, utilisateur, creer_acte,  
         ("get", reverse("actes:grille", args=[grille.pk])),
         ("post", reverse("actes:valider_grille", args=[grille.pk])),
     ]
-    assert len(adresses) == len(urls_actes.urlpatterns)
+    # Toute URL de l'application est vérifiée ici ou, pour le module « Demandes », dans
+    # test_ecrans_demandes.py : une URL ajoutée sans son contrôle de session fait échouer ce test.
+    from tests.actes.test_ecrans_demandes import NOMS_URL_DEMANDES
+
+    noms = {motif.name for motif in urls_actes.urlpatterns}
+    assert NOMS_URL_DEMANDES <= noms
+    assert len(adresses) == len(noms - NOMS_URL_DEMANDES)
     for methode, url in adresses:
         reponse = getattr(client, methode)(url)
         assert reponse.status_code == 302, url

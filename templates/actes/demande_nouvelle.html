@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% load static %}
+{% block titre %}Nouvelle demande de bilan{% endblock %}
+{% block contenu %}
+  {% include "actes/_demandes_onglets.html" %}
+  <link rel="stylesheet" href="{% static 'css/ordonnances.css' %}">
+  <h1>Nouvelle demande de bilan</h1>
+
+  {% if not lieu %}
+    <section class="groupe-champs">
+      <h2>1. Lieu</h2>
+      {% if lieux_recents %}
+        <p class="libelle">Lieux des dernières demandes</p>
+        <div class="choix-rapides">
+          {% for l in lieux_recents %}<a class="bouton bouton-grand" href="{% url 'actes:nouvelle_demande' %}?lieu={{ l.pk }}">{{ l }}</a>{% endfor %}
+        </div>
+      {% endif %}
+      <form method="get" action="{% url 'actes:nouvelle_demande' %}" class="formulaire-ligne formulaire-lieu">
+        <div class="champ champ-large">
+          <label class="libelle" for="choix-lieu">Lieu de la demande</label>
+          <select id="choix-lieu" name="lieu" required>
+            <option value="">— choisir un lieu —</option>
+            {% for l in lieux %}<option value="{{ l.pk }}">{{ l }}{% if l.ville %} ({{ l.ville }}){% endif %}</option>{% endfor %}
+          </select>
+        </div>
+        <button type="submit" class="bouton bouton-principal">Choisir ce lieu</button>
+      </form>
+      <p class="aide">Lieu absent ? <a href="{% url 'referentiels:creer_lieu' %}">Créer le lieu</a> (un domicile est aussi un lieu).</p>
+    </section>
+    <section class="groupe-champs">
+      <h2>… ou retrouvez directement le patient</h2>
+      <form method="get" action="{% url 'actes:nouvelle_demande' %}" class="recherche">
+        <label class="libelle" for="recherche-patient-tous">Nom ou prénom du patient</label>
+        <input type="search" id="recherche-patient-tous" name="q" value="{{ recherche }}" autocomplete="off"
+               hx-get="{% url 'actes:demande_patients' %}" hx-trigger="input changed delay:300ms, search"
+               hx-target="#patients-liens" hx-swap="outerHTML">
+        <noscript><button type="submit" class="bouton">Rechercher</button></noscript>
+      </form>
+      {% include "actes/_demande_patients_liens.html" %}
+    </section>
+  {% else %}
+    <form method="post" enctype="multipart/form-data" action="{% url 'actes:nouvelle_demande' %}" class="formulaire-demande">
+      {% csrf_token %}
+      <input type="hidden" name="lieu" value="{{ lieu.pk }}">
+      <section class="groupe-champs">
+        <h2>1. Lieu</h2>
+        <p class="patient-choisi"><strong>{{ lieu }}</strong> · {{ lieu.get_type_display }}
+          <a class="bouton" href="{% url 'actes:nouvelle_demande' %}">Changer de lieu</a></p>
+      </section>
+      {% if form.non_field_errors %}<ul class="erreurs">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+
+      <section class="groupe-champs" id="bloc-patient">
+        <h2>2. Patient</h2>
+        {% if form.patient.errors %}<ul class="erreurs">{% for e in form.patient.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+        <div class="champ">
+          <label class="libelle" for="recherche-patient">Rechercher un patient de {{ lieu }}</label>
+          <input type="search" id="recherche-patient" autocomplete="off" placeholder="Nom ou prénom"
+                 hx-get="{% url 'actes:demande_patients' %}" hx-trigger="input changed delay:250ms, search"
+                 hx-vals='{"lieu": "{{ lieu.pk }}"}' hx-include="#bloc-patient [name='patient']:checked"
+                 hx-target="#choix-patients" hx-swap="outerHTML" name="q">
+        </div>
+        {% include "actes/_demande_patients.html" %}
+        <div class="choix-autres">
+          <label class="choix-patient choix-option">
+            <input type="radio" name="patient" value="{{ choix_nouveau }}"{% if patient_choisi == choix_nouveau %} checked{% endif %}>
+            <span class="choix-patient-texte"><strong>Nouveau patient</strong><span class="discret">créé dans {{ lieu }}</span></span>
+          </label>
+          <div class="grille-champs sous-champs">
+            <div class="champ"><label class="libelle" for="{{ form.patient_nom.id_for_label }}">Nom</label>{{ form.patient_nom }}</div>
+            <div class="champ"><label class="libelle" for="{{ form.patient_prenom.id_for_label }}">Prénom</label>{{ form.patient_prenom }}</div>
+            <div class="champ"><label class="libelle" for="{{ form.patient_naissance.id_for_label }}">Date de naissance</label>{{ form.patient_naissance }}</div>
+          </div>
+          {% if form.doublons %}
+            <div class="rappel rappel-attention">
+              <p><strong>Patient(s) de même nom déjà enregistré(s) :</strong></p>
+              <ul>{% for p in form.doublons %}<li>{{ p.reference }}{% if p.date_naissance %}, né(e) le {{ p.date_naissance|date:"d/m/Y" }}{% endif %} — {{ p.lieu_de_vie }}{% if p.archive_le %} (archivé){% endif %}</li>{% endfor %}</ul>
+              <label class="libelle-case"><input type="checkbox" name="creer_quand_meme" value="1"><span>Créer quand même un nouveau patient</span></label>
+            </div>
+          {% endif %}
+          <label class="choix-patient choix-option">
+            <input type="radio" name="patient" value="{{ choix_inconnu }}"{% if patient_choisi == choix_inconnu %} checked{% endif %}>
+            <span class="choix-patient-texte"><strong>Pas encore identifié</strong><span class="discret">notez le nom donné ; la fiche patient se crée plus tard</span></span>
+          </label>
+          <div class="champ sous-champs{% if form.nom_patient_libre.errors %} champ-erreur{% endif %}">
+            <label class="libelle" for="{{ form.nom_patient_libre.id_for_label }}">{{ form.nom_patient_libre.label }}</label>{{ form.nom_patient_libre }}
+            {% if form.nom_patient_libre.errors %}<ul class="erreurs">{% for e in form.nom_patient_libre.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+          </div>
+        </div>
+      </section>
+
+      <section class="groupe-champs" id="bloc-demandeur">
+        <h2>3. Demandeur</h2>
+        {% if form.demandeur.errors %}<ul class="erreurs">{% for e in form.demandeur.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+        <div class="choix-patients">
+          {% for c in demandeurs %}
+            <label class="choix-patient">
+              <input type="radio" name="demandeur" value="{{ c.pk }}"{% if demandeur_choisi == c.pk|stringformat:"s" %} checked{% endif %}>
+              <span class="choix-patient-texte"><strong>{{ c }}</strong><span class="discret">{{ c.get_type_display }}{% if c.email %} · {{ c.email }}{% endif %}</span></span>
+            </label>
+          {% empty %}
+            <p class="vide">Aucun contact rattaché à ce lieu.</p>
+          {% endfor %}
+          <label class="choix-patient choix-option">
+            <input type="radio" name="demandeur" value="{{ choix_aucun }}"{% if demandeur_choisi == choix_aucun or not demandeur_choisi %} checked{% endif %}>
+            <span class="choix-patient-texte"><strong>Non précisé</strong></span>
+          </label>
+        </div>
+        <label class="choix-patient choix-option">
+          <input type="radio" name="demandeur" value="{{ choix_nouveau }}"{% if demandeur_choisi == choix_nouveau %} checked{% endif %}>
+          <span class="choix-patient-texte"><strong>Nouveau contact</strong><span class="discret">rattaché à {{ lieu }} (un aidant est lié au patient)</span></span>
+        </label>
+        <div class="grille-champs sous-champs">
+          <div class="champ{% if form.demandeur_type.errors %} champ-erreur{% endif %}"><label class="libelle" for="{{ form.demandeur_type.id_for_label }}">{{ form.demandeur_type.label }}</label>{{ form.demandeur_type }}</div>
+          <div class="champ{% if form.demandeur_nom.errors %} champ-erreur{% endif %}"><label class="libelle" for="{{ form.demandeur_nom.id_for_label }}">Nom</label>{{ form.demandeur_nom }}
+            {% if form.demandeur_nom.errors %}<ul class="erreurs">{% for e in form.demandeur_nom.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}</div>
+          <div class="champ"><label class="libelle" for="{{ form.demandeur_prenom.id_for_label }}">Prénom</label>{{ form.demandeur_prenom }}</div>
+          <div class="champ{% if form.demandeur_email.errors %} champ-erreur{% endif %}"><label class="libelle" for="{{ form.demandeur_email.id_for_label }}">E-mail</label>{{ form.demandeur_email }}
+            {% if form.demandeur_email.errors %}<ul class="erreurs">{% for e in form.demandeur_email.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}</div>
+          <div class="champ"><label class="libelle" for="{{ form.demandeur_telephone.id_for_label }}">Téléphone portable</label>{{ form.demandeur_telephone }}</div>
+        </div>
+      </section>
+
+      <section class="groupe-champs">
+        <h2>4. Demande</h2>
+        <div class="grille-champs">
+          <div class="champ{% if form.motif.errors %} champ-erreur{% endif %}">
+            <label class="libelle" for="{{ form.motif.id_for_label }}">{{ form.motif.label }}</label>{{ form.motif }}
+            <p class="aide">Jamais repris dans un message à l'établissement.</p>
+          </div>
+          <div class="champ{% if not form.nomenclature_prevue.value %} champ-vide-important{% endif %}">
+            <label class="libelle" for="{{ form.nomenclature_prevue.id_for_label }}">{{ form.nomenclature_prevue.label }}</label>{{ form.nomenclature_prevue }}
+            <p class="aide">Son intitulé exact sera demandé sur l'ordonnance.</p>
+          </div>
+          <div class="champ{% if form.date.errors %} champ-erreur{% endif %}">
+            <label class="libelle" for="{{ form.date.id_for_label }}">{{ form.date.label }}</label>{{ form.date }}
+            {% if form.date.errors %}<ul class="erreurs">{% for e in form.date.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+          </div>
+          <div class="champ segments">
+            <span class="libelle">{{ form.canal.label }}</span>{{ form.canal }}
+          </div>
+          <div class="champ champ-large">
+            <label class="libelle" for="{{ form.note.id_for_label }}">{{ form.note.label }}</label>{{ form.note }}
+          </div>
+        </div>
+      </section>
+
+      {% include "ordonnances/_capture.html" %}
+      <p class="aide">Facultatif : l'ordonnance jointe à l'e-mail de l'établissement. Elle est rangée telle quelle dans le dossier du patient, puis se contrôle aussitôt.</p>
+
+      <p class="actions-ligne"><button type="submit" class="bouton bouton-principal bouton-grand">Enregistrer la demande</button></p>
+    </form>
+    <script src="{% static 'js/ordonnances.js' %}" defer></script>
+  {% endif %}
+{% endblock %}

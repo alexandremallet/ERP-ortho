@@ -15,6 +15,7 @@
 Aucune vue de suppression. Journaux techniques : identifiants seulement.
 """
 import logging
+from datetime import timedelta
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
@@ -27,21 +28,30 @@ from django.template.loader import render_to_string
 from django.urls import NoReverseMatch, reverse
 from django.views.decorators.http import require_GET, require_POST
 
+from apps.documents import envois
+from apps.documents.models import Envoi, StatutEnvoi
+from apps.referentiels.models import Lieu, Patient, TypeLieu
 from apps.socle import horloge
 from apps.socle.avertissements import Avertissement
 from apps.socle.journal import tracer
-from apps.socle.models import Journal
+from apps.socle.models import Journal, Tache
+from connecteurs.base import ConnecteurReelIndisponible
 from regles.circuits import FaitsIncoherents
 from regles.tarifs import AucuneGrilleEnVigueur
 
+from . import demandes as dem
 from . import forms as f
 from .models import (
     Acte,
+    CanalDemande,
     CircuitFacturation,
+    Demande,
     GrilleTarifaire,
     Nomenclature,
     NoteSeance,
+    ParametresDemandes,
     Realisation,
+    StatutDemande,
     TarifActe,
     Visite,
 )
@@ -195,6 +205,7 @@ def _rendre_visite(request, visite: Visite, form_acte, status=200):
         "patient_choisi": str(selection or ""),
         "url_creer_patient": _url_ou_vide("referentiels:creer_patient"),
         "page_actes": "visite",
+        **_contexte_demandes_visite(contexte["visite"]),
     })
     return render(request, "actes/visite.html", contexte, status=status)
 
@@ -456,3 +467,525 @@ def valider_grille(request, pk):
                    date_effet=grille.date_effet.isoformat())
             messages.success(request, f"{grille} validée.")
     return redirect("actes:grille", pk=grille.pk)
+
+
+# =====================================================================================
+# Demandes de bilan et annonce des visites (brief §5 étapes 1-2, §6.2)
+# =====================================================================================
+# Toute règle passe par ``apps.actes.demandes`` ; les champs d'une demande s'éditent en
+# ligne par l'édition générique du socle (déclarés dans apps.py). Aucune suppression :
+# une demande s'annule avec un motif. Aucun envoi sans aperçu ni confirmation.
+
+ONGLETS_DEMANDES = (
+    (StatutDemande.A_PLANIFIER, "À planifier"),
+    (StatutDemande.PLANIFIEE, "Planifiées"),
+    (StatutDemande.REALISEE, "Réalisées"),
+    (StatutDemande.ANNULEE, "Annulées"),
+)
+DEMANDES_CLOSES_AFFICHEES = 100
+CLASSES_ETAT_ORDONNANCE = {
+    dem.EtatOrdonnanceDemande.ABSENTE: "badge-attention",
+    dem.EtatOrdonnanceDemande.A_CONTROLER: "badge-attente",
+    dem.EtatOrdonnanceDemande.CONFORME: "badge-ok",
+    dem.EtatOrdonnanceDemande.NON_CONFORME: "badge-alerte",
+}
+
+
+def _entier(valeur) -> int | None:
+    try:
+        return int(valeur)
+    except (TypeError, ValueError):
+        return None
+
+
+def _onglets_demandes() -> list[tuple[str, str, int]]:
+    compteurs = {ligne["statut"]: ligne["n"] for ligne in
+                 Demande.objects.order_by().values("statut").annotate(n=Count("pk"))}
+    return [(v, l, compteurs.get(v, 0)) for v, l in ONGLETS_DEMANDES]
+
+
+def _ligne_demande(demande: Demande) -> dict:
+    ordonnance = dem.ordonnance_courante(demande)
+    etat = dem.etat_ordonnance(demande, ordonnance)
+    return {
+        "demande": demande,
+        "ordonnance": ordonnance,
+        "etat": etat,
+        "etat_libelle": dem.EtatOrdonnanceDemande.LIBELLES[etat],
+        "etat_classe": CLASSES_ETAT_ORDONNANCE[etat],
+        "url_ordonnance": (_url_ou_vide("ordonnances:fiche", ordonnance.pk)
+                           if ordonnance is not None else ""),
+    }
+
+
+def _demandes_base():
+    return Demande.objects.select_related(
+        "patient", "lieu", "demandeur", "nomenclature_prevue", "visite", "acte")
+
+
+@require_GET
+def demandes(request):
+    """Bilans en attente regroupés par lieu, les plus anciens d'abord (brief §6.2)."""
+    dem.signaler_demandes_anciennes()
+    onglet = request.GET.get("onglet") or StatutDemande.A_PLANIFIER
+    if onglet not in StatutDemande.values:
+        onglet = StatutDemande.A_PLANIFIER
+    contexte = {
+        "actif": "demandes", "onglet": onglet, "onglets": _onglets_demandes(),
+        "aujourd_hui": horloge.aujourdhui(),
+        "delai": dem.parametres().delai_attente_jours,
+    }
+    if onglet == StatutDemande.A_PLANIFIER:
+        groupes: dict = {}
+        for demande in _demandes_base().filter(statut=StatutDemande.A_PLANIFIER) \
+                .order_by("date", "pk"):
+            groupe = groupes.setdefault(demande.lieu_id, {"lieu": demande.lieu, "lignes": []})
+            groupe["lignes"].append(_ligne_demande(demande))
+        ordonnes = sorted(groupes.values(), key=lambda g: (
+            g["lieu"] is None, g["lignes"][0]["demande"].date, g["lignes"][0]["demande"].pk))
+        seuil = contexte["aujourd_hui"] - timedelta(days=contexte["delai"])
+        for groupe in ordonnes:
+            groupe["plus_ancienne"] = groupe["lignes"][0]["demande"].date
+            groupe["en_retard"] = groupe["plus_ancienne"] <= seuil
+            groupe["form_id"] = f"planifier-{groupe['lieu'].pk if groupe['lieu'] else 'sans-lieu'}"
+        contexte["groupes"] = ordonnes
+        contexte["seuil"] = seuil
+    else:
+        ordre = ("-visite__date", "-pk") if onglet != StatutDemande.ANNULEE else ("-annulee_le", "-pk")
+        qs = _demandes_base().filter(statut=onglet).order_by(*ordre)
+        contexte["lignes"] = [_ligne_demande(d) for d in qs[:DEMANDES_CLOSES_AFFICHEES]]
+        contexte["nb_total"] = qs.count()
+    return render(request, "actes/demandes.html", contexte)
+
+
+def _lieu_demande(request) -> Lieu | None:
+    source = request.POST if request.method == "POST" else request.GET
+    pk = _entier(source.get("lieu"))
+    return Lieu.objects.filter(pk=pk, archive_le__isnull=True).first() if pk else None
+
+
+def _patients_du_lieu(lieu: Lieu, recherche: str = ""):
+    qs = f.patients_possibles(lieu).select_related("prescripteur_habituel", "medecin_traitant")
+    for mot in recherche.split():
+        qs = qs.filter(Q(nom__icontains=mot) | Q(prenom__icontains=mot))
+    return list(qs[:PATIENTS_AFFICHES]), qs.count()
+
+
+def _patients_tous(recherche: str):
+    mots = recherche.split()
+    if not mots:
+        return [], 0
+    qs = Patient.objects.filter(archive_le__isnull=True).select_related("lieu_de_vie")
+    for mot in mots:
+        qs = qs.filter(Q(nom__icontains=mot) | Q(prenom__icontains=mot))
+    qs = qs.order_by("nom", "prenom")
+    return list(qs[:PATIENTS_AFFICHES]), qs.count()
+
+
+def _lieux_recents():
+    pks = []
+    for pk in (Demande.objects.filter(lieu__isnull=False, lieu__archive_le__isnull=True)
+               .order_by("-cree_le").values_list("lieu_id", flat=True)[:50]):
+        if pk not in pks:
+            pks.append(pk)
+        if len(pks) == 6:
+            break
+    lieux = {l.pk: l for l in Lieu.objects.filter(pk__in=pks)}
+    return [lieux[pk] for pk in pks if pk in lieux]
+
+
+def _rendre_nouvelle_demande(request, lieu, form, status=200):
+    contexte = {"actif": "demandes", "onglet": "nouvelle", "onglets": _onglets_demandes(),
+                "lieu": lieu, "form": form}
+    if lieu is None:
+        recherche = request.GET.get("q", "")[:100]
+        patients, total = _patients_tous(recherche)
+        contexte.update({
+            "lieux": f.lieux_actifs(), "lieux_recents": _lieux_recents(),
+            "recherche": recherche, "patients": patients, "nb_patients": total,
+        })
+    else:
+        patients, total = _patients_du_lieu(lieu)
+        choisi = str(form["patient"].value() or "") if form is not None else ""
+        if choisi.isdigit() and not any(str(p.pk) == choisi for p in patients):
+            supplement = f.patients_possibles(lieu).filter(pk=int(choisi)).first()
+            if supplement is not None:
+                patients.insert(0, supplement)
+        contexte.update({
+            "patients": patients, "nb_patients": total, "patient_choisi": choisi,
+            "demandeurs": list(f.demandeurs_possibles(lieu)[:60]),
+            "demandeur_choisi": str(form["demandeur"].value() or ""),
+            "choix_nouveau": f.CHOIX_NOUVEAU, "choix_inconnu": f.CHOIX_INCONNU,
+            "choix_aucun": f.CHOIX_AUCUN,
+        })
+    return render(request, "actes/demande_nouvelle.html", contexte, status=status)
+
+
+def nouvelle_demande(request):
+    """Saisie rapide d'une demande de bilan (brief §6.2) ; l'ordonnance jointe à l'e-mail
+    de l'EHPAD s'importe dès ce moment, par glisser-déposer ou choix de fichier."""
+    if request.method not in ("GET", "POST"):
+        return HttpResponse(status=405)
+    lieu = _lieu_demande(request)
+    if lieu is None:
+        status = 422 if request.method == "POST" else 200
+        return _rendre_nouvelle_demande(request, None, None, status)
+    if request.method == "GET":
+        initial = {
+            "date": horloge.aujourdhui(),
+            "canal": CanalDemande.EMAIL,
+            "motif": dem.parametres().motif_par_defaut,
+            "nomenclature_prevue": f.nomenclature_habituelle(lieu),
+        }
+        patient = _entier(request.GET.get("patient"))
+        if patient:
+            initial["patient"] = str(patient)
+        return _rendre_nouvelle_demande(request, lieu, f.NouvelleDemandeForm(lieu, initial=initial))
+
+    form = f.NouvelleDemandeForm(lieu, request.POST, request.FILES)
+    if not form.is_valid():
+        return _rendre_nouvelle_demande(request, lieu, form, 422)
+    d = form.cleaned_data
+    choix_patient = (d["patient"] or "").strip()
+    try:
+        with transaction.atomic():
+            patient = form.patient_choisi
+            if choix_patient == f.CHOIX_NOUVEAU:
+                patient = dem.creer_patient(nom=d["patient_nom"], prenom=d["patient_prenom"],
+                                            date_naissance=d["patient_naissance"], lieu=lieu,
+                                            utilisateur=request.user)
+            demandeur = form.demandeur_choisi
+            if (d["demandeur"] or "").strip() == f.CHOIX_NOUVEAU:
+                demandeur = dem.creer_demandeur(
+                    type=d["demandeur_type"], nom=d["demandeur_nom"],
+                    prenom=d["demandeur_prenom"], email=d["demandeur_email"],
+                    telephone=d["demandeur_telephone"], lieu=lieu, patient=patient,
+                    utilisateur=request.user)
+            demande = dem.creer_demande(
+                date=d["date"], canal=d["canal"], motif=d["motif"], patient=patient,
+                nom_patient_libre=d["nom_patient_libre"], lieu=lieu, demandeur=demandeur,
+                nomenclature_prevue=d["nomenclature_prevue"], note=d["note"],
+                utilisateur=request.user)
+            ordonnance = None
+            if form.contenu is not None:
+                ordonnance = dem.importer_ordonnance(demande, form.contenu,
+                                                     extension=form.extension,
+                                                     utilisateur=request.user)
+    except (ValidationError, dem.DemandeInvalide) as erreur:
+        messages_erreur = erreur.messages if isinstance(erreur, ValidationError) else [str(erreur)]
+        for message in messages_erreur:
+            form.add_error(None, message)
+        return _rendre_nouvelle_demande(request, lieu, form, 422)
+    if ordonnance is not None:
+        messages.success(request, "Demande enregistrée, ordonnance rangée telle quelle dans le "
+                                  "dossier du patient. Contrôlez-la dès maintenant.")
+    else:
+        messages.success(request, "Demande enregistrée : elle attend un jour de visite.")
+    return redirect("actes:demande", pk=demande.pk)
+
+
+@require_GET
+def demande_patients(request):
+    """Fragment HTMX : patients du lieu (boutons radio) ou de tous les lieux (liens)."""
+    recherche = request.GET.get("q", "")[:100]
+    lieu = _lieu_demande(request)
+    if lieu is None:
+        patients, total = _patients_tous(recherche)
+        return render(request, "actes/_demande_patients_liens.html", {
+            "patients": patients, "nb_patients": total, "recherche": recherche,
+        })
+    patients, total = _patients_du_lieu(lieu, recherche)
+    return render(request, "actes/_demande_patients.html", {
+        "patients": patients, "nb_patients": total,
+        "patient_choisi": request.GET.get("patient", ""),
+    })
+
+
+def _contexte_demande(demande: Demande, **extra) -> dict:
+    ligne = _ligne_demande(demande)
+    lieu = demande.lieu
+    contexte = {
+        "actif": "demandes", "onglet": demande.statut, "onglets": _onglets_demandes(),
+        "demande": demande, **ligne,
+        "url_patient": (_url_ou_vide("referentiels:patient", demande.patient_id)
+                        if demande.patient_id else ""),
+        "url_demandeur": (_url_ou_vide("referentiels:contact", demande.demandeur_id)
+                          if demande.demandeur_id else ""),
+        "url_controle": ligne["url_ordonnance"],
+        "form_ordonnance": extra.pop("form_ordonnance", None) or f.OrdonnanceDemandeForm(),
+        "form_annuler": extra.pop("form_annuler", None) or f.AnnulerDemandeForm(),
+        "form_deplacer": extra.pop("form_deplacer", None) or f.DeplacerDemandeForm(),
+        "taches": Tache.objects.filter(cle=dem.cle_tache(demande),
+                                       statut=Tache.Statut.A_FAIRE),
+        **extra,
+    }
+    if demande.patient_id is None and lieu is not None:
+        form_identifier = contexte.get("form_identifier") or f.IdentifierPatientForm(lieu)
+        patients, total = _patients_du_lieu(lieu)
+        contexte.update({
+            "form_identifier": form_identifier, "patients": patients, "nb_patients": total,
+            "patient_choisi": str(form_identifier["patient"].value() or ""),
+            "choix_nouveau": f.CHOIX_NOUVEAU,
+        })
+    return contexte
+
+
+def _relire_demande(pk: int) -> Demande:
+    return get_object_or_404(_demandes_base(), pk=pk)
+
+
+@require_GET
+def demande(request, pk):
+    return render(request, "actes/demande.html", _contexte_demande(_relire_demande(pk)))
+
+
+@require_POST
+def demande_ordonnance(request, pk):
+    """Ordonnance reçue après la saisie de la demande (pièce jointe d'un second e-mail)."""
+    objet = _relire_demande(pk)
+    form = f.OrdonnanceDemandeForm(request.POST, request.FILES)
+    if form.is_valid():
+        try:
+            dem.importer_ordonnance(objet, form.contenu, extension=form.extension,
+                                    utilisateur=request.user)
+        except dem.DemandeInvalide as erreur:
+            form.add_error(None, str(erreur))
+        else:
+            messages.success(request, "Ordonnance rangée telle quelle dans le dossier du patient. "
+                                      "Contrôlez-la dès maintenant.")
+            return redirect("actes:demande", pk=objet.pk)
+    return render(request, "actes/demande.html",
+                  _contexte_demande(_relire_demande(pk), form_ordonnance=form), status=422)
+
+
+@require_POST
+def demande_identifier(request, pk):
+    """Patient enfin identifié : choisi dans le lieu, ou créé dans le lieu."""
+    objet = _relire_demande(pk)
+    if objet.lieu is None:
+        raise Http404("Demande sans lieu.")
+    form = f.IdentifierPatientForm(objet.lieu, request.POST)
+    if form.is_valid():
+        try:
+            with transaction.atomic():
+                patient = form.patient_choisi
+                if (form.cleaned_data["patient"] or "").strip() == f.CHOIX_NOUVEAU:
+                    patient = dem.creer_patient(
+                        nom=form.cleaned_data["patient_nom"],
+                        prenom=form.cleaned_data["patient_prenom"],
+                        date_naissance=form.cleaned_data["patient_naissance"],
+                        lieu=objet.lieu, utilisateur=request.user)
+                dem.identifier_patient(objet, patient, request.user)
+        except (ValidationError, dem.DemandeInvalide) as erreur:
+            textes = erreur.messages if isinstance(erreur, ValidationError) else [str(erreur)]
+            for texte in textes:
+                form.add_error(None, texte)
+        else:
+            messages.success(request, "Patient identifié.")
+            return redirect("actes:demande", pk=objet.pk)
+    return render(request, "actes/demande.html",
+                  _contexte_demande(_relire_demande(pk), form_identifier=form), status=422)
+
+
+@require_POST
+def planifier(request):
+    """Choisir un jour crée LA visite de ce lieu à cette date et y rattache les demandes ;
+    aucune contrainte de planning (brief §3)."""
+    form = f.PlanifierForm(request.POST)
+    if not form.is_valid():
+        for erreurs in form.errors.values():
+            for erreur in erreurs:
+                messages.error(request, erreur)
+        return redirect(reverse("actes:demandes"))
+    d = form.cleaned_data
+    try:
+        visite = dem.planifier(list(d["demandes"]), d["date"], d["lieu"], request.user)
+    except dem.DemandeInvalide as erreur:
+        messages.error(request, str(erreur))
+        return redirect(reverse("actes:demandes"))
+    messages.success(request, f"Visite du {visite.date:%d/%m/%Y} à {visite.lieu} : "
+                              f"{len(d['demandes'])} demande(s) rattachée(s).")
+    if dem.destinataires_annonce(visite):
+        messages.info(request, "Annoncez maintenant la visite : vérifiez l'e-mail, puis "
+                               "confirmez. Rien n'est parti.")
+        return redirect("actes:annonce_visite", pk=visite.pk)
+    return redirect("actes:visite", pk=visite.pk)
+
+
+@require_POST
+def deplacer_demande(request, pk):
+    """Autre jour pour une demande planifiée, ou retour « à planifier » (date vide)."""
+    objet = _relire_demande(pk)
+    form = f.DeplacerDemandeForm(request.POST)
+    if form.is_valid():
+        try:
+            dem.deplacer(objet, form.cleaned_data["date"], request.user)
+        except dem.DemandeInvalide as erreur:
+            form.add_error(None, str(erreur))
+        else:
+            messages.success(request, "Demande déplacée." if form.cleaned_data["date"]
+                             else "Demande remise à planifier.")
+            return redirect("actes:demande", pk=objet.pk)
+    return render(request, "actes/demande.html",
+                  _contexte_demande(_relire_demande(pk), form_deplacer=form), status=422)
+
+
+@require_POST
+def annuler_demande(request, pk):
+    """Annulation avec motif ; la demande reste, avec son historique."""
+    objet = _relire_demande(pk)
+    form = f.AnnulerDemandeForm(request.POST)
+    if form.is_valid():
+        try:
+            dem.annuler(objet, form.cleaned_data["note"], request.user)
+        except dem.DemandeInvalide as erreur:
+            form.add_error(None, str(erreur))
+        else:
+            messages.success(request, "Demande annulée. Elle reste consultable dans « Annulées ».")
+            return redirect("actes:demande", pk=objet.pk)
+    return render(request, "actes/demande.html",
+                  _contexte_demande(_relire_demande(pk), form_annuler=form), status=422)
+
+
+@require_POST
+def creer_acte_demande(request, pk):
+    """« Créer l'acte » : acte pré-rempli, ordonnance déjà reçue rattachée."""
+    objet = _relire_demande(pk)
+    retour = (reverse("actes:visite", args=[objet.visite_id]) if objet.visite_id
+              else reverse("actes:demande", args=[objet.pk]))
+    try:
+        acte = dem.creer_acte(objet, request.user)
+    except dem.DemandeInvalide as erreur:
+        messages.error(request, str(erreur))
+        return redirect(retour)
+    except ValidationError as erreur:
+        messages.error(request, " ".join(erreur.messages))
+        return redirect(retour)
+    except (FaitsIncoherents, AucuneGrilleEnVigueur, LookupError) as erreur:
+        messages.error(request, str(erreur))
+        return redirect(retour)
+    messages.success(request, "Acte créé depuis la demande : cochez les pièces présentes.")
+    return redirect(f"{reverse('actes:visite', args=[acte.visite_id])}#acte-{acte.pk}")
+
+
+# --- Annonce de la visite à l'établissement -------------------------------------------------
+
+
+def _contexte_demandes_visite(visite: Visite) -> dict:
+    lignes = [_ligne_demande(d) for d in dem.demandes_de_visite(visite)]
+    derniere = dem.envois_annonce(visite).exclude(statut=StatutEnvoi.ANNULE).first()
+    return {
+        "demandes_visite": lignes,
+        "annonce": derniere,
+        "annonce_possible": bool(lignes),
+    }
+
+
+def _contexte_annonce(visite: Visite, envoi: Envoi | None, choisi: str = "", **extra) -> dict:
+    destinataires = dem.destinataires_annonce(visite)
+    objet, corps = dem.composer_annonce(visite) if dem.demandes_de_visite(visite).exists() \
+        else ("", "")
+    cles = [d.cle for d in destinataires]
+    return {
+        "actif": "visites", "visite": visite, "destinataires": destinataires,
+        "choisi": choisi if choisi in cles else (cles[0] if cles else ""),
+        "objet": objet, "corps": corps, "envoi": envoi,
+        "apercu": envois.apercu(envoi) if envoi is not None else None,
+        "domicile": visite.lieu.type == TypeLieu.DOMICILE,
+        "nb_demandes": dem.demandes_de_visite(visite).count(),
+        **extra,
+    }
+
+
+@require_GET
+def annonce_visite(request, pk):
+    """E-mail d'annonce : destinataire, texte, aperçu, puis confirmation (brief §1, §6.2)."""
+    visite = get_object_or_404(Visite.objects.select_related("lieu"), pk=pk)
+    envoi = None
+    envoi_pk = _entier(request.GET.get("envoi"))
+    annonces = dem.envois_annonce(visite)
+    if envoi_pk:
+        envoi = annonces.filter(pk=envoi_pk).first()
+    if envoi is None:
+        envoi = annonces.filter(statut=StatutEnvoi.A_CONFIRMER).first()
+    return render(request, "actes/annonce_visite.html", _contexte_annonce(
+        visite, envoi, request.GET.get("destinataire", ""),
+        historique=list(annonces.exclude(pk=envoi.pk if envoi else None)[:10])))
+
+
+@require_POST
+def preparer_annonce(request, pk):
+    """Prépare l'envoi « à confirmer » : rien ne part."""
+    visite = get_object_or_404(Visite.objects.select_related("lieu"), pk=pk)
+    cle = request.POST.get("destinataire", "")
+    try:
+        envoi = dem.preparer_annonce(visite, cle, request.user)
+    except (dem.DemandeInvalide, envois.ErreurEnvoi) as erreur:
+        messages.error(request, f"Annonce non préparée : {erreur}")
+        return redirect("actes:annonce_visite", pk=visite.pk)
+    return redirect(f"{reverse('actes:annonce_visite', args=[visite.pk])}?envoi={envoi.pk}")
+
+
+def _annonce_de(visite: Visite, envoi_pk: int) -> Envoi:
+    return get_object_or_404(dem.envois_annonce(visite), pk=envoi_pk)
+
+
+@require_POST
+def confirmer_annonce(request, pk, envoi_pk):
+    """« Confirmer et envoyer » : confirmation explicite, puis expédition (simulation)."""
+    visite = get_object_or_404(Visite.objects.select_related("lieu"), pk=pk)
+    envoi = _annonce_de(visite, envoi_pk)
+    try:
+        with transaction.atomic():
+            envoi = envois.confirmer(envoi, request.user)
+        envoi = envois.expedier(envoi)
+    except envois.ErreurEnvoi as erreur:
+        messages.error(request, f"Envoi impossible : {erreur}")
+    except ConnecteurReelIndisponible:
+        messages.error(request, "Messagerie réelle non branchée : l'envoi reste confirmé, "
+                                "rien n'est parti.")
+    else:
+        tracer("visite_annoncee", visite, utilisateur=request.user, envoi=envoi.pk,
+               statut=envoi.statut)
+        if envoi.statut == StatutEnvoi.ENVOYE:
+            messages.success(request, "Annonce envoyée" + (" (simulation)." if envoi.simule else "."))
+        elif envoi.statut == StatutEnvoi.EN_ATTENTE_RESEAU:
+            messages.info(request, "Pas de réseau : l'annonce partira au retour de la connexion.")
+        else:
+            messages.error(request, "L'envoi a échoué.")
+    return redirect(f"{reverse('actes:annonce_visite', args=[visite.pk])}?envoi={envoi.pk}")
+
+
+@require_POST
+def annuler_annonce(request, pk, envoi_pk):
+    """Annule une annonce pas encore partie."""
+    visite = get_object_or_404(Visite.objects.select_related("lieu"), pk=pk)
+    envoi = _annonce_de(visite, envoi_pk)
+    try:
+        envois.annuler(envoi, request.user)
+    except envois.ErreurEnvoi as erreur:
+        messages.error(request, str(erreur))
+    else:
+        messages.info(request, "Annonce annulée : rien n'est parti.")
+    return redirect("actes:annonce_visite", pk=visite.pk)
+
+
+# --- Paramètres des demandes ---------------------------------------------------------------
+
+GROUPES_PARAMETRES_DEMANDES = (
+    ("Demandes", ("delai_attente_jours", "motif_par_defaut")),
+    ("E-mail d'annonce d'une visite", (
+        "objet_annonce", "introduction_annonce", "ligne_patient", "piece_vitale",
+        "piece_payeur", "piece_ordonnance", "piece_ordonnance_sans_intitule",
+        "ordonnance_recue", "ordonnance_a_controler", "ordonnance_non_conforme",
+        "rappel_a_domicile", "formule_fin")),
+)
+CHAMPS_PARAMETRES_DEMANDES = tuple(c for _, champs in GROUPES_PARAMETRES_DEMANDES for c in champs)
+
+
+@require_GET
+def parametres_demandes(request):
+    return render(request, "actes/demandes_parametres.html", {
+        "actif": "demandes", "onglet": "parametres", "onglets": _onglets_demandes(),
+        "parametres": ParametresDemandes.charger(), "groupes": GROUPES_PARAMETRES_DEMANDES,
+    })

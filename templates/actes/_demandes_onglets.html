@@ -1,0 +1,10 @@
+{% include "actes/_onglets.html" with actif="demandes" %}
+<nav class="onglets sous-onglets" aria-label="Demandes de bilan">
+  {% for valeur, libelle, nombre in onglets %}
+    <a class="onglet" href="{% url 'actes:demandes' %}?onglet={{ valeur }}" {% if onglet == valeur %}aria-current="page"{% endif %}>{{ libelle }}{% if nombre %} <span class="compteur">{{ nombre }}</span>{% endif %}</a>
+  {% empty %}
+    <a class="onglet" href="{% url 'actes:demandes' %}">À planifier</a>
+  {% endfor %}
+  <a class="onglet onglet-action" href="{% url 'actes:nouvelle_demande' %}" {% if onglet == "nouvelle" %}aria-current="page"{% endif %}>+ Nouvelle demande</a>
+  <a class="onglet" href="{% url 'actes:parametres_demandes' %}" {% if onglet == "parametres" %}aria-current="page"{% endif %}>Paramètres</a>
+</nav>

@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block titre %}Demandes de bilan{% endblock %}
+{% block contenu %}
+  {% include "actes/_demandes_onglets.html" %}
+  {% if onglet == "a_planifier" %}
+    <h1>Bilans en attente, par lieu</h1>
+    <p class="aide">Les lieux dont la demande la plus ancienne attend depuis le plus longtemps viennent en premier. Cochez les demandes à traiter, choisissez un jour : la visite de ce lieu à cette date est créée (ou reprise si elle existe déjà). L'agenda papier reste la référence : aucun planning n'est imposé.</p>
+    {% for g in groupes %}
+      <section class="groupe-champs lieu-demandes{% if g.en_retard %} lieu-en-retard{% endif %}" id="lieu-{{ g.lieu.pk|default:'sans-lieu' }}">
+        <header class="lieu-demandes-entete">
+          <h2>{% if g.lieu %}{{ g.lieu }}{% else %}Lieu à préciser{% endif %}
+            <span class="compteur compteur-grand" title="Demandes à planifier">{{ g.lignes|length }}</span></h2>
+          <p class="discret">Plus ancienne : {{ g.plus_ancienne|date:"d/m/Y" }}{% if g.en_retard %} — <span class="a-renseigner">en attente depuis plus de {{ delai }} jours</span>{% endif %}{% if g.lieu %} · {{ g.lieu.get_type_display }}{% endif %}</p>
+        </header>
+        {% if g.lieu %}<form method="post" action="{% url 'actes:planifier' %}" id="{{ g.form_id }}">{% csrf_token %}<input type="hidden" name="lieu" value="{{ g.lieu.pk }}">{% endif %}
+        <table class="tableau tableau-demandes">
+          <thead><tr>{% if g.lieu %}<th class="colonne-case"><span class="sr-only">Choisir</span></th>{% endif %}<th>Patient</th><th>Demande</th><th>Demandeur</th><th>Acte envisagé</th><th>Ordonnance</th></tr></thead>
+          <tbody>
+            {% for l in g.lignes %}
+              <tr>
+                {% if g.lieu %}<td class="colonne-case"><label class="case-ligne"><input type="checkbox" name="demandes" value="{{ l.demande.pk }}" checked aria-label="Planifier la demande de {{ l.demande.designation_patient }}"></label></td>{% endif %}
+                <td><a class="lien-ligne" href="{% url 'actes:demande' l.demande.pk %}"><strong>{{ l.demande.designation_patient }}</strong>{% if not l.demande.patient_id %}&nbsp;<span class="badge badge-attention">à identifier</span>{% endif %}</a></td>
+                <td>{{ l.demande.date|date:"d/m/Y" }}<br><span class="discret">{{ l.demande.get_canal_display }}</span></td>
+                <td>{% if l.demande.demandeur %}{{ l.demande.demandeur }}<br><span class="discret">{{ l.demande.demandeur.get_type_display }}</span>{% else %}<span class="discret">—</span>{% endif %}</td>
+                <td>{% if l.demande.nomenclature_prevue %}{{ l.demande.nomenclature_prevue.libelle|truncatechars:60 }}{% else %}<span class="a-renseigner">à préciser</span>{% endif %}</td>
+                <td>{% if l.url_ordonnance %}<a class="badge {{ l.etat_classe }}" href="{{ l.url_ordonnance }}">{{ l.etat_libelle }}</a>{% else %}<span class="badge {{ l.etat_classe }}">{{ l.etat_libelle }}</span>{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% if g.lieu %}
+          <div class="planifier">
+            <div class="champ">
+              <label class="libelle" for="{{ g.form_id }}-date">Jour de la visite</label>
+              <input type="date" id="{{ g.form_id }}-date" name="date" required>
+            </div>
+            <button type="submit" class="bouton bouton-principal bouton-grand">Créer la visite ce jour-là</button>
+            <a class="bouton" href="{% url 'actes:nouvelle_demande' %}?lieu={{ g.lieu.pk }}">+ Demande dans ce lieu</a>
+          </div>
+          </form>
+        {% else %}
+          <p class="rappel">Précisez le patient ou le lieu de ces demandes (ouvrez-les) pour pouvoir les planifier.</p>
+        {% endif %}
+      </section>
+    {% empty %}
+      <p class="vide">Aucune demande de bilan en attente. <a href="{% url 'actes:nouvelle_demande' %}">Saisir une demande</a>.</p>
+    {% endfor %}
+  {% else %}
+    <h1>Demandes {% if onglet == "planifiee" %}planifiées{% elif onglet == "realisee" %}réalisées{% else %}annulées{% endif %}</h1>
+    {% if lignes %}
+      <table class="tableau tableau-demandes">
+        <thead><tr><th>Patient</th><th>Lieu</th><th>Demande</th><th>{% if onglet == "annulee" %}Annulée le{% else %}Visite{% endif %}</th><th>Ordonnance</th><th>{% if onglet == "realisee" %}Acte{% endif %}</th></tr></thead>
+        <tbody>
+          {% for l in lignes %}
+            <tr>
+              <td><a class="lien-ligne" href="{% url 'actes:demande' l.demande.pk %}"><strong>{{ l.demande.designation_patient }}</strong></a></td>
+              <td>{{ l.demande.lieu|default:"—" }}</td>
+              <td>{{ l.demande.date|date:"d/m/Y" }}</td>
+              <td>{% if onglet == "annulee" %}{{ l.demande.annulee_le|date:"d/m/Y" }}{% elif l.demande.visite %}<a class="lien-ligne" href="{% url 'actes:visite' l.demande.visite_id %}">{{ l.demande.visite.date|date:"d/m/Y" }}</a>{% endif %}</td>
+              <td>{% if l.url_ordonnance %}<a class="badge {{ l.etat_classe }}" href="{{ l.url_ordonnance }}">{{ l.etat_libelle }}</a>{% else %}<span class="badge {{ l.etat_classe }}">{{ l.etat_libelle }}</span>{% endif %}</td>
+              <td>{% if l.demande.acte_id %}<a class="lien-ligne" href="{% url 'actes:acte' l.demande.acte_id %}">Ouvrir l'acte</a>{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if nb_total > lignes|length %}<p class="aide">{{ lignes|length }} demandes affichées sur {{ nb_total }}.</p>{% endif %}
+    {% else %}
+      <p class="vide">Aucune demande.</p>
+    {% endif %}
+  {% endif %}
+{% endblock %}

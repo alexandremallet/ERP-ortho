@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% load edition %}
+{% block titre %}Paramètres des demandes{% endblock %}
+{% block contenu %}
+  {% include "actes/_demandes_onglets.html" %}
+  <h1>Paramètres des demandes et de l'annonce des visites</h1>
+  <p class="aide">Chaque champ s'enregistre seul dès que vous le quittez. Gardez les variables entre accolades indiquées dans le libellé : un texte invalide est refusé. Les textes ne doivent contenir ni donnée clinique ni demande de date pour l'ordonnance.</p>
+  {% for titre, champs in groupes %}
+    <section class="groupe-champs">
+      <h2>{{ titre }}</h2>
+      {% for nom in champs %}{% champ parametres nom %}{% endfor %}
+    </section>
+  {% endfor %}
+{% endblock %}

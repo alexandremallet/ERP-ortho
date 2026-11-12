@@ -1,0 +1,28 @@
+{% comment %}Demandes de bilan rattachées à la visite (brief §6.2) : en tête de la fiche visite,
+   avec « Créer l'acte » et l'annonce à l'établissement.{% endcomment %}
+{% if annonce_possible %}
+  <section class="groupe-champs demandes-visite" id="demandes-visite">
+    <div class="demandes-visite-entete">
+      <h2>Demandes de bilan de cette visite</h2>
+      <div class="actions-ligne">
+        <a class="bouton bouton-principal" href="{% url 'actes:annonce_visite' visite.pk %}">Annoncer la visite</a>
+        {% if annonce %}<span class="aide">Annonce {{ annonce.get_statut_display|lower }}{% if annonce.envoye_le %} le {{ annonce.envoye_le|date:"d/m/Y H:i" }}{% endif %}{% if annonce.simule %} (simulation){% endif %}.</span>{% else %}<span class="aide">Pas encore annoncée.</span>{% endif %}
+      </div>
+    </div>
+    <ul class="liste-demandes">
+      {% for l in demandes_visite %}
+        <li class="demande-ligne">
+          <a class="demande-patient" href="{% url 'actes:demande' l.demande.pk %}"><strong>{{ l.demande.designation_patient }}</strong>
+            <span class="discret">{% if l.demande.nomenclature_prevue %}{{ l.demande.nomenclature_prevue.libelle|truncatechars:70 }}{% else %}acte envisagé à préciser{% endif %}</span></a>
+          {% if l.url_ordonnance %}<a class="badge {{ l.etat_classe }}" href="{{ l.url_ordonnance }}">Ordonnance : {{ l.etat_libelle|lower }}</a>{% else %}<span class="badge {{ l.etat_classe }}">Ordonnance : {{ l.etat_libelle|lower }}</span>{% endif %}
+          {% if l.demande.statut == "planifiee" %}
+            <form method="post" action="{% url 'actes:creer_acte_demande' l.demande.pk %}">{% csrf_token %}
+              <button type="submit" class="bouton bouton-principal">Créer l'acte</button></form>
+          {% elif l.demande.acte_id %}
+            <a class="bouton" href="#acte-{{ l.demande.acte_id }}">Acte créé ✓</a>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}

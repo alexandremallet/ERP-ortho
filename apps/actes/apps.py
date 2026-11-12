@@ -20,3 +20,29 @@ class ActesConfig(AppConfig):
         from .historique import actes_du_patient
 
         enregistrer_historique(actes_du_patient)
+
+        # Demandes de bilan (brief §6.2) : historique du patient, édition en ligne des
+        # champs d'une demande ouverte et des paramètres de l'annonce.
+        from apps.socle.edition import enregistrer_modele
+
+        from .demandes import demandes_du_patient
+        from .models import Demande, ParametresDemandes, StatutDemande
+
+        enregistrer_historique(demandes_du_patient)
+        enregistrer_modele(
+            Demande,
+            champs=("motif", "nomenclature_prevue", "date", "canal", "note",
+                    "nom_patient_libre"),
+            importants=("nomenclature_prevue",),
+            modifiable=lambda demande: demande.statut in (StatutDemande.A_PLANIFIER,
+                                                          StatutDemande.PLANIFIEE),
+        )
+        enregistrer_modele(
+            ParametresDemandes,
+            champs=("delai_attente_jours", "motif_par_defaut", "objet_annonce",
+                    "introduction_annonce", "ligne_patient", "piece_vitale", "piece_payeur",
+                    "piece_ordonnance", "piece_ordonnance_sans_intitule", "ordonnance_recue",
+                    "ordonnance_a_controler", "ordonnance_non_conforme", "rappel_a_domicile",
+                    "formule_fin"),
+            importants=("delai_attente_jours",),
+        )

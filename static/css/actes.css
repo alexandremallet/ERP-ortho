@@ -158,6 +158,91 @@
 .tableau-tarifs th, .tableau-tarifs td { padding: 6px 8px; }
 .validation-grille form { margin: 0; }
 
+/* --- Demandes de bilan et annonce des visites (brief §6.2) -------------------------------- */
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap; }
+.bouton-grand { min-height: 56px; padding: 10px 22px; font-weight: 600; }
+.actions-ligne { display: flex; flex-wrap: wrap; gap: 8px var(--espace); align-items: center;
+  margin: var(--espace) 0; }
+form.en-ligne { margin: 0; display: inline-flex; }
+.rappel-attention { border-left-color: var(--attention); }
+.rappel-alerte { border-left-color: var(--erreur); color: var(--erreur); font-weight: 600; }
+.patient-choisi { display: flex; flex-wrap: wrap; align-items: center; gap: 8px var(--espace);
+  margin: 0; }
+
+.sous-onglets { border-top: 1px solid var(--bord); padding-top: 8px; }
+.onglet-action { font-weight: 600; }
+.compteur { display: inline-flex; align-items: center; justify-content: center; min-width: 26px;
+  height: 26px; padding: 0 6px; margin-left: 6px; border-radius: 13px; font-size: 0.85rem;
+  font-weight: 700; background: var(--gris-important); color: var(--texte); }
+.compteur-grand { min-width: 34px; height: 34px; border-radius: 17px; font-size: 1rem;
+  background: var(--accent); color: var(--accent-texte); vertical-align: middle; }
+
+.lieu-demandes { border-left: 6px solid var(--accent); }
+.lieu-en-retard { border-left-color: var(--attention); }
+.lieu-demandes-entete h2 { margin: 0; display: flex; align-items: center; gap: 8px; }
+.lieu-demandes-entete p { margin: 4px 0 8px; }
+.tableau-demandes td { vertical-align: middle; }
+.colonne-case { width: 64px; text-align: center; }
+.case-ligne { display: flex; align-items: center; justify-content: center; min-height: 52px;
+  min-width: 52px; cursor: pointer; }
+.case-ligne input { width: 32px; height: 32px; }
+.planifier { display: flex; flex-wrap: wrap; gap: var(--espace); align-items: end;
+  margin-top: var(--espace); }
+.planifier .champ { margin: 0; padding: 0; }
+.planifier input[type="date"] { min-width: 220px; }
+
+.choix-rapides { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: var(--espace); }
+.formulaire-lieu { grid-template-columns: 1fr auto; }
+.recherche input[type="search"], .formulaire-demande input[type="search"],
+#bloc-patient input[type="search"] { width: 100%; min-height: var(--cible); padding: 8px 10px;
+  font: inherit; border: 1px solid var(--bord); border-radius: var(--rayon); }
+.choix-option { margin: 8px 0 4px; }
+.sous-champs { margin-left: 44px; }
+.segments > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.segments label:has(> input[type="radio"]) { display: inline-flex; align-items: center; gap: 8px;
+  min-height: var(--cible); padding: 6px 14px; border: 1px solid var(--bord);
+  border-radius: var(--rayon); background: var(--surface); cursor: pointer; }
+.segments label:has(> input[type="radio"]:checked) { background: var(--accent);
+  color: var(--accent-texte); border-color: var(--accent); font-weight: 600; }
+.segments input[type="radio"] { width: 20px; height: 20px; }
+#patients-liens .liste-cartes { list-style: none; margin: 0 0 var(--espace); padding: 0; }
+#patients-liens .carte-lien { display: flex; flex-direction: column; justify-content: center; min-height: 56px;
+  padding: 6px 10px; border: 1px solid var(--bord); border-radius: var(--rayon);
+  background: var(--surface); margin-bottom: 6px; text-decoration: none; }
+
+.demandes-visite { border-left: 6px solid var(--accent); }
+.demandes-visite-entete { display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 8px var(--espace); }
+.demandes-visite-entete h2 { margin: 0; }
+.liste-demandes { list-style: none; margin: 8px 0 0; padding: 0; }
+.demande-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 8px var(--espace);
+  min-height: 60px; padding: 6px 0; border-bottom: 1px solid var(--bord); }
+.demande-ligne form { margin: 0; }
+.demande-patient { flex: 1 1 360px; display: flex; flex-direction: column; justify-content: center;
+  min-height: var(--cible); text-decoration: none; }
+.annulation > summary { min-height: var(--cible); display: flex; align-items: center;
+  cursor: pointer; font-weight: 600; }
+
+.bandeau-simulation { padding: 10px 14px; margin: 0 0 var(--espace); background: #fff3c4;
+  border: 2px solid var(--attention); border-radius: var(--rayon); }
+.apercu-envoi { background: var(--surface); border: 1px solid var(--bord);
+  border-radius: var(--rayon); padding: var(--espace); margin-bottom: var(--espace); }
+.message-entete { display: grid; grid-template-columns: 160px 1fr; gap: 6px var(--espace);
+  margin: 0 0 var(--espace); }
+.message-entete > div { display: contents; }
+.message-entete dt { color: var(--texte-doux); }
+.message-entete dd { margin: 0; font-weight: 600; word-break: break-word; }
+.corps-message { white-space: pre-wrap; font: inherit; background: var(--fond);
+  padding: var(--espace); border-radius: var(--rayon); margin: 0; }
+.actions-envoi { display: flex; flex-wrap: wrap; gap: var(--espace); align-items: center;
+  margin: var(--espace) 0; }
+.actions-envoi form { margin: 0; }
+.envoye { color: var(--ok); font-weight: 600; }
+.liste-simple { margin: 0; padding-left: 20px; }
+.liste-simple a { display: inline-flex; align-items: center; min-height: var(--cible); }
+
 @media (max-width: 1100px) {
   .acte-corps { grid-template-columns: 1fr; }
   .acte-resultats { position: static; }

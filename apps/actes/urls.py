@@ -21,4 +21,23 @@ urlpatterns = [
     path("tarifs/", views.tarifs, name="tarifs"),
     path("tarifs/<int:pk>/", views.grille, name="grille"),
     path("tarifs/<int:pk>/valider/", views.valider_grille, name="valider_grille"),
+    # Demandes de bilan et annonce des visites (brief §6.2). Les champs d'une demande et
+    # ses paramètres s'éditent par l'édition générique du socle (socle:edition).
+    path("demandes/", views.demandes, name="demandes"),
+    path("demandes/nouvelle/", views.nouvelle_demande, name="nouvelle_demande"),
+    path("demandes/patients/", views.demande_patients, name="demande_patients"),
+    path("demandes/planifier/", views.planifier, name="planifier"),
+    path("demandes/parametres/", views.parametres_demandes, name="parametres_demandes"),
+    path("demandes/<int:pk>/", views.demande, name="demande"),
+    path("demandes/<int:pk>/ordonnance/", views.demande_ordonnance, name="demande_ordonnance"),
+    path("demandes/<int:pk>/patient/", views.demande_identifier, name="demande_identifier"),
+    path("demandes/<int:pk>/deplacer/", views.deplacer_demande, name="deplacer_demande"),
+    path("demandes/<int:pk>/annuler/", views.annuler_demande, name="annuler_demande"),
+    path("demandes/<int:pk>/acte/", views.creer_acte_demande, name="creer_acte_demande"),
+    path("visites/<int:pk>/annonce/", views.annonce_visite, name="annonce_visite"),
+    path("visites/<int:pk>/annonce/preparer/", views.preparer_annonce, name="preparer_annonce"),
+    path("visites/<int:pk>/annonce/<int:envoi_pk>/confirmer/", views.confirmer_annonce,
+         name="confirmer_annonce"),
+    path("visites/<int:pk>/annonce/<int:envoi_pk>/annuler/", views.annuler_annonce,
+         name="annuler_annonce"),
 ]

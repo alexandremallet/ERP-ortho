@@ -1,0 +1,13 @@
+<div class="choix-patients" id="choix-patients">
+  {% for p in patients %}
+    <label class="choix-patient">
+      <input type="radio" name="patient" value="{{ p.pk }}"{% if patient_choisi == p.pk|stringformat:"s" %} checked{% endif %}>
+      <span class="choix-patient-texte">
+        <strong>{{ p.reference }}</strong>{% if p.date_naissance %} <span class="discret">né(e) le {{ p.date_naissance|date:"d/m/Y" }}</span>{% endif %}
+      </span>
+    </label>
+  {% empty %}
+    <p class="vide">Aucun patient actif ne correspond dans ce lieu.</p>
+  {% endfor %}
+  {% if nb_patients > patients|length %}<p class="aide">{{ patients|length }} patients affichés sur {{ nb_patients }} : affinez la recherche.</p>{% endif %}
+</div>

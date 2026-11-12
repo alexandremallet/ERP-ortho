@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% load static edition %}
+{% block titre %}Demande de bilan{% endblock %}
+{% block contenu %}
+  {% include "actes/_demandes_onglets.html" %}
+  <link rel="stylesheet" href="{% static 'css/ordonnances.css' %}">
+  <header class="visite-entete">
+    <h1>{{ demande.designation_patient }} <span class="date-visite">— demande du {{ demande.date|date:"d/m/Y" }}</span></h1>
+    <dl class="faits">
+      <div><dt>Statut</dt><dd><span class="badge {% if demande.statut == 'a_planifier' %}badge-attention{% elif demande.statut == 'planifiee' %}badge-deplacement{% elif demande.statut == 'realisee' %}badge-ok{% else %}badge-alerte{% endif %}">{{ demande.get_statut_display }}</span></dd></div>
+      <div><dt>Lieu</dt><dd>{{ demande.lieu|default:"à préciser" }}</dd></div>
+      <div><dt>Demandeur</dt><dd>{% if demande.demandeur %}{% if url_demandeur %}<a href="{{ url_demandeur }}">{{ demande.demandeur }}</a>{% else %}{{ demande.demandeur }}{% endif %} <span class="discret">{{ demande.demandeur.get_type_display }}</span>{% else %}—{% endif %}</dd></div>
+      <div><dt>Visite</dt><dd>{% if demande.visite %}<a href="{% url 'actes:visite' demande.visite_id %}">{{ demande.visite.date|date:"d/m/Y" }}</a>{% else %}—{% endif %}</dd></div>
+      <div><dt>Acte</dt><dd>{% if demande.acte_id %}<a href="{% url 'actes:acte' demande.acte_id %}">ouvrir l'acte</a>{% else %}—{% endif %}</dd></div>
+    </dl>
+    {% if url_patient %}<p class="acte-liens"><a class="bouton" href="{{ url_patient }}">Fiche du patient</a></p>{% endif %}
+  </header>
+  {% for t in taches %}<p class="rappel rappel-attention">Tâche ouverte : {{ t.libelle }}</p>{% endfor %}
+  {% if demande.statut == "annulee" %}
+    <p class="rappel rappel-alerte">Annulée le {{ demande.annulee_le|date:"d/m/Y" }} : {{ demande.note_annulation }}</p>
+  {% endif %}
+
+  <section class="groupe-champs">
+    <h2>Ordonnance</h2>
+    <p>{% if url_ordonnance %}<a class="badge {{ etat_classe }}" href="{{ url_ordonnance }}">{{ etat_libelle }}</a>{% else %}<span class="badge {{ etat_classe }}">{{ etat_libelle }}</span>{% endif %}</p>
+    {% if ordonnance %}
+      {% if etat == "a_controler" %}
+        <p class="actions-ligne"><a class="bouton bouton-principal bouton-grand" href="{{ url_ordonnance }}">Contrôler cette ordonnance</a>
+          <span class="aide">Une ordonnance reçue avant la visite se contrôle aussitôt : la correction se demande au médecin sans attendre.</span></p>
+      {% else %}
+        <p><a class="bouton" href="{{ url_ordonnance }}">Ouvrir la fiche de l'ordonnance</a></p>
+      {% endif %}
+    {% elif demande.ouverte %}
+      {% if demande.patient_id %}
+        <form method="post" enctype="multipart/form-data" action="{% url 'actes:demande_ordonnance' demande.pk %}">
+          {% csrf_token %}
+          {% if form_ordonnance.non_field_errors %}<ul class="erreurs">{% for e in form_ordonnance.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+          {% include "ordonnances/_capture.html" with form=form_ordonnance %}
+          <button type="submit" class="bouton bouton-principal">Enregistrer l'ordonnance</button>
+        </form>
+        <script src="{% static 'js/ordonnances.js' %}" defer></script>
+      {% else %}
+        <p class="aide">Identifiez d'abord le patient : l'ordonnance se range dans son dossier.</p>
+      {% endif %}
+    {% endif %}
+  </section>
+
+  {% if form_identifier %}
+    <section class="groupe-champs" id="bloc-patient">
+      <h2>Identifier le patient</h2>
+      <form method="post" action="{% url 'actes:demande_identifier' demande.pk %}">
+        {% csrf_token %}
+        {% if form_identifier.non_field_errors %}<ul class="erreurs">{% for e in form_identifier.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+        {% if form_identifier.patient.errors %}<ul class="erreurs">{% for e in form_identifier.patient.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+        <div class="champ">
+          <label class="libelle" for="recherche-patient">Rechercher un patient de {{ demande.lieu }}</label>
+          <input type="search" id="recherche-patient" autocomplete="off" placeholder="Nom ou prénom" name="q"
+                 hx-get="{% url 'actes:demande_patients' %}" hx-trigger="input changed delay:250ms, search"
+                 hx-vals='{"lieu": "{{ demande.lieu_id }}"}' hx-include="#bloc-patient [name='patient']:checked"
+                 hx-target="#choix-patients" hx-swap="outerHTML">
+        </div>
+        {% include "actes/_demande_patients.html" %}
+        <label class="choix-patient choix-option">
+          <input type="radio" name="patient" value="{{ choix_nouveau }}"{% if patient_choisi == choix_nouveau %} checked{% endif %}>
+          <span class="choix-patient-texte"><strong>Nouveau patient</strong><span class="discret">créé dans {{ demande.lieu }}</span></span>
+        </label>
+        <div class="grille-champs sous-champs">
+          <div class="champ"><label class="libelle" for="{{ form_identifier.patient_nom.id_for_label }}">Nom</label>{{ form_identifier.patient_nom }}</div>
+          <div class="champ"><label class="libelle" for="{{ form_identifier.patient_prenom.id_for_label }}">Prénom</label>{{ form_identifier.patient_prenom }}</div>
+          <div class="champ"><label class="libelle" for="{{ form_identifier.patient_naissance.id_for_label }}">Date de naissance</label>{{ form_identifier.patient_naissance }}</div>
+        </div>
+        {% if form_identifier.doublons %}
+          <div class="rappel rappel-attention">
+            <p><strong>Patient(s) de même nom déjà enregistré(s) :</strong></p>
+            <ul>{% for p in form_identifier.doublons %}<li>{{ p.reference }}{% if p.date_naissance %}, né(e) le {{ p.date_naissance|date:"d/m/Y" }}{% endif %} — {{ p.lieu_de_vie }}</li>{% endfor %}</ul>
+            <label class="libelle-case"><input type="checkbox" name="creer_quand_meme" value="1"><span>Créer quand même un nouveau patient</span></label>
+          </div>
+        {% endif %}
+        <button type="submit" class="bouton bouton-principal">Rattacher ce patient</button>
+      </form>
+    </section>
+  {% endif %}
+
+  <section class="groupe-champs">
+    <h2>Demande</h2>
+    {% if not demande.ouverte %}<p class="aide">Demande {{ demande.get_statut_display|lower }} : elle ne se modifie plus.</p>{% endif %}
+    <div class="grille-champs">
+      {% if not demande.patient_id %}<div class="champ-large">{% champ demande "nom_patient_libre" %}</div>{% endif %}
+      {% champ demande "motif" aide="Court, sans détail clinique : jamais repris dans un message." %}
+      {% champ demande "nomenclature_prevue" aide="Son intitulé exact est demandé sur l'ordonnance." %}
+      {% champ demande "date" %}
+      {% champ demande "canal" %}
+      <div class="champ-large">{% champ demande "note" %}</div>
+    </div>
+  </section>
+
+  {% if demande.statut == "planifiee" %}
+    <section class="groupe-champs">
+      <h2>Visite</h2>
+      <div class="actions-ligne">
+        <form method="post" action="{% url 'actes:creer_acte_demande' demande.pk %}" class="en-ligne">{% csrf_token %}
+          <button type="submit" class="bouton bouton-principal bouton-grand">Créer l'acte</button></form>
+        <a class="bouton" href="{% url 'actes:visite' demande.visite_id %}">Ouvrir la visite du {{ demande.visite.date|date:"d/m/Y" }}</a>
+      </div>
+      <form method="post" action="{% url 'actes:deplacer_demande' demande.pk %}" class="formulaire-ligne">
+        {% csrf_token %}
+        {% if form_deplacer.non_field_errors %}<ul class="erreurs">{% for e in form_deplacer.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+        <div class="champ"><label class="libelle" for="{{ form_deplacer.date.id_for_label }}">{{ form_deplacer.date.label }}</label>{{ form_deplacer.date }}</div>
+        <p class="aide">Un autre jour : la demande passe à la visite de ce lieu à cette date. Vide : la demande redevient « à planifier ».</p>
+        <button type="submit" class="bouton">Changer de jour</button>
+      </form>
+    </section>
+  {% endif %}
+
+  {% if demande.ouverte %}
+    <details class="groupe-champs annulation"{% if form_annuler.errors %} open{% endif %}>
+      <summary>Annuler la demande</summary>
+      <form method="post" action="{% url 'actes:annuler_demande' demande.pk %}">
+        {% csrf_token %}
+        <div class="champ{% if form_annuler.note.errors %} champ-erreur{% endif %}">
+          <label class="libelle" for="{{ form_annuler.note.id_for_label }}">{{ form_annuler.note.label }}</label>{{ form_annuler.note }}
+          {% if form_annuler.note.errors %}<ul class="erreurs">{% for e in form_annuler.note.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+          {% if form_annuler.non_field_errors %}<ul class="erreurs">{% for e in form_annuler.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+        </div>
+        <p class="aide">La demande n'est pas supprimée : elle reste consultable dans « Annulées ».</p>
+        <button type="submit" class="bouton">Annuler cette demande</button>
+      </form>
+    </details>
+  {% endif %}
+{% endblock %}

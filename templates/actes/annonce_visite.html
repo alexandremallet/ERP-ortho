@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block titre %}Annonce de la visite du {{ visite.date|date:"d/m/Y" }}{% endblock %}
+{% block contenu %}
+  {% include "actes/_onglets.html" with actif="visites" %}
+  <h1>Annoncer la visite <span class="date-visite">— {{ visite.lieu }}, {{ visite.date|date:"l j F Y" }}</span></h1>
+  <p class="actions-ligne"><a class="bouton" href="{% url 'actes:visite' visite.pk %}">Retour à la visite</a>
+    <span class="aide">{{ nb_demandes }} demande{{ nb_demandes|pluralize }} de bilan. L'e-mail liste chaque patient et les pièces à préparer ; rien ne part sans votre confirmation.</span></p>
+
+  {% if envoi and apercu %}
+    <section class="groupe-champs annonce-apercu" aria-labelledby="titre-apercu">
+      <h2 id="titre-apercu">Aperçu de l'envoi <span class="badge {% if envoi.statut == 'envoye' %}badge-ok{% elif envoi.statut == 'a_confirmer' %}badge-attention{% else %}badge-attente{% endif %}">{{ envoi.get_statut_display }}</span></h2>
+      {% if apercu.simulation %}<p class="bandeau-simulation" role="status"><strong>SIMULATION</strong> — rien ne quittera le poste : le message est déposé dans la boîte d'envoi simulée.</p>{% endif %}
+      <div class="apercu-envoi">
+        <dl class="message-entete">
+          <div><dt>Canal</dt><dd>{{ apercu.canal_libelle }}</dd></div>
+          <div><dt>Destinataire</dt><dd>{{ apercu.destinataire|default:visite.lieu }}</dd></div>
+          <div><dt>Adresse</dt><dd>{{ apercu.adresse }}</dd></div>
+          <div><dt>Objet</dt><dd>{{ apercu.objet }}</dd></div>
+          <div><dt>Pièces jointes</dt><dd>aucune</dd></div>
+        </dl>
+        <pre class="corps-message">{{ apercu.corps }}</pre>
+      </div>
+      {% if envoi.statut == "a_confirmer" %}
+        <div class="actions-envoi">
+          <form method="post" action="{% url 'actes:confirmer_annonce' visite.pk envoi.pk %}">{% csrf_token %}
+            <button type="submit" class="bouton bouton-principal bouton-grand">Confirmer et envoyer</button></form>
+          <form method="post" action="{% url 'actes:annuler_annonce' visite.pk envoi.pk %}">{% csrf_token %}
+            <button type="submit" class="bouton">Annuler cet envoi</button></form>
+        </div>
+      {% elif envoi.statut == "confirme" or envoi.statut == "en_attente_reseau" %}
+        <div class="actions-envoi">
+          <form method="post" action="{% url 'actes:confirmer_annonce' visite.pk envoi.pk %}">{% csrf_token %}
+            <button type="submit" class="bouton bouton-principal">Réessayer l'envoi</button></form>
+          <span class="aide">Confirmé, pas encore parti{% if envoi.statut == "en_attente_reseau" %} : en attente du réseau{% endif %}.</span>
+        </div>
+      {% elif envoi.statut == "envoye" %}
+        <p class="envoye">Envoyé le {{ envoi.envoye_le|date:"d/m/Y H:i" }}{% if envoi.simule %} (simulation){% endif %}.</p>
+      {% elif envoi.statut == "echec" %}
+        <p class="rappel rappel-alerte">Échec de l'envoi : {{ envoi.erreur|default:"refus du service" }}.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  {% if not envoi or envoi.statut != "a_confirmer" %}
+    <section class="groupe-champs">
+      <h2>{% if envoi %}Préparer une nouvelle annonce{% else %}1. Destinataire{% endif %}</h2>
+      {% if nb_demandes == 0 %}
+        <p class="vide">Aucune demande planifiée pour cette visite : rien à annoncer.</p>
+      {% elif destinataires %}
+        <form method="post" action="{% url 'actes:preparer_annonce' visite.pk %}">
+          {% csrf_token %}
+          <fieldset class="choix">
+            <legend class="libelle">Envoyer à</legend>
+            <div class="choix-patients">
+              {% for d in destinataires %}
+                <label class="choix-patient">
+                  <input type="radio" name="destinataire" value="{{ d.cle }}"{% if d.cle == choisi %} checked{% endif %}>
+                  <span class="choix-patient-texte"><strong>{{ d.libelle }}</strong><span class="discret">{{ d.adresse }}</span></span>
+                </label>
+              {% endfor %}
+            </div>
+          </fieldset>
+          <h2>2. Message</h2>
+          <div class="apercu-envoi">
+            <dl class="message-entete"><div><dt>Objet</dt><dd>{{ objet }}</dd></div></dl>
+            <pre class="corps-message">{{ corps }}</pre>
+          </div>
+          <p class="aide">Texte construit à partir du <a href="{% url 'actes:parametres_demandes' %}">modèle paramétrable</a>. Il ne contient ni motif ni note, et ne demande aucune date pour l'ordonnance.</p>
+          <button type="submit" class="bouton bouton-principal bouton-grand">Préparer l'envoi</button>
+          <span class="aide">Rien ne part : l'aperçu exact s'affiche, puis « Confirmer et envoyer ».</span>
+        </form>
+      {% elif domicile %}
+        <p class="rappel">Visite à domicile : pas d'annonce à un établissement, et aucun demandeur de ces bilans n'a d'e-mail. Rien à envoyer.</p>
+      {% else %}
+        <p class="rappel rappel-attention">Aucune adresse e-mail connue : ni pour l'établissement, ni pour ses IDEC ou son secrétariat, ni pour les demandeurs. Renseignez-en une sur la <a href="{% url 'referentiels:lieu' visite.lieu_id %}">fiche du lieu</a>.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  {% if historique %}
+    <section class="groupe-champs">
+      <h2>Annonces précédentes</h2>
+      <ul class="liste-simple">
+        {% for e in historique %}<li><a href="{% url 'actes:annonce_visite' visite.pk %}?envoi={{ e.pk }}">{{ e.adresse }}</a> — {{ e.get_statut_display|lower }}{% if e.envoye_le %} le {{ e.envoye_le|date:"d/m/Y H:i" }}{% endif %}</li>{% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+{% endblock %}

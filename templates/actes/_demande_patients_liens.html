@@ -1,0 +1,16 @@
+<div id="patients-liens">
+  {% if recherche %}
+    {% if patients %}
+      <ul class="liste-cartes">
+        {% for p in patients %}
+          <li class="carte"><a class="carte-lien" href="{% url 'actes:nouvelle_demande' %}?lieu={{ p.lieu_de_vie_id }}&amp;patient={{ p.pk }}"><strong>{{ p.reference }}</strong><span class="discret">{% if p.date_naissance %}né(e) le {{ p.date_naissance|date:"d/m/Y" }} · {% endif %}{{ p.lieu_de_vie }}</span></a></li>
+        {% endfor %}
+      </ul>
+      {% if nb_patients > patients|length %}<p class="aide">{{ nb_patients }} patients correspondent : précisez la recherche.</p>{% endif %}
+    {% else %}
+      <p class="vide">Aucun patient actif ne correspond à « {{ recherche }} ».</p>
+    {% endif %}
+  {% else %}
+    <p class="aide">Tapez une partie du nom ou du prénom : le lieu de vie du patient sera repris.</p>
+  {% endif %}
+</div>
