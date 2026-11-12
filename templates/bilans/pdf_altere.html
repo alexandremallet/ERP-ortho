@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block titre %}Document altéré{% endblock %}
+{% block contenu %}
+  {% include "bilans/_onglets.html" %}
+  <h1>Document indisponible</h1>
+  <p class="rappel rappel-alerte">{{ erreur }} Le fichier n'est pas servi : restaurez-le depuis une sauvegarde.</p>
+  <p><a class="bouton" href="{{ retour }}">Retour</a></p>
+{% endblock %}

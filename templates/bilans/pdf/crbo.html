@@ -1,0 +1,97 @@
+<!doctype html>
+{% comment %}
+  Compte rendu de bilan orthophonique (CRBO), A4, autonome : aucune ressource externe.
+  Toutes les rubriques du schéma, dans l'ordre de l'annexe B, chacune avec sa valeur ou
+  « non renseigné » : aucune rubrique n'est omise.
+  Mise en page provisoire et sobre : le modèle actuel de l'orthophoniste n'est pas fourni
+  (pièce à joindre, brief §14) ; la fidélité au modèle reste à vérifier.
+{% endcomment %}
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>{{ titre }}</title>
+<style>
+  @page { size: A4; margin: 16mm 16mm 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10pt; color: #111; margin: 0; line-height: 1.35; }
+  .bandeau-apercu { border: 2px dashed #b3261e; color: #b3261e; padding: 4px 8px; margin-bottom: 8px; font-weight: 600; text-align: center; }
+  .haut { display: flex; justify-content: space-between; gap: 12mm; margin-bottom: 8mm; }
+  .cabinet { font-size: 9.5pt; }
+  .cabinet strong { font-size: 11pt; display: block; }
+  .destinataire { min-width: 70mm; padding-top: 6mm; }
+  .destinataire .a { font-size: 8.5pt; color: #444; }
+  .lieu-date { text-align: right; font-size: 9.5pt; margin-bottom: 4mm; }
+  h1 { font-size: 13.5pt; text-align: center; margin: 0 0 5mm; padding: 3mm 0; border-top: 1.5px solid #222; border-bottom: 1.5px solid #222; }
+  table.entete { width: 100%; border-collapse: collapse; margin-bottom: 5mm; }
+  table.entete th, table.entete td { border: 1px solid #999; padding: 2mm 3mm; text-align: left; vertical-align: top; }
+  table.entete th { width: 38mm; background: #f0f0f0; font-weight: 600; }
+  section.bloc { margin-bottom: 4mm; break-inside: auto; }
+  h2 { font-size: 11pt; margin: 0 0 2mm; padding-bottom: 1mm; border-bottom: 1px solid #888; break-after: avoid; }
+  dl.rubriques { margin: 0; display: grid; grid-template-columns: 52mm 1fr; column-gap: 4mm; row-gap: 1.2mm; }
+  dl.rubriques dt { font-weight: 600; }
+  dl.rubriques dd { margin: 0; white-space: pre-line; }
+  .non-renseigne { color: #777; font-style: italic; }
+  .texte-libre { white-space: pre-line; }
+  footer.pied { margin-top: 6mm; padding-top: 3mm; border-top: 1px solid #888; font-size: 9pt; break-inside: avoid; }
+  footer.pied .confidentialite { font-size: 8.5pt; color: #333; margin: 2mm 0; white-space: pre-line; }
+  footer.pied .signature { margin-top: 4mm; text-align: right; white-space: pre-line; }
+  .discret { color: #666; font-size: 8pt; }
+</style>
+</head>
+<body data-document="crbo" data-bilan="{{ bilan.pk }}" data-version-schema="{{ version_schema }}">
+{% if apercu %}<p class="bandeau-apercu">Aperçu — compte rendu non finalisé</p>{% endif %}
+
+<div class="haut">
+  <div class="cabinet">
+    {% if cabinet.identite %}<strong>{{ cabinet.identite }}</strong>{% endif %}
+    Orthophoniste<br>
+    {% for ligne in cabinet.lignes %}{{ ligne }}<br>{% endfor %}
+    {% if cabinet.telephone %}Tél. {{ cabinet.telephone }}<br>{% endif %}
+    {% if cabinet.email %}{{ cabinet.email }}<br>{% endif %}
+    {% if cabinet.identifiants %}<span class="discret">{{ cabinet.identifiants }}</span>{% endif %}
+  </div>
+  <div class="destinataire" data-bloc="destinataire">
+    <span class="a">Destinataire</span><br>
+    {% if destinataire %}
+      <strong>{{ destinataire.nom }}</strong><br>
+      {% for ligne in destinataire.lignes %}{{ ligne }}<br>{% endfor %}
+    {% else %}<span class="non-renseigne">{{ non_renseigne }}</span>{% endif %}
+  </div>
+</div>
+
+<p class="lieu-date">{{ lieu }}, le {{ date_redaction|date:"d/m/Y" }}</p>
+
+<h1>{{ titre }}</h1>
+
+<table class="entete" data-bloc="{{ entete.code }}">
+  {% for r in entete.rubriques %}
+    <tr data-rubrique="{{ r.code }}">
+      <th>{{ r.libelle }}</th>
+      <td>{% if r.renseignee %}<span class="texte-libre">{% for l in r.lignes %}{{ l }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</span>{% else %}<span class="non-renseigne">{{ non_renseigne }}</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+</table>
+
+{% for bloc in corps %}
+  <section class="bloc" data-bloc="{{ bloc.code }}">
+    <h2>{{ bloc.libelle }}</h2>
+    <dl class="rubriques">
+      {% for r in bloc.rubriques %}
+        <dt data-rubrique="{{ r.code }}">{{ r.libelle }}</dt>
+        <dd data-valeur="{{ r.code }}">{% if r.renseignee %}{% for l in r.lignes %}{{ l }}{% if not forloop.last %}<br>{% endif %}{% endfor %}{% else %}<span class="non-renseigne">{{ non_renseigne }}</span>{% endif %}</dd>
+      {% endfor %}
+    </dl>
+  </section>
+{% endfor %}
+
+<footer class="pied" data-bloc="{{ pied.code }}">
+  {% for r in pied.rubriques %}
+    <div class="{% if r.code == 'confidentialite' %}confidentialite{% elif r.code == 'signature' %}signature{% else %}remise{% endif %}" data-rubrique="{{ r.code }}">
+      <span class="discret">{{ r.libelle }} :</span>
+      {% if r.renseignee %}{% for l in r.lignes %}{{ l }}{% if not forloop.last %}<br>{% endif %}{% endfor %}{% else %}<span class="non-renseigne">{{ non_renseigne }}</span>{% endif %}
+    </div>
+  {% endfor %}
+  {% if acces_direct %}<p class="discret">Bilan réalisé en accès direct : compte rendu adressé au médecin traitant.</p>{% endif %}
+</footer>
+</body>
+</html>

@@ -1,5 +1,33 @@
-"""URL de l'application bilans."""
+"""URL de l'application bilans (montées sous /bilans/).
+
+Aucune URL de suppression : rien ne se supprime (brief §3).
+"""
+from django.urls import path
+
+from . import views
 
 app_name = "bilans"
 
-urlpatterns = []
+urlpatterns = [
+    path("", views.liste, name="liste"),
+    path("parametres/", views.parametres, name="parametres"),
+    path("acte/<int:pk>/", views.acte, name="acte"),
+    path("<int:pk>/", views.bilan, name="bilan"),
+    path("<int:pk>/rubrique/<slug:code>/", views.rubrique, name="rubrique"),
+    path("<int:pk>/cotation/", views.cotation, name="cotation"),
+    path("<int:pk>/copier/", views.copier, name="copier"),
+    path("<int:pk>/apercu/", views.apercu, name="apercu"),
+    path("<int:pk>/finaliser/", views.finaliser, name="finaliser"),
+    path("<int:pk>/rouvrir/", views.rouvrir, name="rouvrir"),
+    path("<int:pk>/pdf/", views.pdf, name="pdf"),
+    path("<int:pk>/revisions/<int:numero>/pdf/", views.pdf_revision, name="pdf_revision"),
+    path("<int:pk>/fiche/apercu/", views.apercu_fiche, name="apercu_fiche"),
+    path("<int:pk>/fiche/", views.generer_fiche, name="generer_fiche"),
+    path("<int:pk>/fiche/pdf/", views.pdf_fiche, name="pdf_fiche"),
+    path("<int:pk>/envois/preparer/", views.preparer_envoi, name="preparer_envoi"),
+    path("<int:pk>/envois/<int:envoi_pk>/", views.envoi, name="envoi"),
+    path("<int:pk>/envois/<int:envoi_pk>/confirmer/", views.confirmer_envoi,
+         name="confirmer_envoi"),
+    path("<int:pk>/envois/<int:envoi_pk>/manuel/", views.envoi_manuel, name="envoi_manuel"),
+    path("<int:pk>/envois/<int:envoi_pk>/annuler/", views.annuler_envoi, name="annuler_envoi"),
+]

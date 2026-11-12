@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block titre %}Bilans{% endblock %}
+{% block contenu %}
+  {% include "bilans/_onglets.html" %}
+  <h1>Bilans et comptes rendus</h1>
+
+  <section class="groupe-champs" id="a-rediger">
+    <h2>À rédiger <span class="compteur">{{ a_rediger|length }}</span></h2>
+    {% if a_rediger %}
+      <ul class="liste-bilans">
+        {% for acte in a_rediger %}
+          <li class="ligne-bilan">
+            <span class="ligne-texte"><strong>{{ acte.patient.reference }}</strong>
+              <span class="discret">{{ acte.get_type_display }} du {{ acte.date|date:"d/m/Y" }} — {{ acte.visite.lieu }}</span></span>
+            <form method="post" action="{% url 'bilans:acte' acte.pk %}">{% csrf_token %}
+              <button type="submit" class="bouton bouton-principal">Rédiger le compte rendu</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}<p class="vide">Aucun acte de bilan sans compte rendu.</p>{% endif %}
+  </section>
+
+  <section class="groupe-champs" id="brouillons">
+    <h2>Brouillons <span class="compteur">{{ brouillons|length }}</span></h2>
+    {% include "bilans/_liste_bilans.html" with bilans=brouillons vide="Aucun brouillon." %}
+  </section>
+  <section class="groupe-champs" id="a-envoyer">
+    <h2>Finalisés, à envoyer <span class="compteur">{{ a_envoyer|length }}</span></h2>
+    {% include "bilans/_liste_bilans.html" with bilans=a_envoyer vide="Aucun compte rendu en attente d'envoi." %}
+  </section>
+  <section class="groupe-champs" id="envoyes">
+    <h2>Envoyés</h2>
+    {% include "bilans/_liste_bilans.html" with bilans=envoyes vide="Aucun compte rendu envoyé." %}
+  </section>
+{% endblock %}

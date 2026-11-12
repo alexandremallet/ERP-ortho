@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% load edition %}
+{% block titre %}Bilan n°{{ bilan.pk }}{% endblock %}
+{% block contenu %}
+  {% include "bilans/_onglets.html" %}
+  <h1>Bilan de {{ bilan.get_type_bilan_display|lower }} — {{ patient.reference }}
+    <span class="statut statut-{{ bilan.statut }}">{{ bilan.get_statut_display }}</span></h1>
+  <p class="contexte-acte">
+    {% if url_acte %}<a class="bouton" href="{{ url_acte }}">Acte du {{ acte.date|date:"d/m/Y" }} — {{ acte.visite.lieu }}</a>{% endif %}
+    {% if url_patient %}<a class="bouton" href="{{ url_patient }}">Fiche du patient</a>{% endif %}
+    {% if bilan.document_id %}<a class="bouton" href="{% url 'bilans:pdf' bilan.pk %}" target="_blank" rel="noopener">PDF du compte rendu</a>{% endif %}
+    {% if bilan.revision > 1 %}<span class="discret">Révision {{ bilan.revision }}</span>{% endif %}
+  </p>
+  {% if bilan.est_fige %}
+    <p class="bandeau-fige">Compte rendu finalisé le {{ bilan.finalise_le|date:"d/m/Y à H:i" }} : lecture seule. Une correction passe par une nouvelle révision (en bas de page).</p>
+  {% endif %}
+
+  {% if precedents %}
+    <section class="groupe-champs" id="renouvellement">
+      <h2>Partir du bilan précédent</h2>
+      <p class="aide">Recopie les rubriques, les observations, la conclusion et le projet thérapeutique d'un compte rendu finalisé de ce patient. Le bilan précédent n'est pas modifié.</p>
+      <form method="post" action="{% url 'bilans:copier' bilan.pk %}" class="actions-ligne">{% csrf_token %}
+        {% for p in precedents|slice:":4" %}
+          <button type="submit" name="precedent" value="{{ p.pk }}" class="bouton">Partir du bilan du {{ p.acte.date|date:"d/m/Y" }}</button>
+        {% endfor %}
+      </form>
+    </section>
+  {% endif %}
+
+  <section class="groupe-champs bloc-bilan" id="bloc-entete">
+    <h2>En-tête</h2>
+    <dl class="entete-lecture">
+      <div><dt>Patient</dt><dd>{{ patient.reference }}</dd></div>
+      <div {% if not patient.date_naissance %}class="champ-vide-important"{% endif %}><dt>Date de naissance</dt><dd>{% if patient.date_naissance %}{{ patient.date_naissance|date:"d/m/Y" }}{% else %}À renseigner sur la fiche du patient{% endif %}</dd></div>
+      <div><dt>Date du bilan</dt><dd>{{ acte.date|date:"d/m/Y" }}</dd></div>
+    </dl>
+    {% include "bilans/_cotation.html" with c=cotation %}
+    {% champ bilan "titre" %}
+    {% champ bilan "indications" aide="Texte de la prescription ; repris de l'ordonnance quand elle est saisie." %}
+    {% champ bilan "destinataire" aide="Médecin prescripteur ou traitant." %}
+    {% if url_medecin %}<p class="aide"><a href="{{ url_medecin }}">Fiche du médecin destinataire</a></p>{% endif %}
+  </section>
+
+  {% for bloc in blocs %}{% if bloc.code != "entete" and bloc.code != "pied" %}
+    <section class="groupe-champs bloc-bilan" id="bloc-{{ bloc.code }}">
+      <h2>{{ bloc.libelle }}</h2>
+      {% for item in bloc.rubriques %}
+        {% if item.commune %}{% champ bilan item.r.code %}{% else %}{% include "bilans/_rubrique.html" with c=item %}{% endif %}
+      {% endfor %}
+    </section>
+  {% endif %}{% endfor %}
+
+  <section class="groupe-champs bloc-bilan" id="bloc-pied">
+    <h2>Pied de page</h2>
+    {% champ bilan "copie_equipe_soignante" %}
+    <dl class="entete-lecture">
+      <div {% if not cabinet.mention_confidentialite %}class="champ-vide-important"{% endif %}><dt>Mention de confidentialité</dt><dd class="texte-libre">{{ cabinet.mention_confidentialite|default:"À renseigner dans les paramètres du cabinet" }}</dd></div>
+      <div {% if not cabinet.signature_comptes_rendus %}class="champ-vide-important"{% endif %}><dt>Signature</dt><dd class="texte-libre">{{ cabinet.signature_comptes_rendus|default:"À renseigner dans les paramètres du cabinet" }}</dd></div>
+    </dl>
+  </section>
+
+  <details class="groupe-champs apercu-document" id="apercu">
+    <summary>Aperçu du compte rendu</summary>
+    <iframe title="Aperçu du compte rendu" src="{% url 'bilans:apercu' bilan.pk %}" loading="lazy"></iframe>
+  </details>
+
+  {% if bilan.est_brouillon %}
+    <section class="groupe-champs" id="finaliser">
+      <h2>Finaliser</h2>
+      {% if manquants %}
+        <p class="rappel rappel-alerte">À renseigner avant de finaliser : {% for code, libelle in manquants %}{{ libelle }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
+      {% endif %}
+      <form method="post" action="{% url 'bilans:finaliser' bilan.pk %}">{% csrf_token %}
+        <label class="libelle-case"><input type="checkbox" name="confirmation" value="oui" required><span>{{ libelle_finaliser }}</span></label>
+        <button type="submit" class="bouton bouton-principal bouton-grand" {% if manquants %}disabled{% endif %}>Finaliser le compte rendu</button>
+      </form>
+    </section>
+  {% else %}
+    <section class="groupe-champs" id="envoi">
+      <h2>Envoyer au médecin</h2>
+      {% if not bilan.destinataire %}
+        <p class="rappel rappel-alerte">Aucun médecin destinataire.</p>
+      {% elif not canaux %}
+        <p class="rappel rappel-alerte">Le médecin n'a ni adresse Apicrypt ou MSSanté, ni adresse postale, ni e-mail. {% if url_medecin %}<a href="{{ url_medecin }}">Complétez sa fiche</a>.{% endif %}</p>
+      {% else %}
+        {% include "bilans/_choix_canal.html" with contact=bilan.destinataire canaux=canaux %}
+      {% endif %}
+      {% if equipe %}
+        <h3>Copie à l'équipe soignante</h3>
+        <p class="aide">Un envoi distinct par personne choisie, chacun avec son aperçu et sa confirmation.</p>
+        {% for e in equipe %}
+          <div class="membre-equipe">
+            <p><strong>{{ e.contact }}</strong> <span class="discret">{{ e.contact.get_type_display }}</span></p>
+            {% if e.canaux %}{% include "bilans/_choix_canal.html" with contact=e.contact canaux=e.canaux %}{% else %}<p class="vide">Aucune coordonnée.</p>{% endif %}
+          </div>
+        {% endfor %}
+      {% elif bilan.copie_equipe_soignante %}
+        <p class="vide">Aucune IDEC ni infirmière rattachée au lieu de la visite.</p>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  <section class="groupe-champs" id="envois">
+    <h2>Journal des envois</h2>
+    {% if envois %}
+      <table class="tableau">
+        <thead><tr><th>Préparé le</th><th>Destinataire</th><th>Canal</th><th>Statut</th><th></th></tr></thead>
+        <tbody>
+          {% for e in envois %}
+            <tr data-envoi="{{ e.pk }}">
+              <td>{{ e.cree_le|date:"d/m/Y H:i" }}</td>
+              <td>{{ e.destinataire|default:"—" }}</td>
+              <td>{{ e.get_canal_display }}{% if e.canal == "email" %} <span class="statut statut-alerte">non sécurisé</span>{% endif %}</td>
+              <td>{{ e.get_statut_display }}{% if e.envoye_le %} le {{ e.envoye_le|date:"d/m/Y H:i" }}{% endif %}{% if e.simule %} (simulation){% endif %}{% if e.detail == "manuel" %} depuis APImail{% endif %}</td>
+              <td><a class="bouton" href="{% url 'bilans:envoi' bilan.pk e.pk %}">Ouvrir</a></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}<p class="vide">Aucun envoi.</p>{% endif %}
+  </section>
+
+  <section class="groupe-champs" id="fiche">
+    <h2>Fiche-patient déglutition</h2>
+    <p>{{ nb_pictogrammes }} consigne{{ nb_pictogrammes|pluralize }} retenue{{ nb_pictogrammes|pluralize }} dans les stratégies d'adaptation{% if not nb_pictogrammes %} : aucun pictogramme ne sera entouré{% endif %}.</p>
+    <details class="apercu-document">
+      <summary>Aperçu de la fiche</summary>
+      <iframe title="Aperçu de la fiche-patient" src="{% url 'bilans:apercu_fiche' bilan.pk %}" loading="lazy"></iframe>
+    </details>
+    <div class="actions-ligne">
+      <form method="post" action="{% url 'bilans:generer_fiche' bilan.pk %}">{% csrf_token %}
+        <button type="submit" class="bouton bouton-principal">Générer la fiche-patient</button>
+      </form>
+      {% if fiche %}<a class="bouton" href="{% url 'bilans:pdf_fiche' bilan.pk %}" target="_blank" rel="noopener">Imprimer la fiche du {{ fiche.cree_le|date:"d/m/Y H:i" }}</a>{% endif %}
+    </div>
+  </section>
+
+  {% if bilan.est_fige %}
+    <section class="groupe-champs" id="rouvrir">
+      <h2>Corriger le compte rendu</h2>
+      <p class="aide">Rouvre le compte rendu en brouillon pour une nouvelle révision. Le PDF actuel reste archivé ; les envois non partis sont annulés{% if bilan.statut == "envoye" %} ; la version corrigée devra être envoyée de nouveau{% endif %}.</p>
+      <form method="post" action="{% url 'bilans:rouvrir' bilan.pk %}">{% csrf_token %}
+        <label class="libelle" for="motif-rouvrir">Motif de la correction</label>
+        <textarea id="motif-rouvrir" name="motif" rows="2" required></textarea>
+        <label class="libelle-case"><input type="checkbox" name="confirmation" value="oui" required><span>Je rouvre ce compte rendu pour le corriger</span></label>
+        <button type="submit" class="bouton">Rouvrir pour correction</button>
+      </form>
+    </section>
+  {% endif %}
+
+  {% if revisions %}
+    <section class="groupe-champs" id="revisions">
+      <h2>Révisions précédentes</h2>
+      <ul class="liste-bilans">
+        {% for r in revisions %}
+          <li class="ligne-bilan"><span class="ligne-texte">Révision {{ r.numero }}, finalisée le {{ r.finalise_le|date:"d/m/Y H:i" }}, rouverte le {{ r.rouvert_le|date:"d/m/Y H:i" }} par {{ r.rouvert_par.get_username }}</span>
+            {% if r.document_id %}<a class="bouton" href="{% url 'bilans:pdf_revision' bilan.pk r.numero %}" target="_blank" rel="noopener">PDF</a>{% endif %}</li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+{% endblock %}

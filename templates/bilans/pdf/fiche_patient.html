@@ -1,0 +1,64 @@
+<!doctype html>
+{% comment %}
+  Fiche-patient déglutition : UNE page A4, autonome (aucune ressource externe).
+  Les douze rubriques de l'annexe C avec tous leurs pictogrammes ; ceux retenus dans les
+  stratégies d'adaptation du bilan sont entourés d'un cercle épais (data-retenu="oui").
+  Les images des pictogrammes ne sont pas fournies (pièce à joindre, brief §14) : vignette
+  provisoire en SVG, remplacée par static/bilans/pictos/<code>.svg|png quand il existe.
+{% endcomment %}
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>{{ titre }}</title>
+<style>
+  @page { size: A4; margin: 9mm; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #111; font-size: 9pt; }
+  .page { height: 278mm; overflow: hidden; display: flex; flex-direction: column; }
+  header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1.5px solid #222; padding-bottom: 2mm; margin-bottom: 3mm; }
+  header h1 { font-size: 15pt; margin: 0; }
+  header .patient { font-size: 12pt; font-weight: 700; }
+  header .date { font-size: 10pt; }
+  .grille { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(6, 1fr); gap: 2.5mm; }
+  .rubrique { border: 1px solid #888; border-radius: 2mm; padding: 1.5mm 2mm; display: flex; flex-direction: column; overflow: hidden; break-inside: avoid; }
+  .rubrique h2 { font-size: 10pt; margin: 0 0 1mm; }
+  .pictos { flex: 1; display: flex; gap: 1.5mm; align-items: stretch; }
+  .picto { flex: 1 1 0; max-width: 24mm; display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+           padding: 1.5mm 1mm; border: 0.9mm solid transparent; border-radius: 50%; text-align: center; }
+  .picto[data-retenu="oui"] { border-color: #000; }
+  .picto svg, .picto img { width: 12mm; height: 12mm; flex: none; }
+  .picto .cadre { fill: none; stroke: #999; stroke-width: 1; }
+  .picto span { font-size: 6.8pt; line-height: 1.15; margin-top: 0.8mm; }
+  footer { margin-top: 2mm; font-size: 7.5pt; color: #444; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body data-document="fiche_patient">
+<div class="page">
+  <header>
+    <h1>{{ titre }}</h1>
+    <span class="patient" data-patient>{{ patient }}</span>
+    <span class="date">{{ date|date:"d/m/Y" }}</span>
+  </header>
+  <div class="grille">
+    {% for r in rubriques %}
+      <section class="rubrique" data-rubrique-fiche="{{ r.code }}">
+        <h2>{{ r.libelle }}</h2>
+        <div class="pictos">
+          {% for p in r.pictogrammes %}
+            <figure class="picto" data-picto="{{ p.code }}" data-retenu="{% if p.retenu %}oui{% else %}non{% endif %}" style="margin:0">
+              {% if p.image %}<img src="{{ p.image }}" alt="">{% else %}<svg viewBox="0 0 48 48" aria-hidden="true"><rect class="cadre" x="1" y="1" width="46" height="46" rx="6"/>{{ p.symbole }}</svg>{% endif %}
+              <span>{{ p.libelle }}</span>
+            </figure>
+          {% endfor %}
+        </div>
+      </section>
+    {% endfor %}
+  </div>
+  <footer>
+    <span>Les consignes retenues sont entourées.</span>
+    <span>{{ cabinet.identite }}{% if cabinet.telephone %} — {{ cabinet.telephone }}{% endif %}</span>
+  </footer>
+</div>
+</body>
+</html>

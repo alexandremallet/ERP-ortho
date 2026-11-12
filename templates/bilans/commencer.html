@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block titre %}Compte rendu à rédiger{% endblock %}
+{% block contenu %}
+  {% include "bilans/_onglets.html" %}
+  <h1>Compte rendu — {{ acte.patient.reference }}</h1>
+  <p>{{ acte.get_type_display }} du {{ acte.date|date:"d/m/Y" }} — {{ acte.visite.lieu }} · {{ acte.nomenclature.libelle }}</p>
+  {% if est_bilan %}
+    <form method="post" action="{% url 'bilans:acte' acte.pk %}">{% csrf_token %}
+      <button type="submit" class="bouton bouton-principal bouton-grand">Commencer le compte rendu</button>
+    </form>
+    <p class="aide">Titre, type de bilan, cotation, indications et médecin destinataire sont repris de l'acte et de l'ordonnance.</p>
+  {% else %}
+    <p class="rappel">Cet acte n'est pas un bilan : il n'a pas de compte rendu.</p>
+  {% endif %}
+  {% if url_acte %}<p><a class="bouton" href="{{ url_acte }}">Fiche de l'acte</a></p>{% endif %}
+{% endblock %}

@@ -1,0 +1,289 @@
+"""Écrans du lot 7 (brief §3, §6.9) : session exigée, sauvegarde à chaque choix relue après
+rechargement, aucune URL de suppression, envoi avec aperçu et confirmation — fictif."""
+import re
+
+import pytest
+from django.core.management import call_command
+from django.urls import reverse
+
+from apps.actes.models import Acte, TypeActe
+from apps.bilans import services
+from apps.bilans import urls as urls_bilans
+from apps.bilans.models import Bilan, BilanDeglutition, StatutBilan
+from apps.documents.models import CanalEnvoi, Envoi, StatutEnvoi
+from apps.socle.models import Journal
+from tests.socle.conftest import connecte, utilisateur  # noqa: F401  (fixtures de session)
+
+from .conftest import FauxPDF
+
+pytestmark = pytest.mark.django_db
+
+HX = {"HTTP_HX_REQUEST": "true"}
+
+
+@pytest.fixture(autouse=True)
+def generateur(settings):
+    faux = FauxPDF()
+    settings.BILANS_GENERATEUR_PDF = faux
+    return faux
+
+
+@pytest.fixture
+def brouillon(acte, utilisateur, cabinet):  # noqa: F811
+    bilan = services.creer_pour_acte(acte, utilisateur)
+    bilan.indications = "Indication fictive"
+    bilan.save()
+    return bilan
+
+
+def _coche(html: str, code: str, valeur: str) -> bool:
+    bloc = html[html.index(f'id="rubrique-{code}"'):]
+    bloc = bloc[:bloc.index("</form>")]
+    return re.search(rf'<input type="(?:radio|checkbox)" name="choix" value="{valeur}" checked>',
+                     bloc) is not None
+
+
+def test_toutes_les_pages_exigent_une_session(client, brouillon):
+    envoi = Envoi.objects.create(canal="email", adresse="x@exemple.invalid",
+                                 objet_type="bilans.bilan", objet_id=brouillon.pk)
+    pk, acte = brouillon.pk, brouillon.acte_id
+    adresses = [
+        ("get", reverse("bilans:liste")),
+        ("get", reverse("bilans:parametres")),
+        ("post", reverse("bilans:acte", args=[acte])),
+        ("get", reverse("bilans:bilan", args=[pk])),
+        ("post", reverse("bilans:rubrique", args=[pk, "installation"])),
+        ("post", reverse("bilans:cotation", args=[pk])),
+        ("post", reverse("bilans:copier", args=[pk])),
+        ("get", reverse("bilans:apercu", args=[pk])),
+        ("post", reverse("bilans:finaliser", args=[pk])),
+        ("post", reverse("bilans:rouvrir", args=[pk])),
+        ("get", reverse("bilans:pdf", args=[pk])),
+        ("get", reverse("bilans:pdf_revision", args=[pk, 1])),
+        ("get", reverse("bilans:apercu_fiche", args=[pk])),
+        ("post", reverse("bilans:generer_fiche", args=[pk])),
+        ("get", reverse("bilans:pdf_fiche", args=[pk])),
+        ("post", reverse("bilans:preparer_envoi", args=[pk])),
+        ("get", reverse("bilans:envoi", args=[pk, envoi.pk])),
+        ("post", reverse("bilans:confirmer_envoi", args=[pk, envoi.pk])),
+        ("post", reverse("bilans:envoi_manuel", args=[pk, envoi.pk])),
+        ("post", reverse("bilans:annuler_envoi", args=[pk, envoi.pk])),
+    ]
+    assert len(adresses) == len(urls_bilans.urlpatterns)
+    for methode, url in adresses:
+        reponse = getattr(client, methode)(url)
+        assert reponse.status_code == 302, url
+        assert reponse["Location"].startswith(reverse("socle:connexion")), url
+    assert BilanDeglutition.objects.get(bilan=brouillon).donnees == {}
+
+
+def test_aucune_url_de_suppression():
+    for motif in urls_bilans.urlpatterns:
+        texte = f"{motif.pattern} {motif.name}".lower()
+        for interdit in ("suppr", "delete", "effac", "retir"):
+            assert interdit not in texte, texte
+
+
+def test_pages_s_affichent(connecte, brouillon):  # noqa: F811
+    for url in (reverse("bilans:liste"), reverse("bilans:parametres"),
+                reverse("bilans:bilan", args=[brouillon.pk]),
+                reverse("bilans:apercu", args=[brouillon.pk]),
+                reverse("bilans:apercu_fiche", args=[brouillon.pk])):
+        assert connecte.get(url).status_code == 200, url
+
+
+def test_liste_des_bilans_a_rediger_et_creation(connecte, acte, cabinet):  # noqa: F811
+    page = connecte.get(reverse("bilans:liste")).content.decode()
+    assert acte.patient.reference in page and "Rédiger le compte rendu" in page
+    # GET ne crée rien (page de démarrage), POST crée le brouillon.
+    assert connecte.get(reverse("bilans:acte", args=[acte.pk])).status_code == 200
+    assert not Bilan.objects.exists()
+    reponse = connecte.post(reverse("bilans:acte", args=[acte.pk]))
+    bilan = Bilan.objects.get(acte=acte)
+    assert reponse["Location"] == reverse("bilans:bilan", args=[bilan.pk])
+    assert connecte.get(reverse("bilans:acte", args=[acte.pk]))["Location"] == \
+        reverse("bilans:bilan", args=[bilan.pk])
+
+
+def test_formulaire_dans_l_ordre_de_l_annexe_b(connecte, brouillon):  # noqa: F811
+    html = connecte.get(reverse("bilans:bilan", args=[brouillon.pk])).content.decode()
+    positions = [html.index(f'id="rubrique-{r.code}"')
+                 for r in brouillon.deglutition.schema.rubriques_stockees]
+    assert positions == sorted(positions)
+    assert 'class="bouton-choix' in html
+    assert ">Modifier<" not in html  # pas de bouton « modifier » : édition en ligne
+
+
+def test_choix_enregistre_et_relu_apres_rechargement(connecte, brouillon):  # noqa: F811
+    url = reverse("bilans:rubrique", args=[brouillon.pk, "posture"])
+    reponse = connecte.post(url, {"choix": ["penchee", "voutee"], "commentaire": "Note fictive"},
+                            **HX)
+    assert reponse.status_code == 200
+    assert "Enregistré ✓" in reponse.content.decode()
+    page = connecte.get(reverse("bilans:bilan", args=[brouillon.pk])).content.decode()
+    assert _coche(page, "posture", "penchee") and _coche(page, "posture", "voutee")
+    assert not _coche(page, "posture", "droite")
+    assert "Note fictive" in page
+    # Choix unique, puis retour à « non renseigné ».
+    url = reverse("bilans:rubrique", args=[brouillon.pk, "installation"])
+    connecte.post(url, {"choix": "assis_lit", "commentaire": ""}, **HX)
+    page = connecte.get(reverse("bilans:bilan", args=[brouillon.pk])).content.decode()
+    assert _coche(page, "installation", "assis_lit")
+    connecte.post(url, {"choix": "", "commentaire": ""}, **HX)
+    assert "installation" not in BilanDeglutition.objects.get(bilan=brouillon).donnees
+    assert Journal.objects.filter(action="bilan_rubrique", objet_id=brouillon.pk).count() == 3
+
+
+def test_choix_hors_liste_refuse_en_422(connecte, brouillon):  # noqa: F811
+    url = reverse("bilans:rubrique", args=[brouillon.pk, "installation"])
+    reponse = connecte.post(url, {"choix": "debout"}, **HX)
+    assert reponse.status_code == 422
+    assert "Non enregistré" in reponse.content.decode()
+    assert BilanDeglutition.objects.get(bilan=brouillon).donnees == {}
+    assert connecte.post(reverse("bilans:rubrique", args=[brouillon.pk, "inconnue"]),
+                         {}, **HX).status_code == 404
+    assert connecte.post(reverse("bilans:rubrique", args=[brouillon.pk, "patient"]),
+                         {}, **HX).status_code == 404
+
+
+def test_precisions_et_autre(connecte, brouillon):  # noqa: F811
+    url = reverse("bilans:rubrique", args=[brouillon.pk, "defauts_retenus"])
+    reponse = connecte.post(url, {"choix": ["mastication"]}, **HX)
+    assert 'name="precision-mastication"' in reponse.content.decode()
+    connecte.post(url, {"choix": ["mastication"], "precision-mastication": "Lente (fictif)"}, **HX)
+    url = reverse("bilans:rubrique", args=[brouillon.pk, "mastication"])
+    connecte.post(url, {"etat": "alteree", "choix": ["ralentie"], "autre": "Autre fictif"}, **HX)
+    donnees = BilanDeglutition.objects.get(bilan=brouillon).donnees
+    assert donnees["defauts_retenus"] == {"choix": ["mastication"],
+                                          "precisions": {"mastication": "Lente (fictif)"}}
+    assert donnees["mastication"] == {"etat": "alteree", "choix": ["ralentie"],
+                                      "autre": "Autre fictif"}
+
+
+def test_cotation_depuis_l_ecran(connecte, brouillon):  # noqa: F811
+    acte = Acte.objects.get(pk=brouillon.acte_id)
+    reponse = connecte.post(reverse("bilans:cotation", args=[brouillon.pk]),
+                            {"type": TypeActe.BILAN_RENOUVELLEMENT,
+                             "nomenclature": acte.nomenclature_id}, **HX)
+    assert reponse.status_code == 200 and "AMO 23,79" in reponse.content.decode()
+    assert Acte.objects.get(pk=acte.pk).type == TypeActe.BILAN_RENOUVELLEMENT
+
+
+def test_cotation_acte_fige_en_409(connecte, brouillon, horloge):  # noqa: F811
+    Acte.objects.filter(pk=brouillon.acte_id).update(fige_le=horloge())
+    reponse = connecte.post(reverse("bilans:cotation", args=[brouillon.pk]),
+                            {"type": TypeActe.BILAN_RENOUVELLEMENT}, **HX)
+    assert reponse.status_code == 409
+    assert Acte.objects.get(pk=brouillon.acte_id).type == TypeActe.BILAN_INITIAL
+
+
+def test_finalisation_exige_la_confirmation(connecte, brouillon, generateur):  # noqa: F811
+    url = reverse("bilans:finaliser", args=[brouillon.pk])
+    connecte.post(url, {})
+    assert Bilan.objects.get(pk=brouillon.pk).statut == StatutBilan.BROUILLON
+    connecte.post(url, {"confirmation": "oui"})
+    bilan = Bilan.objects.get(pk=brouillon.pk)
+    assert bilan.statut == StatutBilan.FINALISE and generateur.html
+    # Figé : la rubrique répond 409 et rien ne change.
+    reponse = connecte.post(reverse("bilans:rubrique", args=[bilan.pk, "installation"]),
+                            {"choix": "allonge"}, **HX)
+    assert reponse.status_code == 409
+    page = connecte.get(reverse("bilans:bilan", args=[bilan.pk])).content.decode()
+    assert "Compte rendu finalisé" in page and "Rouvrir pour correction" in page
+    pdf = connecte.get(reverse("bilans:pdf", args=[bilan.pk]))
+    assert pdf.status_code == 200 and pdf["Content-Type"] == "application/pdf"
+
+
+def test_pdf_altere_non_servi(connecte, brouillon, utilisateur, generateur):  # noqa: F811
+    bilan = services.finaliser(brouillon, utilisateur, generer_pdf=generateur)
+    bilan.document.chemin_absolu.write_bytes(b"%PDF-1.4 modifie")
+    reponse = connecte.get(reverse("bilans:pdf", args=[bilan.pk]))
+    assert reponse.status_code == 409
+    assert Journal.objects.filter(action="pdf_altere", objet_id=bilan.pk).exists()
+
+
+def test_rouvrir_depuis_l_ecran(connecte, brouillon, utilisateur, generateur):  # noqa: F811
+    services.finaliser(brouillon, utilisateur, generer_pdf=generateur)
+    url = reverse("bilans:rouvrir", args=[brouillon.pk])
+    connecte.post(url, {"motif": "Motif fictif"})  # sans confirmation
+    assert Bilan.objects.get(pk=brouillon.pk).statut == StatutBilan.FINALISE
+    connecte.post(url, {"motif": "Motif fictif", "confirmation": "oui"})
+    assert Bilan.objects.get(pk=brouillon.pk).statut == StatutBilan.BROUILLON
+    assert connecte.get(reverse("bilans:pdf_revision", args=[brouillon.pk, 1])).status_code == 200
+
+
+def test_envoi_par_l_ecran(connecte, brouillon, utilisateur, generateur):  # noqa: F811
+    bilan = services.finaliser(brouillon, utilisateur, generer_pdf=generateur)
+    page = connecte.get(reverse("bilans:bilan", args=[bilan.pk])).content.decode()
+    ordre = [page.index(f'data-canal="{c}"') for c in ("apicrypt", "mssante",
+                                                       "courrier_simple", "email")]
+    assert ordre == sorted(ordre)
+    assert "J'envoie ce compte rendu par e-mail non sécurisé" in page.replace("&#x27;", "'")
+    # E-mail sans la case : refusé, rien n'est préparé.
+    url = reverse("bilans:preparer_envoi", args=[bilan.pk])
+    connecte.post(url, {"canal": "email", "destinataire": bilan.destinataire_id})
+    assert not Envoi.objects.exists()
+    connecte.post(url, {"canal": "email", "destinataire": bilan.destinataire_id,
+                        "email_non_securise": "oui"})
+    envoi = Envoi.objects.get()
+    apercu = connecte.get(reverse("bilans:envoi", args=[bilan.pk, envoi.pk])).content.decode()
+    assert "E-mail non sécurisé" in apercu and "Confirmer et envoyer" in apercu
+    assert envoi.statut == StatutEnvoi.A_CONFIRMER
+    confirmer = reverse("bilans:confirmer_envoi", args=[bilan.pk, envoi.pk])
+    connecte.post(confirmer, {})  # case non cochée sur l'aperçu
+    assert Envoi.objects.get(pk=envoi.pk).statut == StatutEnvoi.A_CONFIRMER
+    connecte.post(confirmer, {"email_non_securise": "oui"})
+    assert Envoi.objects.get(pk=envoi.pk).statut == StatutEnvoi.ENVOYE
+    assert Bilan.objects.get(pk=bilan.pk).statut == StatutBilan.ENVOYE
+    page = connecte.get(reverse("bilans:bilan", args=[bilan.pk])).content.decode()
+    assert f'data-envoi="{envoi.pk}"' in page and "non sécurisé" in page
+
+
+def test_envoi_apicrypt_par_l_ecran(connecte, brouillon, utilisateur, generateur):  # noqa: F811
+    bilan = services.finaliser(brouillon, utilisateur, generer_pdf=generateur)
+    connecte.post(reverse("bilans:preparer_envoi", args=[bilan.pk]),
+                  {"canal": CanalEnvoi.APICRYPT, "destinataire": bilan.destinataire_id})
+    envoi = Envoi.objects.get()
+    assert Envoi.objects.get().statut == StatutEnvoi.A_CONFIRMER  # aperçu seulement
+    connecte.post(reverse("bilans:confirmer_envoi", args=[bilan.pk, envoi.pk]))
+    assert Envoi.objects.get().statut == StatutEnvoi.ENVOYE
+
+
+def test_fiche_depuis_l_ecran(connecte, brouillon, generateur):  # noqa: F811
+    connecte.post(reverse("bilans:generer_fiche", args=[brouillon.pk]))
+    deglutition = BilanDeglutition.objects.get(bilan=brouillon)
+    assert deglutition.document_fiche_id is not None
+    assert connecte.get(reverse("bilans:pdf_fiche", args=[brouillon.pk])).status_code == 200
+
+
+def test_partir_du_bilan_precedent(connecte, brouillon, utilisateur, generateur, patient,  # noqa: F811
+                                   creer_acte, medecin):
+    from datetime import date
+
+    services.enregistrer_rubrique(brouillon, "installation", {"choix": "allonge"}, utilisateur)
+    services.finaliser(brouillon, utilisateur, generer_pdf=generateur)
+    acte2 = creer_acte(patient, date=date(2026, 9, 1), type=TypeActe.BILAN_RENOUVELLEMENT,
+                       prescripteur=medecin)
+    nouveau = services.creer_pour_acte(acte2, utilisateur)
+    page = connecte.get(reverse("bilans:bilan", args=[nouveau.pk])).content.decode()
+    assert "Partir du bilan du 01/03/2026" in page
+    connecte.post(reverse("bilans:copier", args=[nouveau.pk]), {"precedent": brouillon.pk})
+    nouveau = Bilan.objects.get(pk=nouveau.pk)
+    assert nouveau.precedent_id == brouillon.pk
+    assert nouveau.deglutition.donnees == {"installation": {"choix": "allonge"}}
+
+
+def test_historique_dans_la_fiche_patient(connecte, brouillon):  # noqa: F811
+    from django.urls import NoReverseMatch
+
+    try:
+        url = reverse("referentiels:patient", args=[brouillon.acte.patient_id])
+    except NoReverseMatch:
+        pytest.skip("fiche patient indisponible")
+    page = connecte.get(url).content.decode()
+    assert reverse("bilans:bilan", args=[brouillon.pk]) in page
+    assert "Bilan de déglutition — brouillon" in page
+
+
+def test_migrations_a_jour():
+    call_command("makemigrations", "bilans", "--check", "--dry-run", verbosity=0)

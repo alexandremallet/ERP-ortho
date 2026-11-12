@@ -1,6 +1,34 @@
 from django.apps import AppConfig
 
+# Données communes du bilan éditées en ligne (brief §3) : modifiables en brouillon
+# seulement ; un compte rendu finalisé se rouvre explicitement (services.rouvrir).
+CHAMPS_COMMUNS = (
+    "titre", "indications", "destinataire", "copie_equipe_soignante",
+    "observations_generales", "conclusion", "projet_therapeutique",
+)
+IMPORTANTS_COMMUNS = ("titre", "indications", "destinataire")
+CHAMPS_PARAMETRES = (
+    "texte_remise_equipe", "texte_sans_remise", "objet_envoi", "corps_envoi",
+    "objet_envoi_non_securise", "corps_envoi_non_securise",
+)
+
 
 class BilansConfig(AppConfig):
     name = "apps.bilans"
     label = "bilans"
+    verbose_name = "Bilans et comptes rendus"
+
+    def ready(self):
+        from apps.referentiels.views import enregistrer_historique
+        from apps.socle.edition import enregistrer_modele
+
+        from . import signals
+        from .historique import bilans_du_patient
+        from .models import Bilan, ParametresBilans
+
+        enregistrer_modele(Bilan, champs=CHAMPS_COMMUNS, importants=IMPORTANTS_COMMUNS,
+                           modifiable=lambda bilan: bilan.est_brouillon)
+        enregistrer_modele(ParametresBilans, champs=CHAMPS_PARAMETRES,
+                           importants=CHAMPS_PARAMETRES)
+        signals.brancher()
+        enregistrer_historique(bilans_du_patient)

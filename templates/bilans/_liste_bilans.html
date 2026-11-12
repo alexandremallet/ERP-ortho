@@ -1,0 +1,13 @@
+{% if bilans %}
+  <ul class="liste-bilans">
+    {% for b in bilans %}
+      <li class="ligne-bilan">
+        <a class="ligne-lien" href="{% url 'bilans:bilan' b.pk %}">
+          <strong>{{ b.acte.patient.reference }}</strong>
+          <span class="discret">Bilan de {{ b.get_type_bilan_display|lower }} du {{ b.acte.date|date:"d/m/Y" }} — {{ b.acte.visite.lieu }}{% if b.destinataire %} · pour Dr {{ b.destinataire.nom|upper }}{% endif %}{% if b.revision > 1 %} · révision {{ b.revision }}{% endif %}</span>
+        </a>
+        <span class="statut statut-{{ b.statut }}">{{ b.get_statut_display }}</span>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}<p class="vide">{{ vide }}</p>{% endif %}
