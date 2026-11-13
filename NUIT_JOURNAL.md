@@ -4,8 +4,8 @@
 
 _(résumé intermédiaire, réécrit en fin de session)_
 
-- **Fait** : 49 commits sur `nuit-2026-11-12`, rien n'est poussé. Lots 0 à 8 terminés côté code, ainsi que le module « Demandes » (brief §6.2). Suite complète relancée sur une copie isolée du dépôt avant les deux derniers commits : 1641 tests verts ; ces deux commits ont été testés avec leurs applications (349 tests facturation, paiements, relances).
-- **En cours (sous-agents)** : consultation locale de l'Annuaire Santé ; rapprochement d'une facture à plusieurs actes.
+- **Fait** : 51 commits sur `nuit-2026-11-12`, rien n'est poussé. Lots 0 à 8 terminés côté code, ainsi que le module « Demandes » (brief §6.2). Suite complète relancée sur une copie isolée du dépôt avant les deux derniers commits : 1641 tests verts ; ces deux commits ont été testés avec leurs applications (349 tests facturation, paiements, relances).
+- **En cours (sous-agents)** : les deux derniers défauts du scénario (rapprochement d'une facture à plusieurs actes ; acte bloqué après une ordonnance de régularisation).
 - **Restant** : formulaire de feuille de soins (attend le formulaire PDF) ; lot 9 (options, sur décision) ; essais sur la Surface (PDF avec Edge, caméra et recadrage des ordonnances, bouton Copier).
 - **Décisions provisoires** : P1 à P12 dans `QUESTIONS_MATIN.md`, plus celles notées dans chaque question.
 - **Questions qui t'attendent** : Q1 à Q10 (une vingtaine de sous-questions). En premier : Q8 quinquies (réponse de la CPAM sur l'ordonnance de régularisation), Q3 (`/sync-brief` pointe vers un autre projet), Q1 (architecture non validée).
@@ -85,9 +85,8 @@ _(résumé intermédiaire, réécrit en fin de session)_
 | 37 | Module « Demandes » (brief §6.2) : saisie rapide, bilans en attente par lieu, visite créée en choisissant un jour, e-mail d'annonce listant les pièces à préparer (sous-agent, capture relue) ; test de couverture des URL adapté et signalement des demandes anciennes branché sur l'entretien _(moi)_ | Commit `1499da8`, 37 tests. Preuves : `sorties/demandes-en-attente.png`, `demandes-annonce-visite.png` |
 | 38 | Scénario de bout en bout sur tous les lots, parcours de 529 adresses sans erreur, jeu de démonstration fictif `manage.py demonstration` (sous-agent) | Commit `53a2096`, 12 tests + 5 tests en attente pour les 5 défauts d'enchaînement trouvés |
 | 39 | Trois défauts corrigés : lien « Créances et encaissements » dans le menu ; nom du payeur retiré des libellés de tâches ; jeu fictif indépendant de la date du jour _(moi)_ | Commit `654bbf9` |
-| 40 | Sous-agents en cours : consultation locale de l'Annuaire Santé ; rapprochement d'un virement avec une facture à plusieurs actes (défaut n° 1 du scénario) | En cours |
-
-**Défaut restant à traiter** (n° 2 du scénario) : une ordonnance de régularisation reçue clôt la demande mais laisse l'acte en attente sans relance ni proposition de facture totale ; après un changement du paramètre CPAM, le contrôle ne se relance pas seul. À corriger dès que l'agent de l'annuaire aura rendu `apps/ordonnances/demandes.py`.
+| 40 | Annuaire Santé interrogé en local : import en flux des deux fichiers publics, recherche, proposition sur la fiche d'appel et la fiche contact, reprise champ par champ sur clic (sous-agent) | Commit `4e44a4a`, 303 tests référentiels, ordonnances et connecteurs verts. Aucun téléchargement fait : les deux fichiers se téléchargent à la main depuis data.gouv.fr (`manage.py importer_annuaire --help`) |
+| 41 | Sous-agents en cours : rapprochement d'un virement avec une facture à plusieurs actes (défaut n° 1 du scénario) ; issue pour un acte dont l'ordonnance de régularisation est reçue, et recontrôle quand le paramètre CPAM change (défaut n° 2) | En cours |
 
 **À faire par toi** :
 - un processus `python.exe` (PID 14716), resté bloqué après un test d'un sous-agent, tourne encore : le sous-agent n'a pas eu le droit de l'arrêter et je ne l'ai pas fait à sa place. Il s'arrête par le Gestionnaire des tâches ;
