@@ -9,3 +9,4 @@ openpyxl>=3.1  # reprise du classeur de suivi (couleurs de ligne)
 # Tests
 pytest>=8
 pytest-django>=4.9
+playwright>=1.49  # tests dans un vrai navigateur : pilote le Chrome ou l'Edge déjà installé

@@ -11,4 +11,5 @@ testpaths = ["tests"]
 addopts = "-q --strict-markers"
 markers = [
     "navigateur: test qui lance un navigateur Chromium sans interface (ignoré si aucun n'est installé)",
+    "interface: test qui pilote l'application dans un vrai navigateur avec Playwright (ignoré si Playwright ou le navigateur manque)",
 ]

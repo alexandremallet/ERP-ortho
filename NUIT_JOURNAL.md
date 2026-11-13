@@ -12,6 +12,19 @@
 
 ---
 
+## Plan de la session du 13/11/2026 (« continuer le développement au global »)
+
+**État au départ** : brief toujours en révision 50 ; aucune réponse écrite dans `QUESTIONS_MATIN.md` ; 57 commits, 1946 tests verts, dossier de travail propre ; application de démonstration lancée sur le port 8790.
+
+**Ce qui peut avancer sans tes décisions**
+1. **Tests dans un vrai navigateur.** Personne n'avait cliqué dans l'interface : Playwright pilote le Chrome installé (essai fait : connexion, modification en ligne enregistrée à la perte de focus et relue après rechargement). Couvrir les gestes de chaque module et corriger ce qui casse.
+2. **Sécurité et socle.** Temporisation après des mots de passe faux (Q10), écran de gestion des comptes, démarrage à l'ouverture de session (brief §11), audit de sécurité de tout le code.
+3. **Messagerie réelle.** Connecteur SMTP et mode « brouillon ouvert dans la messagerie » (brief §9), désactivés par défaut, secrets dans le gestionnaire d'identifiants de Windows ; vérifiés sur un faux serveur local, jamais sur un vrai.
+
+**Toujours bloqué par tes décisions ou tes pièces** : lot 9, Pingen et Apicrypt réels, formulaire de feuille de soins, modèle de CRBO et pictogrammes.
+
+---
+
 ## Plan de la nuit du 12/11/2026
 
 **État des lieux au départ**
