@@ -1,14 +1,15 @@
 # Journal de nuit
 
-## Au réveil — session du 12 au 13/11/2026
+## Où on en est — 13/11/2026 au soir
 
-- **Fait** : 57 commits sur `nuit-2026-11-12`, rien n'est poussé, dossier de travail propre. Lots 0 à 8 terminés côté code, plus le module « Demandes » (brief §6.2), l'Annuaire Santé local, un scénario de bout en bout et un jeu de démonstration fictif. **Suite complète sur l'état final : 1946 tests verts, 1 test en attente** (relance par e-mail d'une facture reprise du classeur, qui attend ta décision — Q8 decies).
-- **Le scénario de bout en bout** a révélé cinq défauts d'enchaînement entre applications ; les cinq sont corrigés.
-- **En cours** : rien. **Restant** : formulaire de feuille de soins (attend le formulaire PDF) ; lot 9 (options, sur tes décisions) ; connecteurs réels (messagerie, Pingen, Apicrypt : tout est en simulation) ; essais sur la Surface (PDF avec Edge, caméra et recadrage des ordonnances, bouton Copier, glisser-déposer).
-- **Décisions provisoires** : P1 à P12 dans `QUESTIONS_MATIN.md`, plus celles notées dans chaque question ; toutes marquées `# DÉCISION PROVISOIRE` dans le code.
-- **Questions qui t'attendent** : Q1 à Q10 dans `QUESTIONS_MATIN.md` (une trentaine de sous-questions). En premier : Q8 quinquies (réponse de la CPAM sur l'ordonnance de régularisation : un seul paramètre à changer ensuite), Q3 (`/sync-brief` pointe vers le brief d'un autre projet), Q1 (architecture appliquée sans validation préalable).
-- **Deux gestes de ta part** : arrêter le processus `python.exe` bloqué (PID 14716, laissé par un test) ; supprimer `%LOCALAPPDATA%\OrthoGestion` (base vide créée par un essai) avant le premier usage réel.
-- **Pour essayer** : voir « Pour essayer l'application » plus bas (`manage.py demonstration` dans un dossier `ORTHO_DATA_DIR` de ton choix). Preuves de chaque lot dans `sorties/`.
+_(résumé intermédiaire : la session continue)_
+
+- **Tes réponses** du 13/11 : 38 décisions consignées dans `docs/DECISIONS.md` ; `QUESTIONS_MATIN.md` réécrit en langage simple (13 questions, 7 propositions d'amélioration).
+- **Commité depuis** (63 commits sur `nuit-2026-11-12`, rien n'est poussé) : messagerie réelle par SMTP ou brouillon (désactivée par défaut, prête pour Gmail) ; règles de déplacement et de relances revues selon tes décisions ; Chrome d'abord ; ordre des moyens de contact par médecin ; rôle « notaire ».
+- **En cours (sous-agents)** : sécurité du socle et mode « sans mot de passe » ; déplacement jamais sur un acte en attente + case « facturer les IK/IF sur ce patient » + choix d'entité forcé ; plus d'avoir (annulation de facture) + relances sans fin, sans dimanche, notaire.
+- **Prêt mais pas encore branché** : le thème sombre (`static/css/theme.css`, icônes dans `static/icones/`), vérifié sur la démonstration en 1440 × 960 et 960 × 1440 ; il se branche dès que le sous-agent du socle a rendu le gabarit de base. Les tests dans un vrai navigateur (49 parcours) attendent aussi cette livraison pour être commités.
+- **Ensuite** : ordonnances et comptes rendus (ordonnance datée après le bilan acceptée, ordre des moyens de contact, mise en page du modèle `crbo.docx`) ; installateur pour la Surface ; suite complète sur l'état final.
+- **Non fait, à ta main** : `.claude/settings.local.json` contient encore les autorisations du projet papier peint (le système m'a refusé sa modification) ; processus `python.exe` 14716 et dossier `%LOCALAPPDATA%\OrthoGestion` (voir plus bas).
 
 ---
 

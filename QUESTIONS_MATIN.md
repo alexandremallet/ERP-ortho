@@ -117,6 +117,25 @@ d'arrêter. Il me manque le rythme.
 **Ma recommandation : a.** C'est ce que je mets en place en attendant. Tu pourras arrêter
 les rappels d'une facture d'un clic (« Arrêter les relances »).
 
+### 6 bis — En dessous de quel montant parle-t-on d'une « petite somme » ?
+
+Tu as décidé que les petites sommes se relancent seulement par des moyens gratuits (e-mail,
+appel), jamais par courrier payant. Il me faut la limite.
+
+Pour repère : une lettre recommandée avec avis de réception coûte environ 10 € TTC, un
+courrier simple environ 1,50 €.
+
+**Exemple.** Si la limite est de 25 € : une facture de 20,80 € impayée ne recevra jamais de
+courrier ni de recommandé, seulement des e-mails. Une facture de 88,37 € suivra tout le
+parcours, recommandé compris.
+
+- **a.** 25 €
+- **b.** 50 €
+- **c.** Un autre montant : écris-le.
+- **d.** Aucune limite : jamais de courrier payant, quel que soit le montant.
+
+**En attendant :** 25 €.
+
 ### 7 — Après un décès : que doit recevoir le notaire ?
 
 Tu as décidé : après le décès d'un patient, les relances partent vers le notaire.
