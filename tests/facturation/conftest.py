@@ -222,3 +222,19 @@ def acte_f(lieu, ancrer, creer_acte, creer_patient, cabinet):
     acte = creer_acte(creer_patient(lieu), carte_vitale=False)
     assert acte.circuit == "F" and not acte.porte_deplacement
     return acte
+
+
+def acte_sans_rattachement(creer_acte, patient, **kwargs) -> Acte:
+    """Acte d'un patient d'un site à plusieurs entités (EHPAD, SMR) qui n'est rattaché à
+    aucune, comme ceux saisis avant la décision D12 : depuis, la saisie exige le choix ;
+    l'acte est donc saisi rattaché, puis le rattachement est retiré et l'acte réenregistré
+    (les factures d'établissement savent encore traiter ce cas)."""
+    from apps.referentiels.models import EntiteFacturation
+
+    patient.entite_facturation = EntiteFacturation.objects.filter(
+        lieu=patient.lieu_de_vie).order_by("pk").first()
+    patient.save()
+    acte = creer_acte(patient, **kwargs)
+    patient.entite_facturation = None
+    patient.save()
+    return enregistrer_acte(Acte.objects.get(pk=acte.pk))

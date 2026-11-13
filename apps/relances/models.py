@@ -1,13 +1,15 @@
 """Relances et recouvrement des factures (brief §6.7, §7 « Calendrier de relance »,
 « Règles de relance », « Référence de paiement », §8 « Relance »).
 
-- ``ParametresRelances`` : calendrier (étapes, jours, canaux, ton), délais, seuils et
-  modèles de messages. Aucune de ces valeurs n'est écrite en dur ailleurs ; le
-  calendrier est validé par ``regles.relances.CalendrierRelance``.
+- ``ParametresRelances`` : calendrier (étapes, jours, canaux, ton), délais, seuils, jours
+  sans envoi, moyens gratuits, rappels périodiques et modèles de messages. Aucune de ces
+  valeurs n'est écrite en dur ailleurs ; le calendrier est validé par
+  ``regles.relances.CalendrierRelance`` (décisions D40 à D46).
 - ``SuiviRecouvrement`` : contestation, abandon, décision de fin de procédure d'une
   facture (créé à la demande).
-- ``Relance`` : une étape du calendrier pour une facture, ses destinataires choisis,
-  ses envois (``apps.documents``), sa tâche d'appel, ses preuves.
+- ``Relance`` : une étape du calendrier (ou un rappel périodique, répétable) pour une
+  facture, ses destinataires choisis, ses envois (``apps.documents``), sa tâche d'appel,
+  ses preuves. Un code d'étape enregistré se relit par ``regles.relances.code_etape``.
 
 Les règles sont dans ``regles.relances`` ; ``services`` fournit les faits et stocke les
 résultats. Rien ne se supprime (brief §7 « Données »).
@@ -33,7 +35,9 @@ from regles.relances import (
     CalendrierRelance,
     Canal,
     CodeEtape,
+    CodeRappel,
     EtapeCalendrier,
+    code_etape,
 )
 
 
@@ -47,16 +51,59 @@ def _montant(verbose_name, **kwargs):
 def calendrier_defaut() -> list[dict]:
     """Calendrier proposé par le brief (§7 « Calendrier de relance des factures »).
 
-    Ce sont des paramètres, modifiables dans l'écran des paramètres ; le brief les
-    soumet à validation (§14).
+    Ce sont des paramètres, modifiables dans l'écran des paramètres. Décision D43 : plus
+    de « fin de la procédure amiable » par défaut ; après la mise en demeure, des rappels
+    périodiques continuent sans fin (``rappel_periode_jours``), jusqu'au paiement ou
+    jusqu'à ce que l'utilisatrice arrête les relances. L'étape reste activable.
     """
     return [
         {"code": "relance_1", "jour": 30, "canaux": ["email", "sms"], "ton": "courtois"},
         {"code": "relance_2", "jour": 45, "canaux": ["email", "sms"], "ton": "ferme"},
         {"code": "relance_3", "jour": 60, "canaux": ["courrier_simple", "tache_appel"], "ton": ""},
         {"code": "mise_en_demeure", "jour": 75, "canaux": ["recommande_ar", "email"], "ton": ""},
-        {"code": "fin_amiable", "jour": 90, "canaux": ["tache_decision"], "ton": ""},
     ]
+
+
+def jours_sans_envoi_defaut() -> list[int]:
+    """Décision D41 : aucun envoi le dimanche (lundi = 0, dimanche = 6)."""
+    return [6]
+
+
+def canaux_gratuits_defaut() -> list[str]:
+    """Décision D42 : sous le montant minimal, seulement l'e-mail et l'appel téléphonique."""
+    return [Canal.EMAIL.value, Canal.TACHE_APPEL.value]
+
+
+def rappel_canaux_defaut() -> list[str]:
+    """Décision D43 : les rappels périodiques partent par e-mail."""
+    return [Canal.EMAIL.value]
+
+
+NOMS_JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+
+
+def valider_jours_sans_envoi(valeur) -> None:
+    if not isinstance(valeur, list) or any(
+            isinstance(j, bool) or not isinstance(j, int) or not 0 <= j <= 6 for j in valeur):
+        raise ValidationError("Les jours sans envoi sont des jours de la semaine.")
+    if len(set(valeur)) >= 7:
+        raise ValidationError("Il faut au moins un jour de la semaine où les relances partent.")
+
+
+def _valider_liste_canaux(valeur, *, vide_permis: bool) -> None:
+    permis = {c.value for c in Canal}
+    if not isinstance(valeur, list) or any(c not in permis for c in valeur):
+        raise ValidationError("Moyen de relance inconnu.")
+    if not vide_permis and not valeur:
+        raise ValidationError("Choisissez au moins un moyen.")
+
+
+def valider_canaux_gratuits(valeur) -> None:
+    _valider_liste_canaux(valeur, vide_permis=True)
+
+
+def valider_rappel_canaux(valeur) -> None:
+    _valider_liste_canaux(valeur, vide_permis=False)
 
 
 _ORDRE_CODES = [c.value for c in CodeEtape]
@@ -189,6 +236,33 @@ _PAIEMENT = (
 
 # DÉCISION PROVISOIRE : textes sobres rédigés pour le lot 4 ; les textes définitifs
 # partiront des messages actuels de l'orthophoniste (brief §14, annexe G).
+OBJET_RAPPEL = "Nouveau rappel : facture {reference}"
+CORPS_RAPPEL = (
+    "Madame, Monsieur,\n\n"
+    "La facture {reference} du {date_facture}, d'un montant de {montant}, n'est toujours "
+    "pas réglée. Le montant restant dû est de {solde}. Je vous remercie de le régler dès "
+    "que possible.\n\n"
+    "Si votre règlement est déjà parti, merci de ne pas tenir compte de ce message.\n\n"
+    + _PAIEMENT
+    + "Vous trouverez la facture en pièce jointe.\n\n"
+    "Avec mes remerciements,\n\n"
+    "{signature}"
+)
+# DÉCISION PROVISOIRE (D45) : texte sobre adressé au notaire chargé de la succession ;
+# le modèle définitif est demandé à l'utilisateur.
+OBJET_SUCCESSION = "Succession : facture {reference} restant due"
+CORPS_SUCCESSION = (
+    "Maître,\n\n"
+    "Vous êtes chargé(e) de la succession de la personne à qui des soins ont été donnés. "
+    "La facture {reference} du {date_facture}, d'un montant de {montant}, n'était pas "
+    "réglée au jour du décès. Le montant restant dû est de {solde}.\n\n"
+    "Je vous remercie de bien vouloir prendre en compte cette somme dans le règlement de "
+    "la succession.\n\n"
+    + _PAIEMENT
+    + "Vous trouverez la facture en pièce jointe.\n\n"
+    "Avec mes remerciements,\n\n"
+    "{signature}"
+)
 OBJET_RELANCE_1 = "Rappel : facture {reference}"
 CORPS_RELANCE_1 = (
     "Madame, Monsieur,\n\n"
@@ -257,21 +331,44 @@ class ParametresRelances(SansSuppression):
     delai_mise_en_demeure_jours = models.PositiveIntegerField(
         "délai laissé par la mise en demeure (jours)", default=15,
     )
-    # DÉCISION PROVISOIRE : 0,00 € = jamais d'abandon proposé d'office ; montant à fixer
-    # par l'utilisateur (brief §7 règle 5, §14).
+    # DÉCISION PROVISOIRE (D42) : 25,00 € ; l'utilisateur veut que les petites sommes ne
+    # soient relancées que par des moyens gratuits, sans avoir fixé le montant (question
+    # posée). Sous ce solde : ni courrier payant ni mise en demeure, jamais d'abandon
+    # proposé ; e-mail et appel seulement, rappels sans fin.
     seuil_mise_en_demeure = _montant(
-        "montant minimal pour une mise en demeure", default=Decimal("0.00"),
-        validators=[MinValueValidator(Decimal("0.00"))],
-        help_text="Sous ce solde, la procédure s'arrête à la relance 3 et propose l'abandon.",
+        "montant minimal pour un courrier payant ou une mise en demeure",
+        default=Decimal("25.00"), validators=[MinValueValidator(Decimal("0.00"))],
+        help_text="Sous ce reste à payer, seulement des relances gratuites (e-mail, appel).",
     )
-    # DÉCISION PROVISOIRE : 7 jours, rythme de la revue hebdomadaire (absent du brief).
+    # Décision D40 : dix jours calendaires au moins entre deux relances.
     ecart_minimal_jours = models.PositiveIntegerField(
-        "écart minimal entre deux étapes (jours)", default=7, validators=[MinValueValidator(1)],
+        "écart minimal entre deux relances (jours)", default=10,
+        validators=[MinValueValidator(1)],
+    )
+    # Décision D41 : aucun envoi le dimanche.
+    jours_sans_envoi = models.JSONField(
+        "jours sans envoi", default=jours_sans_envoi_defaut, blank=True,
+        validators=[valider_jours_sans_envoi],
+        help_text="Jours de la semaine où rien ne part (lundi = 0, dimanche = 6).",
+    )
+    # Décision D42 : moyens gratuits, seuls permis sous le montant minimal.
+    canaux_gratuits = models.JSONField(
+        "moyens de relance gratuits", default=canaux_gratuits_defaut, blank=True,
+        validators=[valider_canaux_gratuits],
+    )
+    # Décision D43 : rappels sans fin après les étapes du calendrier.
+    # DÉCISION PROVISOIRE : un rappel tous les 30 jours (rythme demandé à l'utilisateur).
+    rappel_periode_jours = models.PositiveIntegerField(
+        "rappel tous les (jours)", default=30, validators=[MinValueValidator(1)],
+    )
+    rappel_canaux = models.JSONField(
+        "moyens des rappels", default=rappel_canaux_defaut, validators=[valider_rappel_canaux],
     )
     # Option soumise à décision (brief §14) : désactivée par défaut.
     sms_actif = models.BooleanField("SMS dans les relances", default=False)
-    # DÉCISION PROVISOIRE : deux ans (Legalstart, facture à un particulier) et deux mois
-    # de préavis ; durée à confirmer pour des soins (brief §7 règle 7, §14).
+    # Décision D43 : plus d'alerte ni d'arrêt pour prescription ; ces deux réglages ne
+    # servent plus (``services.alertes_prescription`` n'est plus appelée) et ne sont plus
+    # affichés. Gardés pour ne rien supprimer.
     duree_prescription_jours = models.PositiveIntegerField(
         "durée de prescription d'une créance (jours)", default=730,
     )
@@ -311,6 +408,16 @@ class ParametresRelances(SansSuppression):
     )
     texte_sms = models.CharField("texte du SMS", max_length=300, default=TEXTE_SMS,
                                  validators=[valider_sms])
+    objet_rappel = models.CharField("rappel : objet", max_length=200, default=OBJET_RAPPEL,
+                                    validators=[valider_objet])
+    corps_rappel = models.TextField("rappel : texte", default=CORPS_RAPPEL,
+                                    validators=[valider_corps_relance])
+    objet_succession = models.CharField(
+        "message au notaire : objet", max_length=200, default=OBJET_SUCCESSION,
+        validators=[valider_objet])
+    corps_succession = models.TextField(
+        "message au notaire : texte", default=CORPS_SUCCESSION,
+        validators=[valider_corps_relance])
 
     class Meta:
         verbose_name = "paramètres des relances"
@@ -348,16 +455,25 @@ class ParametresRelances(SansSuppression):
             delai_mise_en_demeure_jours=int(self.delai_mise_en_demeure_jours),
             seuil_mise_en_demeure=Decimal(self.seuil_mise_en_demeure),
             ecart_minimal_jours=int(self.ecart_minimal_jours),
+            jours_sans_envoi=frozenset(int(j) for j in (self.jours_sans_envoi or ())),
+            canaux_gratuits=frozenset(Canal(c) for c in (self.canaux_gratuits or ())),
+            rappel_periode_jours=int(self.rappel_periode_jours),
+            rappel_canaux=tuple(Canal(c) for c in self.rappel_canaux),
         )
 
-    def modeles_etape(self, code: CodeEtape) -> tuple[str, str]:
-        """(objet, corps) de l'étape ; ValueError pour une étape sans message."""
+    def modeles_etape(self, code) -> tuple[str, str]:
+        """(objet, corps) de l'étape ou du rappel ; KeyError pour une étape sans message."""
         return {
             CodeEtape.RELANCE_1: (self.objet_relance_1, self.corps_relance_1),
             CodeEtape.RELANCE_2: (self.objet_relance_2, self.corps_relance_2),
             CodeEtape.RELANCE_3: (self.objet_relance_3, self.corps_relance_3),
             CodeEtape.MISE_EN_DEMEURE: (self.objet_mise_en_demeure, self.corps_mise_en_demeure),
-        }[code]
+            CodeRappel.RAPPEL: (self.objet_rappel, self.corps_rappel),
+        }[code_etape(code)]
+
+    def modeles_succession(self) -> tuple[str, str]:
+        """(objet, corps) du message au notaire chargé de la succession (D45)."""
+        return self.objet_succession, self.corps_succession
 
 
 # --- Suivi du recouvrement ------------------------------------------------------------
@@ -413,16 +529,20 @@ class StatutRelance(models.TextChoices):
 STATUTS_EN_COURS = (StatutRelance.PROPOSEE, StatutRelance.A_CONFIRMER)
 
 
+CHOIX_ETAPES = [(c.value, c.value) for c in CodeEtape] + [(CodeRappel.RAPPEL.value,
+                                                             CodeRappel.RAPPEL.value)]
+
+
 class Relance(SansSuppression):
-    """Une étape du calendrier de relance pour une facture (brief §8 « Relance »).
+    """Une étape du calendrier de relance pour une facture (brief §8 « Relance »), ou un
+    rappel périodique (décision D43) : il peut y en avoir plusieurs par facture.
 
     ``envoyee_le`` est la date qui compte pour l'étape suivante. ``montant`` est le solde
     relancé au moment de la préparation (un paiement partiel ne relance que le solde).
     """
 
     facture = models.ForeignKey(Facture, on_delete=models.PROTECT, related_name="relances")
-    etape = models.CharField("étape", max_length=20,
-                             choices=[(c.value, c.value) for c in CodeEtape])
+    etape = models.CharField("étape", max_length=20, choices=CHOIX_ETAPES)
     statut = models.CharField(max_length=12, choices=StatutRelance.choices,
                               default=StatutRelance.A_CONFIRMER, db_index=True)
     date_due = models.DateField("due le")
@@ -468,9 +588,16 @@ class Relance(SansSuppression):
         verbose_name = "relance"
         ordering = ["facture", "date_due", "pk"]
         constraints = [
+            # Une seule relance non annulée par étape du calendrier ; les rappels se
+            # répètent (D43), mais un seul est en préparation à la fois.
             models.UniqueConstraint(
-                fields=["facture", "etape"], condition=~Q(statut="annulee"),
+                fields=["facture", "etape"], condition=~Q(statut="annulee") & ~Q(etape="rappel"),
                 name="une_relance_active_par_etape",
+            ),
+            models.UniqueConstraint(
+                fields=["facture"],
+                condition=Q(etape="rappel") & Q(statut__in=["proposee", "a_confirmer"]),
+                name="un_rappel_en_cours_par_facture",
             ),
             models.CheckConstraint(
                 condition=~Q(statut="envoyee") | Q(envoyee_le__isnull=False),
@@ -483,8 +610,12 @@ class Relance(SansSuppression):
         return f"Relance n°{self.pk} ({self.etape}, facture n°{self.facture_id})"
 
     @property
-    def code(self) -> CodeEtape:
-        return CodeEtape(self.etape)
+    def code(self) -> CodeEtape | CodeRappel:
+        return code_etape(self.etape)
+
+    @property
+    def est_rappel(self) -> bool:
+        return self.etape == CodeRappel.RAPPEL.value
 
     @property
     def en_cours(self) -> bool:
@@ -498,4 +629,5 @@ class Relance(SansSuppression):
 __all__ = [
     "ParametresRelances", "SuiviRecouvrement", "DecisionFinale", "Relance", "StatutRelance",
     "STATUTS_EN_COURS", "calendrier_defaut", "valider_calendrier", "etapes_depuis_json",
+    "jours_sans_envoi_defaut", "canaux_gratuits_defaut", "rappel_canaux_defaut", "NOMS_JOURS",
 ]

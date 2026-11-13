@@ -949,7 +949,8 @@ class _Repreneur:
             taches.ouvrir(
                 Tache.Type.RELANCE,
                 f"Décès signalé dans le classeur (facture {facture.numero}) : renseigner la "
-                f"date sur la fiche du patient n°{facture.patient_id}, puis décider de la suite",
+                f"date et le notaire chargé de la succession sur la fiche du patient "
+                f"n°{facture.patient_id}, puis lever la suspension des relances",
                 cle=relances.cle_deces(facture.pk), objet=facture, url_cible=url,
                 echeance=self.aujourd_hui, utilisateur=self._utilisateur_trace,
             )

@@ -4,8 +4,15 @@
 L'histoire suit, jour après jour avec une horloge simulée, une orthophoniste fictive :
 mise en place, une journée de visites dans un EHPAD, l'ordonnance non signée à faire
 régulariser, les factures, le compte rendu, la liste du soir Soins 2000, les revues
-hebdomadaires, les relances d'une famille qui ne paie pas, un site EHPAD + SMR facturé
-au mois, puis la clôture (sauvegarde, restauration, export, entretien, confidentialité).
+hebdomadaires, les relances d'une famille qui ne paie pas (mise en demeure datée du jour
+de l'envoi, puis rappels sans fin jusqu'à la décision de l'utilisatrice), un site EHPAD +
+SMR facturé au mois, une facture fausse annulée puis refaite, une petite somme relancée
+seulement par des moyens gratuits jusqu'à l'arrêt décidé par l'utilisatrice, puis la
+clôture (sauvegarde, restauration, export, entretien, confidentialité).
+
+Décisions de l'utilisateur appliquées (docs/DECISIONS.md) : D30 (jamais d'avoir), D40 à
+D46 (dix jours entre deux relances, rien le dimanche, petites sommes, rappels sans fin,
+mise en demeure datée du jour de l'envoi).
 
 Tout est inventé : noms, établissements, adresses en « .invalid ». Les envois partent
 vers les connecteurs de simulation ; les PDF sortent d'un faux générateur.
@@ -20,7 +27,7 @@ import re
 import sqlite3
 import zipfile
 from contextlib import closing
-from datetime import date, datetime, timezone as tz
+from datetime import date, datetime, timedelta, timezone as tz
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
@@ -49,6 +56,7 @@ from apps.documents.models import CanalEnvoi, Envoi, StatutEnvoi
 from apps.facturation import etablissements as facturation_etab
 from apps.facturation import services as facturation
 from apps.facturation.models import (
+    Compteur,
     Creance,
     Debiteur,
     DemandeAttestation,
@@ -87,7 +95,7 @@ from apps.referentiels.models import (
 from apps.relances import dossier as dossier_relances
 from apps.relances import revue
 from apps.relances import services as relances
-from apps.relances.models import StatutRelance
+from apps.relances.models import Relance, StatutRelance
 from apps.sauvegarde import service as sauvegarde
 from apps.sauvegarde.chiffrement import ParametresScrypt
 from apps.socle import entretien
@@ -223,6 +231,7 @@ def test_parcours_complet(horloge, utilisateur, tmp_path, client):
     etape_9a_visites_du_site_ehpad_smr(m)
     etape_9b_factures_mensuelles(m)
     etape_8_relances_de_la_famille_qui_ne_paie_pas(m)
+    etape_8b_facture_annulee_puis_petite_somme(m)
     etape_10_cloture(m)
 
 
@@ -797,8 +806,8 @@ def etape_8_relances_de_la_famille_qui_ne_paie_pas(m: Monde):
     m.f_smr.refresh_from_db()
     assert m.f_smr.statut == StatutFacture.PAYEE
 
-    # J+75 (16/05) : la mise en demeure se valide à part, jamais dans un lot. Le relevé
-    # de la semaine porte la remise de chèques.
+    # J+75 (samedi 16/05) : la mise en demeure se prépare, et se valide à part, jamais
+    # dans un lot. Le relevé de la semaine porte la remise de chèques.
     m.h.le(date(2026, 5, 16))
     assert "mise_en_demeure" in [d.code for d in relances.relances_dues()
                                  if d.facture.pk == f3.pk]
@@ -816,30 +825,172 @@ def etape_8_relances_de_la_famille_qui_ne_paie_pas(m: Monde):
         relances.valider_mise_en_demeure(med, m.u, confirmation=False)
     lettre = m.pdf_relances.html[-1]
     assert "mise en demeure" in lettre.lower() and "58,37" in lettre
-    med = relances.valider_mise_en_demeure(med, m.u, confirmation=True)
+    assert "16/05/2026" in lettre and med.date_lettre == date(2026, 5, 16)
+
+    # Dimanche 17/05 : rien ne part (D41).
+    m.h.le(date(2026, 5, 17))
+    with pytest.raises(relances.JourSansEnvoi, match="Pas d'envoi le dimanche : revenez lundi"):
+        relances.valider_mise_en_demeure(med, m.u, confirmation=True)
+    med.refresh_from_db()
+    assert med.statut == StatutRelance.A_CONFIRMER
+
+    # Lundi 18/05 : la lettre est refaite à la date du jour où l'utilisatrice appuie sur
+    # « Envoyer » (D46) ; le délai de 15 jours court depuis ce jour.
+    m.h.le(date(2026, 5, 18))
+    med = relances.valider_mise_en_demeure(med, m.u, confirmation=True,
+                                           generer_pdf=m.pdf_relances)
     assert med.statut == StatutRelance.ENVOYEE and med.numero_suivi.startswith("SIMU-")
+    assert (med.date_lettre, med.date_limite) == (date(2026, 5, 18), date(2026, 6, 2))
+    lettre = m.pdf_relances.html[-1]
+    assert "18/05/2026" in lettre and "02/06/2026" in lettre and "16/05/2026" not in lettre
     assert CanalEnvoi.RECOMMANDE_AR in [e.canal for e in med.envois.all()]
     relances.enregistrer_avis_reception(med, b"%PDF-1.4\n% avis fictif\n%%EOF\n",
                                         "avis-de-reception.pdf", m.u)
 
-    # J+90 (31/05) : fin de la procédure amiable, décision demandée ; dossier exporté.
-    m.h.le(date(2026, 5, 31))
-    assert m.dues(f3) == []
-    m.releve_neutre()
-    (decision,) = [d for d in relances.decisions_dues() if d.facture.pk == f3.pk]
-    assert decision.motif == "fin_procedure" and decision.montant == D("58.37")
-    taches = relances.ouvrir_taches_decision(utilisateur=m.u)
-    tache = Tache.objects.get(cle=relances.cle_decision(f3.pk))
-    assert tache in taches and tache.type == Tache.Type.MISE_EN_DEMEURE
+    # Plus de « fin de la procédure amiable » (D43) : à la fin du délai, rien n'est décidé
+    # à la place de l'utilisatrice, aucun abandon proposé.
+    m.h.le(date(2026, 6, 3))
+    assert [d for d in relances.decisions_dues() if d.facture.pk == f3.pk] == []
+    assert relances.ouvrir_taches_decision(utilisateur=m.u) == []
+    assert not Tache.objects.filter(cle__in=[relances.cle_decision(f3.pk),
+                                             relances.cle_abandon(f3.pk)]).exists()
+
+    # 17/06 (30 jours après la mise en demeure) : premier rappel, par e-mail, proposé
+    # après le relevé de la semaine ; les rappels continueraient ainsi sans fin.
+    m.h.le(date(2026, 6, 17))
+    due = m.revue_exige_le_releve(f3, "rappel")
+    assert due.montant == D("58.37") and not due.petite_somme
+    rappel = m.valider_relance(due)
+    (envoi,) = rappel.envois.all()
+    assert envoi.canal == CanalEnvoi.EMAIL and f3.reference_paiement in envoi.objet
+    assert relances.prochaine_action(f3).date_due == date(2026, 7, 17)
+
+    # L'utilisatrice décide d'agir en justice ; le dossier est exporté.
     relances.decider(f3, "action_en_justice", "", m.u)
     archive = dossier_relances.exporter_dossier(f3, m.tmp / "dossiers", m.u)
     with zipfile.ZipFile(archive) as z:
         noms = z.namelist()
         preuves = z.read(next(n for n in noms if n.endswith("preuves.csv"))).decode("utf-8")
     assert any(n.endswith(".pdf") and m.f3.numero in n for n in noms)
+    assert any("-rappel-" in n for n in noms)
     assert "recommande_ar" in preuves and med.numero_suivi in preuves
     assert not any(marqueur in preuves for marqueur in MARQUEURS_CLINIQUES)
     m.archive_dossier = archive
+
+
+# --- 8b. Facture fausse annulée puis refaite ; petite somme relancée gratuitement ------------
+
+
+def _renouvellement(m: Monde, patient: Patient, jour: date, *, ald: bool) -> Acte:
+    """Bilan de renouvellement à l'EHPAD, ordonnance conforme contrôlée, carte Vitale lue."""
+    acte = enregistrer_acte(Acte(
+        patient=patient, date=jour, visite=visite_pour(jour, m.ehpad),
+        type=TypeActe.BILAN_RENOUVELLEMENT, nomenclature=m.bilan_omf, prescripteur=m.medecin,
+        base_prise_en_charge=BasePriseEnCharge.ORDONNANCE,
+        etat_ordonnance=EtatOrdonnance.ABSENTE, carte_vitale=True,
+    ))
+    cases = {"zone_ald": "ald", "mention_a_domicile": True} if ald else {}
+    _, resultat = _capturer_et_controler(m, acte, nom_fichier=f"ordonnance-{patient.nom}-{jour}.png",
+                                         date_ordonnance=date(2026, 6, 15), **cases)
+    assert resultat.conforme
+    acte.refresh_from_db()
+    return acte
+
+
+def etape_8b_facture_annulee_puis_petite_somme(m: Monde):
+    # Lundi 22/06 : deux renouvellements à l'EHPAD. Le patient en ALD porte le déplacement ;
+    # le ticket modérateur du renouvellement de M. Maquetteau est une petite somme.
+    m.h.le(date(2026, 6, 22), heure=9)
+    a5 = _renouvellement(m, m.p1, date(2026, 6, 22), ald=True)
+    a6 = _renouvellement(m, m.p2, date(2026, 6, 22), ald=False)
+    assert (a5.circuit, a6.circuit) == ("C", "D")
+    assert a5.porte_deplacement and not a6.porte_deplacement
+    assert (a6.montant_acte, a6.part_obligatoire, a6.ticket_moderateur) == \
+        (D("61.85"), D("37.11"), D("24.74"))
+    (brouillon,) = facturation.preparer_brouillons(patient=m.p2)
+    f6 = _emettre_et_envoyer(m, brouillon)
+    assert f6.numero == "2026-0006" and f6.total == D("24.74")
+    assert f6.destinataire.prenom == "Claire"
+
+    # Mercredi 24/06 : la famille signale que la facture doit aller au fils, Bernard. Une
+    # facture émise ne se modifie pas : elle est ANNULÉE (D30, jamais d'avoir), garde son
+    # numéro, et ses actes se refacturent sous un nouveau numéro.
+    m.h.le(date(2026, 6, 24), heure=10)
+    bernard = Contact.objects.create(
+        type=TypeContact.AIDANT, civilite="M.", nom="Maquetteau", prenom="Bernard",
+        email="bernard.maquetteau@exemple.invalid", telephone_portable="06 99 00 70 02",
+        adresse_numero="8", adresse_rue="rue des Essais", code_postal="99200",
+        ville="Testeville")
+    ContactPatient.objects.create(patient=m.p2, contact=bernard,
+                                  role=RoleContact.PAYEUR).definir_payeur_par_defaut()
+    with pytest.raises(ValueError):
+        facturation.annuler_facture(f6, "   ", m.u)  # motif obligatoire
+    f6 = facturation.annuler_facture(f6, "Mauvais payeur : la facture va au fils (fictif)",
+                                     m.u)
+    assert f6.statut == StatutFacture.ANNULEE and f6.numero == "2026-0006"
+    assert not f6.avoirs.exists() and not Compteur.objects.filter(serie="avoir").exists()
+    a6.refresh_from_db()
+    assert not a6.est_fige
+    assert Creance.objects.get(facture=f6).statut == StatutCreance.ANNULEE
+    (brouillon,) = facturation.preparer_brouillons(patient=m.p2)
+    f7 = _emettre_et_envoyer(m, brouillon)
+    assert f7.numero == "2026-0007" and f7.total == D("24.74")
+    assert f7.destinataire == bernard and f7.reference_paiement == "MAQUETTEAU Lucien – 2026-0007"
+    assert relances.prochaine_action(f6).decision.value.startswith("arretee")  # plus relancée
+
+    # Petite somme (24,74 € < 25,00 €, D42) : relances par e-mail et appel seulement.
+    # J+30 (24/07) : relance 1 par e-mail.
+    m.h.le(date(2026, 7, 24))
+    due = m.revue_exige_le_releve(f7, "relance_1")
+    assert due.petite_somme and due.montant == D("24.74")
+    assert [d.contact for d in due.destinataires if d.coche] == [bernard]
+    r1 = m.valider_relance(due)
+    assert [e.canal for e in r1.envois.all()] == [CanalEnvoi.EMAIL]
+
+    # J+45 (samedi 08/08) : relance 2 par e-mail.
+    m.h.le(date(2026, 8, 8))
+    r2 = m.valider_relance(m.revue_exige_le_releve(f7, "relance_2"))
+    assert [e.canal for e in r2.envois.all()] == [CanalEnvoi.EMAIL]
+
+    # J+60 tombe un dimanche (23/08) : rien ; lundi 24/08, relance 3 = tâche d'appel seule,
+    # sans courrier (payant).
+    m.h.le(date(2026, 8, 23))
+    assert date(2026, 8, 23).isoweekday() == 7
+    assert [d for d in relances.relances_dues() if d.facture.pk == f7.pk] == []
+    m.h.le(date(2026, 8, 24))
+    due = m.revue_exige_le_releve(f7, "relance_3")
+    assert [c.value for c in due.etape.canaux] == ["tache_appel"]
+    r3 = m.valider_relance(due)
+    assert not r3.envois.exists()
+    appel = Tache.objects.get(cle=relances.cle_appel(f7.pk))
+    assert appel.ouverte and appel.champs_saisis["telephone"] == "06 99 00 70 02"
+
+    # J+75 (07/09) : jamais de mise en demeure pour une petite somme, ni d'abandon proposé.
+    m.h.le(date(2026, 9, 7))
+    assert [d for d in relances.relances_dues() if d.facture.pk == f7.pk] == []
+    assert relances.decisions_dues() == []
+
+    # Rappels tous les 30 jours après la relance 3, par e-mail : 23/09, puis 23/10.
+    for jour in (date(2026, 9, 23), date(2026, 10, 23)):
+        m.h.le(jour - timedelta(days=1))
+        assert [d for d in relances.relances_dues() if d.facture.pk == f7.pk] == []
+        m.h.le(jour)
+        rappel = m.valider_relance(m.revue_exige_le_releve(f7, "rappel"))
+        assert [e.canal for e in rappel.envois.all()] == [CanalEnvoi.EMAIL]
+    canaux = set(Envoi.objects.filter(objet_type="relances.relance", relances__facture=f7)
+                 .values_list("canal", flat=True))
+    assert canaux == {CanalEnvoi.EMAIL}  # ni courrier ni recommandé, en tout
+
+    # Lundi 26/10 : l'utilisatrice arrête les relances de cette facture (sa décision, D43).
+    m.h.le(date(2026, 10, 26))
+    relances.arreter_relances(f7, "Petite somme : famille prévenue par téléphone (fictif)",
+                              m.u)
+    assert Creance.objects.get(facture=f7).statut == StatutCreance.ABANDONNEE
+    for jour in (date(2026, 11, 23), date(2026, 12, 21)):
+        m.h.le(jour)
+        assert [d for d in relances.relances_dues() if d.facture.pk == f7.pk] == []
+    assert Relance.objects.filter(facture=f7, statut=StatutRelance.ENVOYEE).count() == 5
+    m.f6, m.f7 = f6, f7
 
 
 # --- 10. Clôture (lot 0, confidentialité, journal) --------------------------------------
@@ -855,7 +1006,7 @@ def _compter(cursor) -> dict[str, int]:
 
 
 def etape_10_cloture(m: Monde):
-    m.h.le(date(2026, 6, 1))
+    m.h.le(date(2027, 1, 4))
 
     # Sauvegarde chiffrée puis restauration dans un dossier vide : base identique.
     # La base des tests vit en mémoire, dans la transaction du test : on en écrit une copie
@@ -869,7 +1020,7 @@ def etape_10_cloture(m: Monde):
     support.mkdir()
     fichier = sauvegarde.sauvegarder(
         base=base, documents=Path(settings.DOCUMENTS_DIR), destination=support,
-        phrase=PHRASE, maintenant=datetime(2026, 6, 1, 20, 0, tzinfo=tz.utc),
+        phrase=PHRASE, maintenant=datetime(2027, 1, 4, 20, 0, tzinfo=tz.utc),
         parametres=ParametresScrypt(log2_n=12))
     rapport = sauvegarde.restaurer(fichier=fichier, phrase=PHRASE, vers=m.tmp / "restauree")
     assert rapport.integrite_base == "ok"
@@ -915,9 +1066,12 @@ def etape_10_cloture(m: Monde):
     assert journalise(("export_patient",), m.p1)
     assert journalise(("export_dossier_recouvrement",), m.f3)
 
-    # Numérotation continue, sans trou ni doublon.
+    # Numérotation continue, sans trou ni doublon ; la facture annulée garde son numéro
+    # (jamais réutilisé) et aucune pièce d'une autre série n'existe (D30).
     numeros = sorted(numerotees.values_list("numero", flat=True))
-    assert numeros == [f"2026-{n:04d}" for n in range(1, len(numeros) + 1)] and len(numeros) == 5
+    assert numeros == [f"2026-{n:04d}" for n in range(1, len(numeros) + 1)] and len(numeros) == 7
+    assert Facture.objects.get(numero="2026-0006").statut == StatutFacture.ANNULEE
+    assert not Compteur.objects.filter(serie="avoir").exists()
 
     # Confidentialité : aucun texte clinique dans les tâches, le journal ni les messages
     # aux familles et aux établissements ; aucun nom de patient dans les tâches et le

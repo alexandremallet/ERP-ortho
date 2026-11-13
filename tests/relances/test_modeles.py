@@ -36,18 +36,24 @@ def test_journal_et_taches_sans_nom(facture, avancer_jusqua, traiter_jour, utili
                                     horloge):
     from apps.relances import services
 
-    avancer_jusqua(facture, "fin_procedure")
+    avancer_jusqua(facture, "rappel")
     traiter_jour(facture)
     services.contester(facture, "motif fictif", utilisateur)
     services.lever_contestation(facture, utilisateur)
-    services.alertes_prescription()
+    services.alertes_prescription()  # gardée (plus appelée par l'application, D43)
+    services.arreter_relances(facture, "", utilisateur)
+    services.reprendre_relances(facture, utilisateur)
+    patient = facture.patient
+    patient.date_deces = horloge.instant.date()
+    patient.save()  # tâche « Renseigner le notaire chargé de la succession »
     noms = {facture.patient.nom, facture.patient.prenom}
     noms |= {c.nom for c in Contact.objects.all()}
     for entree in Journal.objects.all():
         texte = json.dumps(entree.detail, default=str)
         assert not any(nom in texte for nom in noms), entree.action
     taches = Tache.objects.filter(cle__startswith="relance:")
-    assert taches.count() >= 2
+    assert taches.count() >= 3
+    assert taches.filter(cle=services.cle_notaire(patient.pk)).exists()
     for tache in taches:
         assert not any(nom in tache.libelle for nom in noms), tache.libelle
     for relance in Relance.objects.all():

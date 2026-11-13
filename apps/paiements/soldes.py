@@ -56,7 +56,8 @@ def total_recu(creance: Creance) -> Decimal:
 def solde_creance(creance: Creance) -> Decimal:
     """Reste à encaisser : montant − allocations des paiements non annulés.
 
-    Une créance annulée (avoir, circuit modifié) ou abandonnée n'a plus de reste dû : 0.
+    Une créance annulée (facture annulée, circuit modifié) ou abandonnée n'a plus de reste
+    dû : 0.
     """
     if creance.statut in _STATUTS_SANS_RESTE:
         return ZERO

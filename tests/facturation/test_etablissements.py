@@ -37,7 +37,7 @@ from apps.facturation.models import (
 from apps.facturation.services import (
     BrouillonPerime,
     emettre,
-    emettre_avoir,
+    annuler_facture,
     envoyer,
     preparer_brouillons,
     preparer_envoi,
@@ -49,7 +49,7 @@ from apps.paiements.releves import importer_releve
 from apps.referentiels.models import EntiteFacturation, ModeFacturation
 from apps.socle.models import Journal, Tache
 
-from .conftest import D
+from .conftest import D, acte_sans_rattachement
 
 pytestmark = pytest.mark.django_db
 
@@ -256,7 +256,8 @@ def test_patient_non_rattache_hors_facture_et_tache(site, creer_patient, creer_a
     rattache = _resident(creer_patient, lieu, ehpad)
     orphelin = _resident(creer_patient, lieu)
     _bilan(creer_acte, rattache, date(2026, 3, 3))
-    acte = _bilan(creer_acte, orphelin, date(2026, 3, 3))
+    acte = acte_sans_rattachement(creer_acte, orphelin, date=date(2026, 3, 3),
+                                  carte_vitale=False)
     assert etab.est_a_rattacher(acte) and etab.entite_de(acte) is None
     cle = etab.cle_tache_rattachement(lieu.pk, orphelin.pk)
     tache = Tache.objects.get(cle=cle)
@@ -398,22 +399,29 @@ def test_facture_par_patient_reference_nom_prenom_et_numero(creer_lieu, creer_pa
     assert facture.reference_paiement == f"{patient.nom.upper()} {patient.prenom} – 2026-0001"
 
 
-def test_avoir_annule_et_defige(mois_fictif, utilisateur, faux_pdf):
+def test_annulation_defige_et_refacture_sous_un_nouveau_numero(mois_fictif, utilisateur,
+                                                               faux_pdf):
+    """Décision D30 : une facture d'établissement fausse s'annule (sans avoir) et se refait."""
     lieu, ehpad, _smr, _actes = mois_fictif
     brouillon = next(f for f in etab.preparer_brouillons_etablissement(lieu, *MARS)
                      if f.entite_id == ehpad.pk)
     facture = emettre(brouillon, utilisateur, generer_pdf=faux_pdf)
+    numero = facture.numero
     ids = list(facture.creances.values_list("acte_id", flat=True))
-    avoir = emettre_avoir(facture, "Erreur de période (fictif)", utilisateur, generer_pdf=faux_pdf)
+    appels = faux_pdf.appels
+    annuler_facture(facture, "Erreur de période (fictif)", utilisateur)
     facture.refresh_from_db()
-    assert facture.statut == StatutFacture.ANNULEE and avoir.montant == D("325.20")
-    assert avoir.document.lieu == lieu and avoir.document.patient is None
+    assert facture.statut == StatutFacture.ANNULEE and facture.total == D("325.20")
+    assert facture.numero == numero and faux_pdf.appels == appels
+    assert not facture.avoirs.exists()
     assert not any(Acte.objects.get(pk=i).est_fige for i in ids)
     assert all(c.statut == StatutCreance.ANNULEE for c in facture.creances.all())
     # Les actes se refacturent : de nouvelles créances, un nouveau brouillon du même total.
     refaite = next(f for f in etab.preparer_brouillons_etablissement(lieu, *MARS)
                    if f.entite_id == ehpad.pk)
     assert refaite.pk != facture.pk and refaite.total == D("325.20")
+    refaite = emettre(refaite, utilisateur, generer_pdf=faux_pdf)
+    assert refaite.numero != numero and refaite.numero > numero
 
 
 # --- Contenu du PDF -----------------------------------------------------------------------------

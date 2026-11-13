@@ -9,6 +9,9 @@
   </div>
 {% else %}
   {% if etat.force %}<p class="alerte-bloc">Relances proposées <strong>sans relevé de la semaine</strong> (choix confirmé) : vérifiez qu'aucun paiement récent n'est attendu.</p>{% endif %}
+  {% if jour_sans_envoi %}
+    <p class="alerte-bloc jour-sans-envoi" role="status"><strong>{{ message_jour_sans_envoi }}</strong> Aujourd'hui, rien ne part ; les relances dues seront proposées le {{ prochain_envoi_jour }} {{ prochain_envoi|date:"d/m/Y" }}.</p>
+  {% endif %}
   <p class="aide">Les relances se valident par lot. Cochez les destinataires (le payeur, ou le représentant légal sous mesure de protection, est coché d'office) et les canaux, puis « Préparer » : rien ne part. Relisez chaque message, puis « Valider le lot ». Les mises en demeure se valident à part.</p>
 
   <section id="a-preparer" aria-labelledby="titre-a-preparer">
@@ -26,10 +29,12 @@
               </label>
               <span class="nombre ligne-montant">{{ due.montant|euros }}</span>
             </header>
+            {% if due.vers_succession %}<p class="discret"><span class="badge badge-attention">Succession</span> Le patient est décédé : la relance va au notaire chargé de la succession, avec un message adapté.</p>{% endif %}
+            {% if due.petite_somme %}<p class="discret"><span class="badge badge-attention">Petite somme</span> Sous le montant minimal : seulement des moyens gratuits (e-mail, appel), jamais de courrier payant ni de mise en demeure.</p>{% endif %}
             <p class="faits-relance">
               Due le {{ due.date_due|date:"d/m/Y" }}{% if due.retard_jours %} · <span class="badge badge-attention">{{ due.retard_jours }} jour{{ due.retard_jours|pluralize }} de retard</span>{% endif %}
               · facture du {{ f.date_emission|date:"d/m/Y" }}, {{ f.total|euros }}{% if due.montant != f.total %} · <strong>solde seul relancé</strong>{% endif %}
-              {% if due.tache_appel %} · une tâche d'appel au payeur sera ouverte{% endif %}
+              {% if due.tache_appel %} · une tâche d'appel {% if due.vers_succession %}au notaire{% else %}au payeur{% endif %} sera ouverte{% endif %}
             </p>
             <fieldset class="destinataires">
               <legend>Destinataires</legend>
@@ -43,16 +48,40 @@
                     {% for canal, coche in o.canaux %}
                       <label class="libelle-case canal">
                         <input type="checkbox" name="canal_{{ f.pk }}_{{ o.d.identifiant }}" value="{{ canal }}" {% if coche %}checked{% endif %}>
-                        <span>{{ canal|libelle_canal }}{% if not coche %} <span class="discret">(hors calendrier)</span>{% endif %}</span>
+                        <span>{{ canal|libelle_canal }}{% if not coche %} <span class="discret">(hors calendrier{% if canal == "courrier_simple" %}, payant{% endif %})</span>{% endif %}</span>
                       </label>
                     {% empty %}
-                      <span class="badge badge-alerte">aucune coordonnée pour cette étape</span>
+                      {% if not o.d.sans_email %}
+                        {% if due.envoi_prevu %}<span class="badge badge-alerte">aucune coordonnée pour cette étape</span>{% else %}<span class="discret">par téléphone seulement</span>{% endif %}
+                      {% endif %}
                     {% endfor %}
                   </div>
+                  {% if o.d.sans_email %}
+                    <div class="sans-email" role="group" aria-label="Pas d'adresse e-mail">
+                      <p><strong>Pas d'adresse e-mail{% if o.d.contact %} pour {{ o.d.libelle }}{% endif %}</strong> : cette relance part normalement par e-mail. Rien ne partira tant que vous n'avez pas choisi :</p>
+                      <ul class="choix-sans-email">
+                        <li>{% if o.d.url_fiche %}<a class="bouton" href="{{ o.d.url_fiche }}?retour={{ url_retour_revue|urlencode }}">Saisir son e-mail ou son numéro de portable</a>{% else %}Saisir son e-mail ou son numéro de portable sur sa fiche{% endif %} <span class="aide">puis revenez à la revue (étape 4).</span></li>
+                        {% if o.d.courrier_possible %}
+                          <li><label class="libelle-case canal courrier-exceptionnel">
+                            <input type="checkbox" name="canal_{{ f.pk }}_{{ o.d.identifiant }}" value="courrier_simple">
+                            <span>Envoyer exceptionnellement par courrier (payant)</span>
+                          </label></li>
+                        {% elif due.petite_somme %}
+                          <li class="discret">Petite somme : pas de courrier payant.</li>
+                        {% else %}
+                          <li class="discret">Pas d'adresse postale non plus : le courrier est impossible.</li>
+                        {% endif %}
+                      </ul>
+                    </div>
+                  {% endif %}
                 </div>
+              {% empty %}
+                {# Sans destinataire, la carte n'affichait qu'un cadre vide : on dit pourquoi et où agir. #}
+                <p class="alerte-bloc sans-destinataire">Aucun destinataire connu pour cette facture : la relance ne peut pas être préparée.
+                  {% if f.patient_id %}<a class="bouton" href="{% url 'referentiels:patient' f.patient_id %}#contacts">Renseigner le payeur</a>{% endif %}</p>
               {% endfor %}
             </fieldset>
-            <p class="actions-secondaires"><a href="{% url 'relances:contester' f.pk %}">Le payeur conteste la facture…</a></p>
+            <p class="actions-secondaires"><a href="{% url 'relances:contester' f.pk %}">Le payeur conteste la facture…</a> · <a href="{% url 'relances:arreter' f.pk %}?retour=revue">Arrêter les relances de cette facture…</a></p>
           </article>
           {% endwith %}
         {% endfor %}
@@ -113,7 +142,7 @@
 
   <section id="mises-en-demeure" aria-labelledby="titre-med" class="zone-mise-en-demeure">
     <h3 id="titre-med">Mises en demeure</h3>
-    <p class="aide">Hors lot, chacune avec sa propre confirmation. Envoi en lettre recommandée avec avis de réception via Pingen : un envoi payant, au tarif Pingen en vigueur. Destinataire : le payeur ou le représentant légal.</p>
+    <p class="aide">Hors lot, chacune avec sa propre confirmation. Envoi en lettre recommandée avec avis de réception via Pingen : un envoi payant, au tarif Pingen en vigueur. Destinataire : le payeur ou le représentant légal (après un décès, le notaire). La lettre porte la date du jour où vous l'envoyez, et le délai de paiement compte à partir de ce jour.</p>
     {% for item in med_a_preparer %}
       {% with due=item.due f=item.due.facture %}
       <article class="carte-relance">
@@ -138,7 +167,7 @@
           <button type="submit" class="bouton bouton-principal">Préparer la mise en demeure</button>
           <span class="aide">Rien ne part : la lettre s'affiche ensuite pour relecture et confirmation.</span>
         </form>
-        <p class="actions-secondaires"><a href="{% url 'relances:contester' f.pk %}">Le payeur conteste la facture…</a></p>
+        <p class="actions-secondaires"><a href="{% url 'relances:contester' f.pk %}">Le payeur conteste la facture…</a> · <a href="{% url 'relances:arreter' f.pk %}?retour=revue">Arrêter les relances de cette facture…</a></p>
       </article>
       {% endwith %}
     {% endfor %}
@@ -174,13 +203,17 @@
         </header>
         <ul class="motifs-decision">{% for m in d.motifs %}<li>{{ m|libelle_decision }}</li>{% endfor %}</ul>
         {% if d.contestee and d.suivi.motif_contestation %}<p class="discret">Motif de la contestation : {{ d.suivi.motif_contestation }}</p>{% endif %}
+        {% if d.url_patient %}<p><a class="bouton bouton-principal" href="{{ d.url_patient }}">Renseigner le notaire chargé de la succession</a></p>{% endif %}
         <div class="actions-ligne">
           {% if d.contestee %}
             <form method="post" action="{% url 'relances:lever_contestation' d.facture.pk %}">{% csrf_token %}<button type="submit" class="bouton">Lever la contestation</button></form>
           {% else %}
             <a class="bouton" href="{% url 'relances:contester' d.facture.pk %}">Contester…</a>
           {% endif %}
-          {% if d.decidable %}<a class="bouton bouton-principal" href="{% url 'relances:decider' d.facture.pk %}">Décider : abandon ou action en justice…</a>{% endif %}
+          {% if d.decidable %}
+            {% if d.fin_procedure %}<a class="bouton bouton-principal" href="{% url 'relances:decider' d.facture.pk %}">Décider : arrêter les relances ou agir en justice…</a>
+            {% else %}<a class="bouton" href="{% url 'relances:arreter' d.facture.pk %}?retour=revue">Arrêter les relances de cette facture…</a>{% endif %}
+          {% endif %}
           <form method="post" action="{% url 'relances:exporter_dossier' d.facture.pk %}">{% csrf_token %}<button type="submit" class="bouton">Exporter le dossier (zip)</button></form>
         </div>
       </article>

@@ -18,13 +18,15 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def dossier_complet(facture, avancer_jusqua, traiter_jour, utilisateur):
-    n = avancer_jusqua(facture, "fin_procedure")
-    traiter_jour(facture)  # tâche de décision
+    # Décision D43 : plus de fin de procédure d'office ; après la mise en demeure, les
+    # rappels continuent jusqu'à ce que l'utilisatrice décide (ici : action en justice).
+    n = avancer_jusqua(facture, "rappel")
+    traiter_jour(facture)  # premier rappel, par e-mail
     med = facture.relances.get(etape="mise_en_demeure")
     services.enregistrer_avis_reception(med, b"%PDF-1.4 avis fictif", "Avis de reception.pdf",
                                         utilisateur)
     services.decider(facture, "action_en_justice", "", utilisateur)
-    assert n == 90
+    assert n == 105  # 30 jours après la mise en demeure du 16/05 : lundi 15/06
     return facture
 
 
@@ -40,6 +42,7 @@ def test_export_du_dossier_complet(dossier_complet, tmp_path, utilisateur):
         assert any(n.startswith("relances/03-relance_3-") and n.endswith("-courrier_simple.pdf")
                    for n in noms)
         assert any(n.startswith("relances/04-mise_en_demeure-lettre") for n in noms)
+        assert any(n.startswith("relances/05-rappel-") and n.endswith("-email.txt") for n in noms)
         assert "avis_reception/Avis de reception.pdf" in noms
         assert "preuves.csv" in noms and "chronologie.txt" in noms
         contenus = {n: archive.read(n) for n in noms}
@@ -52,7 +55,7 @@ def test_export_du_dossier_complet(dossier_complet, tmp_path, utilisateur):
     preuves = list(csv.DictReader(io.StringIO(contenus["preuves.csv"].decode("utf-8-sig")),
                                   delimiter=";"))
     assert {p["etape"] for p in preuves} >= {"envoi de la facture", "Relance 1", "Relance 2",
-                                            "Relance 3", "Mise en demeure"}
+                                            "Relance 3", "Mise en demeure", "Rappel"}
     recommande = next(p for p in preuves if p["canal"] == "recommande_ar")
     assert recommande["statut"] == "envoye" and recommande["identifiant_externe"]
     assert recommande["numero_suivi"] == recommande["identifiant_externe"]

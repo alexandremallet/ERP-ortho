@@ -1,0 +1,31 @@
+{# État des relances d'une facture, sur sa fiche (balise bloc_relances). #}
+{% load facturation_ecrans relances_ecrans %}
+{% if afficher %}
+<section class="groupe-champs" id="relances" aria-labelledby="titre-relances">
+  <h2 id="titre-relances">Relances</h2>
+  {% if relances %}
+    <ul class="liste-relances">
+      {% for r in relances %}
+        <li>{{ r.etape|libelle_etape }} — {% if r.envoyee_le %}envoyée le {{ r.envoyee_le|date:"d/m/Y" }}{% else %}prévue le {{ r.date_due|date:"d/m/Y" }}{% endif %} — {{ r.montant|euros }} {% badge_relance r %}{% if r.est_mise_en_demeure %} <a href="{% url 'relances:mise_en_demeure' r.pk %}">voir la lettre</a>{% endif %}</li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="vide">Aucune relance pour l'instant.</p>
+  {% endif %}
+  {% if prochaine %}
+    <p>Prochaine relance : <strong>{{ prochaine.libelle }}</strong>, à partir du {{ prochaine.date|date:"d/m/Y" }}{% if prochaine.notaire %}, adressée au notaire chargé de la succession{% endif %}. Elle vous sera proposée dans la revue hebdomadaire.</p>
+  {% elif raison %}
+    <p>{{ raison }}{% if suivi.motif_abandon and peut_reprendre %} <span class="discret">Motif : {{ suivi.motif_abandon }}</span>{% endif %}</p>
+  {% endif %}
+  {% if peut_arreter %}
+    <p class="aide">C'est vous qui décidez quand on arrête de réclamer cette somme : sans votre décision, les relances continuent (un rappel régulier après la dernière étape).</p>
+    <a class="bouton" href="{% url 'relances:arreter' facture.pk %}">Arrêter les relances de cette facture…</a>
+  {% elif peut_reprendre %}
+    <form method="post" action="{% url 'relances:reprendre' facture.pk %}">
+      {% csrf_token %}
+      <button type="submit" class="bouton">Reprendre les relances</button>
+      <span class="aide">La somme redevient due et les relances reprennent selon le calendrier.</span>
+    </form>
+  {% endif %}
+</section>
+{% endif %}

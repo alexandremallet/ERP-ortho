@@ -1,4 +1,5 @@
-"""Factures et avoirs d'un patient, dans l'historique de sa fiche et de l'arborescence.
+"""Factures d'un patient (et pièces d'annulation de l'ancien système, avant la décision
+D30), dans l'historique de sa fiche et de l'arborescence.
 
 Numéro, montant et statut seulement : ni intitulé d'acte, ni note de séance. Les
 brouillons (sans numéro) n'y figurent pas. Une facture d'établissement mensuelle (lot 6)
@@ -33,7 +34,7 @@ def factures_du_patient(patient):
               .select_related("facture").distinct())
     for avoir in avoirs:
         url = reverse("facturation:facture", args=[avoir.facture_id])
-        libelle = (f"Avoir {avoir.numero} — {euros(avoir.montant)} — "
-                   f"annule la facture {avoir.facture.numero}")
+        libelle = (f"Pièce d'annulation {avoir.numero} (ancien système) — "
+                   f"{euros(avoir.montant)} — annule la facture {avoir.facture.numero}")
         elements.append((avoir.date_emission, libelle, url))
     return elements

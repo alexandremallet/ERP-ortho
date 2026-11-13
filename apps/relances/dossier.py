@@ -1,6 +1,7 @@
 """Export du dossier de recouvrement d'une facture (brief §6.7 « Fin de procédure »).
 
-Archive zip : facture PDF (et avoir éventuel), chaque relance (texte du message ou PDF
+Archive zip : facture PDF (et pièce d'annulation de l'ancien système, s'il y en a une),
+chaque relance (texte du message ou PDF
 du courrier), ``preuves.csv`` (date, canal, identifiant externe, statut de chaque envoi),
 avis de réception, ``chronologie.txt``. Aucune note de séance ni donnée clinique : seuls
 les documents déjà adressés au débiteur y figurent. Écriture atomique, jamais
@@ -112,7 +113,11 @@ def _chronologie(facture: Facture, relances, suivi: SuiviRecouvrement | None) ->
         evenements.append((timezone.make_aware(datetime.combine(paiement.date, time.min)),
             f"Paiement {paiement.get_mode_display().lower()} de {euros(allocation.montant)}{etat}"))
     for avoir in facture.avoirs.all():
-        evenements.append((avoir.emis_le, f"Avoir {avoir.numero} : {euros(avoir.montant)}"))
+        evenements.append((avoir.emis_le, f"Annulée par la pièce {avoir.numero} (ancien "
+                                          f"système) : {euros(avoir.montant)}"))
+    if facture.annulee_le and not facture.avoirs.exists():
+        evenements.append((facture.annulee_le, "Facture annulée (son numéro ne resservira "
+                                               "jamais)"))
     if suivi is not None:
         if suivi.contestee_le:
             evenements.append((suivi.contestee_le, "Facture contestée"))
@@ -120,7 +125,7 @@ def _chronologie(facture: Facture, relances, suivi: SuiviRecouvrement | None) ->
             evenements.append((suivi.contestation_levee_le, "Contestation levée"))
         if suivi.decidee_le:
             evenements.append((suivi.decidee_le,
-                               f"Décision de fin de procédure : {suivi.get_decision_finale_display()}"))
+                               f"Décision : {suivi.get_decision_finale_display()}"))
     return sorted((e for e in evenements if e[0] is not None), key=lambda e: e[0])
 
 

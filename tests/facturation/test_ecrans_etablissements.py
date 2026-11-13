@@ -15,7 +15,7 @@ from apps.referentiels.models import EntiteFacturation, ModeFacturation
 from apps.socle.models import Tache
 from tests.socle.conftest import connecte, utilisateur  # noqa: F401  (fixtures de session)
 
-from .conftest import D
+from .conftest import D, acte_sans_rattachement
 
 pytestmark = pytest.mark.django_db
 
@@ -69,7 +69,8 @@ def site(creer_lieu, creer_patient, creer_acte, cabinet):
         creer_acte(e2, date=date(2026, 3, 10), carte_vitale=False, realisation=Realisation.ANNULE),
         creer_acte(s1, date=date(2026, 3, 10), carte_vitale=False),  # porte le déplacement
         creer_acte(e2, date=date(2026, 3, 24), carte_vitale=False),  # porte le déplacement
-        creer_acte(orphelin, date=date(2026, 3, 24), carte_vitale=False),
+        acte_sans_rattachement(creer_acte, orphelin, date=date(2026, 3, 24),
+                               carte_vitale=False),
     ]
     NoteSeance.objects.create(acte=actes[0], texte=SECRET)
     return lieu, ehpad, smr, orphelin, actes

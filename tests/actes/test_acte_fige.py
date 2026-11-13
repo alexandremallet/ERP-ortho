@@ -27,7 +27,7 @@ def test_enregistrer_acte_refuse_un_acte_fige(creer_acte, creer_patient, lieu):
     with pytest.raises(ValidationError) as erreur:
         enregistrer_acte(acte)
     assert erreur.value.code == CODE_ACTE_FIGE
-    assert "acte déjà facturé : la correction passe par un avoir" in erreur.value.messages[0].lower()
+    assert "acte déjà facturé : pour le corriger, annulez d'abord la facture" in erreur.value.messages[0].lower()
     assert Acte.objects.filter(pk=acte.pk).values().get() == avant
 
 
@@ -52,7 +52,7 @@ def test_ecran_en_lecture_seule(connecte, creer_acte, creer_patient, lieu):  # n
 
     reponse = connecte.post(reverse("actes:champ_acte", args=[acte.pk, "carte_vitale"]), {}, **HX)
     assert reponse.status_code == 409
-    assert "la correction passe par un avoir" in reponse.content.decode()
+    assert "annulez d&#x27;abord la facture" in reponse.content.decode()
     assert Acte.objects.filter(pk=acte.pk).values().get() == avant
     assert not Journal.objects.filter(action="modification").exists()
 

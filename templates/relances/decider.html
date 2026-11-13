@@ -3,9 +3,9 @@
 {% block titre %}Décision — facture {{ facture.numero }}{% endblock %}
 {% block contenu %}
   {% include "paiements/_onglets.html" %}
-  <h1>Fin de procédure — facture {{ facture.numero }}</h1>
+  <h1>Décider de la suite — facture {{ facture.numero }}</h1>
   <p>{{ facture.nom_affiche }} · solde restant dû : <strong>{{ solde|euros }}</strong></p>
-  <p class="aide">Abandon de créance : les créances de la facture passent « abandonnées » avec le motif (elles ne se suppriment pas) et les relances s'arrêtent. Action en justice : la décision est notée ; exportez ensuite le dossier complet depuis la revue. Le recouvrement judiciaire se fait hors de l'application.</p>
+  <p class="aide">Arrêter les relances : la somme n'est plus réclamée (elle reste notée, avec le motif) ; vous pourrez reprendre les relances plus tard depuis la facture. Action en justice : la décision est notée ; exportez ensuite le dossier complet depuis la revue. Une action en justice se mène hors de l'application.</p>
   {% if erreur %}<p class="alerte-bloc" role="alert">{{ erreur }}</p>{% endif %}
   <form method="post" action="{% url 'relances:decider' facture.pk %}" class="groupe-champs">
     {% csrf_token %}

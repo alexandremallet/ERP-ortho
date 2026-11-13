@@ -20,7 +20,11 @@ LIBELLE_FORCAGE = ("Je continue sans relevé de la semaine : un virement reçu c
 LIBELLE_MISE_EN_DEMEURE = (
     "Je confirme l'envoi de cette mise en demeure en lettre recommandée avec avis de "
     "réception (envoi payant), et de sa copie par e-mail s'il y en a une.")
-LIBELLE_DECISION = ("Je confirme cette décision de fin de procédure : elle ne se reprend pas.")
+LIBELLE_DECISION = ("Je confirme cette décision : les relances de cette facture s'arrêtent "
+                    "(un arrêt se reprend plus tard depuis la facture, une action en justice "
+                    "non).")
+LIBELLE_ARRET = ("Je confirme : plus aucune relance ne sera proposée pour cette facture, "
+                 "jusqu'à ce que je les reprenne.")
 
 
 class MotifForm(forms.Form):
@@ -40,7 +44,7 @@ class MotifForm(forms.Form):
 class DecisionForm(ConfirmationForm):
     decision = forms.ChoiceField(
         label="Décision",
-        choices=[(DecisionFinale.ABANDON, "Abandon de créance"),
+        choices=[(DecisionFinale.ABANDON, "Arrêter les relances (la somme ne sera plus réclamée)"),
                  (DecisionFinale.ACTION_EN_JUSTICE, "Action en justice (export du dossier)")],
         widget=forms.RadioSelect,
         error_messages={"required": "Choisissez la décision."},
@@ -59,6 +63,22 @@ class DecisionForm(ConfirmationForm):
         if not motif:
             raise forms.ValidationError("Le motif de la décision est obligatoire.")
         return motif
+
+
+class ArretForm(ConfirmationForm):
+    """« Arrêter les relances de cette facture » (D43) : motif facultatif."""
+
+    motif = forms.CharField(
+        label="Pourquoi ? (facultatif)", max_length=MOTIF_LONGUEUR_MAX, required=False,
+        widget=forms.Textarea(attrs={"rows": 2}),
+        help_text="Par exemple : « famille en difficulté » ou « montant trop faible ». "
+                  "Aucune information médicale.",
+    )
+
+    field_order = ["motif", "confirmation"]
+
+    def clean_motif(self):
+        return (self.cleaned_data.get("motif") or "").strip()
 
 
 class AvisReceptionForm(forms.Form):

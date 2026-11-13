@@ -1,7 +1,8 @@
 """URL de l'application facturation (montées sous /facturation/).
 
-Aucune URL de suppression : un brouillon s'abandonne, une facture émise se corrige par
-un avoir, un envoi s'annule avant son départ (brief §3, §7 « Factures », « Données »).
+Aucune URL de suppression : un brouillon s'abandonne, une facture émise fausse s'annule
+(elle garde son numéro) puis se refait (décision D30), un envoi s'annule avant son départ
+(brief §3, §7 « Factures », « Données »).
 """
 from django.urls import path
 
@@ -22,8 +23,11 @@ urlpatterns = [
          name="confirmer_envoi"),
     path("factures/<int:pk>/envois/<int:envoi_pk>/annuler/", views.annuler_envoi,
          name="annuler_envoi"),
-    path("factures/<int:pk>/avoir/", views.avoir, name="avoir"),
+    path("factures/<int:pk>/annuler/", views.annuler, name="annuler"),
+    # Ancienne adresse (avant D30) : le même écran « Annuler la facture ».
+    path("factures/<int:pk>/avoir/", views.annuler, name="avoir"),
     path("factures/<int:pk>/feuille-de-soins/", views.feuille_soins, name="feuille_soins"),
+    # PDF des pièces d'annulation de l'ancien système (consultation seulement).
     path("avoirs/<int:pk>/pdf/", views.pdf_avoir, name="pdf_avoir"),
     path("attestations/", views.attestations, name="attestations"),
     path("attestations/<int:pk>/relancee/", views.attestation_relancee,

@@ -37,9 +37,9 @@ from apps.paiements.models import LigneReleve
 from apps.paiements.releves import importer_releve
 from apps.referentiels.models import Contact, Lieu, Patient, RoleContact
 from apps.relances import services as relances
-from apps.relances.models import Relance, StatutRelance, SuiviRecouvrement
+from apps.relances.models import ParametresRelances, Relance, StatutRelance, SuiviRecouvrement
 from apps.socle.models import Journal, Tache
-from regles.relances import Decision
+from regles.relances import Decision, prochain_jour_d_envoi
 
 pytestmark = pytest.mark.django_db
 D = Decimal
@@ -157,7 +157,9 @@ def test_rouge_relance_1_proposee_a_la_bonne_date(classeur, specs, repris):
         if spec.statut != "a_relancer" or spec.attendu != "reprise":
             continue
         facture = _facture(classeur, spec.numero)
-        echeance_relance = spec.date_facture + timedelta(days=30)
+        # Décision D41 : une relance due un dimanche est proposée le lundi.
+        echeance_relance = prochain_jour_d_envoi(spec.date_facture + timedelta(days=30),
+                                                 ParametresRelances.charger().vers_calendrier())
         if echeance_relance > spec.date_facture + timedelta(days=1):
             veille = echeance_relance - timedelta(days=1)
             assert facture.pk not in _dues(veille)
@@ -171,8 +173,10 @@ def test_orange_relance_2_proposee_ensuite(classeur, specs, repris):
         if spec.statut != "relance_faite":
             continue
         facture = _facture(classeur, spec.numero)
-        attendue = max(spec.date_facture + timedelta(days=45),
-                       spec.date_relance + timedelta(days=7))
+        # Décisions D40 (dix jours au moins entre deux relances) et D41 (pas le dimanche).
+        attendue = prochain_jour_d_envoi(
+            max(spec.date_facture + timedelta(days=45), spec.date_relance + timedelta(days=10)),
+            ParametresRelances.charger().vers_calendrier())
         assert facture.pk not in _dues(attendue - timedelta(days=1))
         due = _dues(attendue)[facture.pk]
         assert due.code == "relance_2" and due.date_due == attendue

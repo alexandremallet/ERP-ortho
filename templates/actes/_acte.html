@@ -1,7 +1,7 @@
 {% load actes_ecrans %}
 <article class="acte{% if acte.est_fige %} acte-fige{% endif %}" id="acte-{{ acte.pk }}" aria-labelledby="acte-{{ acte.pk }}-titre">
   {% include "actes/_acte_titre.html" %}
-  {% if acte.est_fige %}<p class="bandeau-fige">Facturé : lecture seule. La correction passe par un avoir.</p>{% endif %}
+  {% if acte.est_fige %}<p class="bandeau-fige">Facturé : lecture seule. Pour corriger, annulez d'abord la facture, puis refaites-la.</p>{% endif %}
   <div class="acte-corps">
     <div class="acte-saisie">
       <div class="acte-pieces" role="group" aria-label="Pièces présentes le jour de l'acte">

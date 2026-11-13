@@ -20,7 +20,7 @@ from django.template.loader import render_to_string
 from apps.documents.envois import adresse_postale_du_contact
 from apps.facturation.messages import date_fr, euros, iban_lisible, signature
 from apps.socle.models import ParametresCabinet
-from regles.relances import CodeEtape
+from regles.relances import CodeEtape, CodeRappel, code_etape
 
 from .models import ParametresRelances
 
@@ -72,13 +72,24 @@ def _exiger_reference(facture, *textes: str) -> None:
         raise ReferenceAbsente("La référence de paiement manque dans le message.")
 
 
-def message_relance(facture, code: CodeEtape, solde: Decimal,
-                    parametres: ParametresRelances | None = None) -> Message:
-    """Objet et corps de l'e-mail (ou du courrier) d'une relance 1, 2 ou 3."""
-    if code not in (CodeEtape.RELANCE_1, CodeEtape.RELANCE_2, CodeEtape.RELANCE_3):
-        raise ValueError("Seules les relances 1 à 3 ont un message de relance.")
+ETAPES_A_MESSAGE = (CodeEtape.RELANCE_1, CodeEtape.RELANCE_2, CodeEtape.RELANCE_3,
+                    CodeRappel.RAPPEL)
+
+
+def message_relance(facture, code, solde: Decimal,
+                    parametres: ParametresRelances | None = None, *,
+                    succession: bool = False) -> Message:
+    """Objet et corps de l'e-mail (ou du courrier) d'une relance 1, 2, 3 ou d'un rappel
+    périodique. ``succession`` : patient décédé, message au notaire chargé de la
+    succession (décision D45), quel que soit le rang de la relance."""
+    code = code_etape(code)
+    if code not in ETAPES_A_MESSAGE:
+        raise ValueError("Seules les relances 1 à 3 et les rappels ont un message de relance.")
     parametres = parametres or ParametresRelances.charger()
-    modele_objet, modele_corps = parametres.modeles_etape(code)
+    if succession:
+        modele_objet, modele_corps = parametres.modeles_succession()
+    else:
+        modele_objet, modele_corps = parametres.modeles_etape(code)
     valeurs = variables(facture, solde, parametres=parametres)
     objet = _une_ligne(modele_objet.format(**valeurs))
     corps = modele_corps.format(**valeurs)
@@ -145,14 +156,15 @@ def _paragraphes(texte: str) -> list[str]:
     return [p.strip() for p in texte.split("\n\n") if p.strip()]
 
 
-def html_courrier_relance(facture, code: CodeEtape, solde: Decimal, destinataire, *,
+def html_courrier_relance(facture, code, solde: Decimal, destinataire, *,
                           date_lettre: date,
-                          parametres: ParametresRelances | None = None) -> str:
+                          parametres: ParametresRelances | None = None,
+                          succession: bool = False) -> str:
     """Lettre de relance et rappel de la facture, rendus ensemble : un seul PDF par
     courrier (``apps.documents.envois`` : un courrier porte exactement un PDF)."""
     parametres = parametres or ParametresRelances.charger()
     cabinet = ParametresCabinet.charger()
-    message = message_relance(facture, code, solde, parametres)
+    message = message_relance(facture, code, solde, parametres, succession=succession)
     return render_to_string("relances/pdf/relance.html", {
         "cabinet": _cabinet(cabinet),
         "destinataire": _destinataire(destinataire),

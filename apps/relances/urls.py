@@ -26,8 +26,11 @@ urlpatterns = [
     path("factures/<int:pk>/lever-contestation/", views.lever_contestation,
          name="lever_contestation"),
     path("factures/<int:pk>/decider/", views.decider, name="decider"),
+    path("factures/<int:pk>/arreter/", views.arreter, name="arreter"),
+    path("factures/<int:pk>/reprendre/", views.reprendre, name="reprendre"),
     path("factures/<int:pk>/dossier/", views.exporter, name="exporter_dossier"),
     path("appels/<int:pk>/fait/", views.appel_fait, name="appel_fait"),
     path("parametres/", views.parametres, name="parametres"),
     path("parametres/calendrier/", views.calendrier, name="calendrier"),
+    path("parametres/envois/", views.reglages, name="reglages"),
 ]

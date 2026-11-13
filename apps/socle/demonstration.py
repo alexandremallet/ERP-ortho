@@ -204,7 +204,7 @@ def compter() -> dict[str, int]:
     from apps.actes.models import Acte, Visite
     from apps.bilans.models import Bilan
     from apps.documents.models import Document, Envoi
-    from apps.facturation.models import Avoir, Creance, Facture
+    from apps.facturation.models import Creance, Facture
     from apps.ordonnances.models import DemandeMedecin, Ordonnance
     from apps.paiements.models import LigneReleve, Paiement, ReleveBancaire, RemiseCheques
     from apps.referentiels.models import Contact, Lieu, Patient
@@ -224,7 +224,7 @@ def compter() -> dict[str, int]:
         "ordonnances": Ordonnance.objects.count(),
         "demandes aux médecins": DemandeMedecin.objects.count(),
         "factures": Facture.objects.count(),
-        "avoirs": Avoir.objects.count(),
+        "factures annulées": Facture.objects.filter(statut="annulee").count(),
         "créances": Creance.objects.count(),
         "relevés bancaires": ReleveBancaire.objects.count(),
         "lignes de relevé": LigneReleve.objects.count(),
@@ -334,7 +334,7 @@ class _Peuplement:
         self.visite_par_patient()      # J-33 : circuit A
         self.mois_precedent()          # circuit B, deux entités
         self.visite_tilleuls()         # J-24 : C rejeté, D émise, F en brouillon
-        self.visite_domicile_avoir()   # J-20 : F, avoir, bascule
+        self.visite_domicile_bascule()  # J-20 : F, facture annulée, bascule
         self.visite_domicile_appel()   # J-17 : E, médecin injoignable par écrit
         self.facture_mensuelle()       # 1er du mois : facture mensuelle EHPAD + SMR
         self.visite_esad()             # J-10 : accès direct, brouillon sans payeur
@@ -617,9 +617,9 @@ class _Peuplement:
                                  self.u)
         self.a_rejete = ald
 
-    def visite_domicile_avoir(self) -> None:
+    def visite_domicile_bascule(self) -> None:
         """J-20, domicile : facture du montant total (payeur sans coordonnées), puis
-        attestation obtenue, avoir et bascule vers l'Assurance Maladie."""
+        attestation obtenue, facture annulée et bascule vers l'Assurance Maladie."""
         from apps.facturation import services
         from apps.facturation.models import DemandeAttestation
 
@@ -737,7 +737,7 @@ class _Peuplement:
 
         self.acte("P23", self.jour(3), "L6", prescripteur="M2", realisation=Realisation.MANQUE)
         # J-2 : l'attestation de droits du patient facturé en totalité arrive ; la bascule
-        # vers l'Assurance Maladie (avoir) est proposée, en attente de confirmation.
+        # vers l'Assurance Maladie (facture annulée) est proposée, en attente de confirmation.
         from apps.facturation import services as facturation
         from apps.facturation.models import DemandeAttestation
 
@@ -826,7 +826,6 @@ class _Peuplement:
         entretien.executer_tout([
             "apps.paiements.cpam.verifier_creances_cpam",
             "apps.relances.services.ouvrir_taches_decision",
-            "apps.relances.services.alertes_prescription",
             "apps.relances.revue.ouvrir_tache_revue",
             "apps.actes.veille.ouvrir_tache_de_veille",
             "apps.referentiels.coordonnees.verifier_tout",

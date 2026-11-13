@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% load facturation_ecrans %}
+{% block titre %}Annuler la facture {{ facture.numero }}{% endblock %}
+{% block contenu %}
+  {% include "facturation/_onglets.html" %}
+  <h1>Annuler la facture {{ facture.numero }} {% badge_facture facture %}</h1>
+  <dl class="faits groupe-champs">
+    <div><dt>Référence</dt><dd>{{ facture.reference_paiement }}</dd></div>
+    <div class="fait-total"><dt>Montant de la facture</dt><dd>{{ facture.total|euros }}</dd></div>
+    <div><dt>Destinataire</dt><dd>{{ facture.destinataire_nom }}</dd></div>
+    <div><dt>Émise le</dt><dd>{{ facture.date_emission|date:"d/m/Y" }}</dd></div>
+  </dl>
+  {% if erreur %}<p class="alerte-bloc" role="alert"><strong>La facture n'a pas été annulée.</strong> {{ erreur }}</p>{% endif %}
+
+  {% if possible %}
+    <section class="groupe-champs">
+      <h2>Ce qui va se passer</h2>
+      <ol>
+        <li>La facture {{ facture.numero }} est marquée « annulée ». Elle garde son numéro, qui ne sera jamais donné à une autre facture : la suite des numéros reste sans trou.</li>
+        <li>Ses relances s'arrêtent et rien de ce qui n'est pas encore parti ne partira.</li>
+        <li>Ses actes reviennent dans « À facturer » : vous préparez ensuite la bonne facture depuis le tableau, avec un nouveau numéro.</li>
+      </ol>
+      <p class="aide">Rien n'est envoyé au payeur : prévenez-le si la facture lui était déjà parvenue.</p>
+      <form method="post" action="{% url 'facturation:annuler' facture.pk %}">
+        {% csrf_token %}
+        <div class="champ{% if form.motif.errors %} champ-erreur{% endif %}">
+          <label class="libelle" for="{{ form.motif.id_for_label }}">{{ form.motif.label }}</label>
+          {{ form.motif }}
+          <p class="aide">{{ form.motif.help_text }}</p>
+          {% if form.motif.errors %}<ul class="erreurs">{% for e in form.motif.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+        </div>
+        {% include "facturation/_confirmation.html" %}
+        <button type="submit" class="bouton bouton-principal">Annuler la facture</button>
+      </form>
+    </section>
+  {% elif not erreur %}
+    <p class="alerte-bloc">{{ raison }}</p>
+  {% endif %}
+  <p><a class="bouton" href="{% url 'facturation:facture' facture.pk %}">‹ Retour à la facture</a></p>
+{% endblock %}

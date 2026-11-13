@@ -9,10 +9,14 @@ hebdomadaire », §6.7, §7 « Calendrier de relance », « Règles de relance �
 - Relances 1 à 3 : destinataires cochés (payeur ou représentant légal par défaut) et
   canaux choisis → « Préparer » (rien ne part) → aperçu de chaque message → « Valider le
   lot » avec une case de confirmation (``services.valider_lot``).
-- Mise en demeure : hors lot, aperçu de la lettre, case de confirmation dédiée
-  (``valider_mise_en_demeure(confirmation=True)``), avis de réception rattaché.
-- Décisions : contestation, décès, abandon, fin de procédure ; export du dossier (zip).
-- Tâches d'appel ; paramètres des relances (calendrier lisible, textes en ligne).
+- Mise en demeure : hors lot, aperçu de la lettre (refaite à la date du jour, D46), case
+  de confirmation dédiée (``valider_mise_en_demeure(confirmation=True)``), avis de
+  réception rattaché.
+- Rien ne part un jour sans envoi (D41) : la revue affiche la prochaine date possible.
+- Payeur sans e-mail (D44) : saisir ses coordonnées, ou cocher exprès un courrier payant.
+- « Arrêter les relances de cette facture » / « Reprendre les relances » (D43) ;
+  contestation, décès (notaire, D45) ; export du dossier (zip).
+- Tâches d'appel ; paramètres des relances (chaque réglage expliqué avec un exemple).
 
 Toute la logique vient de ``services``, ``revue`` et ``dossier`` : ces vues ne calculent
 rien de métier. Aucune vue de suppression. Aucune donnée clinique affichée. Journaux
@@ -61,16 +65,24 @@ from regles.relances import Canal, CodeEtape
 from . import revue, services
 from .dossier import exporter_dossier
 from .forms import (
+    LIBELLE_ARRET,
     LIBELLE_DECISION,
     LIBELLE_FORCAGE,
     LIBELLE_LOT,
     LIBELLE_MISE_EN_DEMEURE,
+    ArretForm,
     AvisReceptionForm,
     DecisionForm,
     MotifForm,
     NoteAppelForm,
 )
-from .models import ParametresRelances, Relance, StatutRelance, SuiviRecouvrement
+from .models import (
+    NOMS_JOURS,
+    ParametresRelances,
+    Relance,
+    StatutRelance,
+    SuiviRecouvrement,
+)
 
 logger = logging.getLogger("ortho.relances")
 
@@ -121,7 +133,7 @@ def _texte_erreur(erreur: Exception) -> str:
         return "le service d'envoi réel n'est pas configuré : rien n'est parti"
     if isinstance(erreur, ValidationError):
         return " ".join(erreur.messages)
-    return str(erreur)
+    return str(erreur).rstrip(".")  # les écrans ajoutent leur propre ponctuation
 
 
 def _signalements_lisibles(signalements) -> list[str]:
@@ -249,7 +261,10 @@ def _decisions(etat) -> list[dict]:
             contestee=bool(suivi and suivi.contestee),
             decidable=(facture.statut == StatutFacture.ENVOYEE and not (suivi and suivi.decision_finale)
                        and solde_facture(facture) > 0),
+            fin_procedure=bool({"fin_procedure", "decision_a_prendre"} & set(entree["motifs"])),
             url_facture=_url_ou_vide("facturation:facture", facture.pk),
+            url_patient=(_url_ou_vide("referentiels:patient", facture.patient_id) + "#contacts")
+            if "suspendue_deces" in entree["motifs"] and facture.patient_id else "",
         )
         resultat.append(entree)
     return sorted(resultat, key=lambda e: (e["facture"].envoyee_le or e["facture"].cree_le,
@@ -258,7 +273,16 @@ def _decisions(etat) -> list[dict]:
 
 def _contexte_etape_4(etat, *, coches=None) -> dict:
     deverrouillee = etat.releve_importe or etat.force
-    contexte = {"deverrouillee": deverrouillee}
+    envoi_possible, prochain = services.jour_d_envoi(etat.aujourd_hui)
+    contexte = {
+        "deverrouillee": deverrouillee,
+        "jour_sans_envoi": not envoi_possible,
+        "prochain_envoi": prochain,
+        "prochain_envoi_jour": NOMS_JOURS[prochain.weekday()],
+        "message_jour_sans_envoi": "" if envoi_possible else
+        services.message_jour_sans_envoi(etat.aujourd_hui, prochain),
+        "url_retour_revue": url_revue(4, "a-preparer"),
+    }
     if not deverrouillee:
         return contexte
     dues = etat.relances_proposables
@@ -435,13 +459,22 @@ def preparer(request):
         canaux = {ident: request.POST.getlist(f"canal_{facture.pk}_{ident}") for ident in choisis}
         destinataires = [ident if ident == services.ETABLISSEMENT else int(ident)
                          for ident in choisis]
+        sans_email = [d for d in due.destinataires if d.identifiant in choisis and d.sans_email]
         try:
             services.preparer_relance(facture, due.etape.code, destinataires, canaux=canaux,
                                       utilisateur=request.user, generer_pdf=generateur_pdf())
         except services.AucunEnvoiPossible as erreur:
-            detail = "; ".join(_signalements_lisibles(erreur.signalements))
-            erreurs.append(f"Facture {facture.numero} : aucun envoi possible ({detail}). "
-                           "Complétez les coordonnées ou cochez un autre canal.")
+            if sans_email:
+                # D44 : jamais de courrier choisi d'office.
+                erreurs.append(
+                    f"Facture {facture.numero} : rien n'a été préparé, "
+                    f"{sans_email[0].libelle} n'a pas d'adresse e-mail. Saisissez son e-mail "
+                    "ou son numéro de portable sur sa fiche, ou cochez « Envoyer "
+                    "exceptionnellement par courrier (payant) ».")
+            else:
+                detail = "; ".join(_signalements_lisibles(erreur.signalements))
+                erreurs.append(f"Facture {facture.numero} : aucun envoi possible ({detail}). "
+                               "Complétez les coordonnées ou cochez un autre moyen.")
         except (*ERREURS_SERVICE, *ERREURS_PDF) as erreur:
             logger.info("preparation refusee facture=%s motif=%s", facture.pk,
                         type(erreur).__name__)
@@ -562,7 +595,12 @@ def _mise_en_demeure(pk) -> Relance:
 
 def _rendre_mise_en_demeure(request, relance, *, form=None, form_avis=None, erreur="",
                             status=200):
+    envoi_possible, prochain = services.jour_d_envoi()
     return render(request, "relances/mise_en_demeure.html", {
+        "jour_sans_envoi": not envoi_possible,
+        "message_jour_sans_envoi": "" if envoi_possible else
+        services.message_jour_sans_envoi(horloge.aujourdhui(), prochain),
+        "prochain_envoi": prochain,
         "relance": relance,
         "r": _relance_affichable(relance),
         "facture": relance.facture,
@@ -577,7 +615,21 @@ def _rendre_mise_en_demeure(request, relance, *, form=None, form_avis=None, erre
 
 @require_GET
 def mise_en_demeure(request, pk):
-    return _rendre_mise_en_demeure(request, _mise_en_demeure(pk))
+    """Aperçu de la mise en demeure. Décision D46 : une lettre préparée un autre jour est
+    refaite à la date du jour avant d'être montrée (rien ne part)."""
+    relance = _mise_en_demeure(pk)
+    erreur = ""
+    if (relance.statut == StatutRelance.A_CONFIRMER and not relance.validee_le
+            and relance.date_lettre != horloge.aujourdhui() and services.jour_d_envoi()[0]):
+        try:
+            relance = services.redater_mise_en_demeure(relance, request.user,
+                                                       generer_pdf=generateur_pdf())
+        except (*ERREURS_SERVICE, *ERREURS_PDF) as exc:
+            logger.info("mise en demeure non redatee relance=%s motif=%s", relance.pk,
+                        type(exc).__name__)
+            erreur = f"La lettre n'a pas pu être refaite à la date du jour : {_texte_erreur(exc)}."
+        relance = _mise_en_demeure(pk)
+    return _rendre_mise_en_demeure(request, relance, erreur=erreur)
 
 
 @require_POST
@@ -589,8 +641,9 @@ def valider_mise_en_demeure(request, pk):
         return _rendre_mise_en_demeure(request, relance, form=form, status=422,
                                        erreur="Cochez la case de confirmation : rien n'est parti.")
     try:
-        relance = services.valider_mise_en_demeure(relance, request.user, confirmation=True)
-    except ERREURS_SERVICE as erreur:
+        relance = services.valider_mise_en_demeure(relance, request.user, confirmation=True,
+                                                   generer_pdf=generateur_pdf())
+    except (*ERREURS_SERVICE, *ERREURS_PDF) as erreur:
         logger.info("mise en demeure non validee relance=%s motif=%s", relance.pk,
                     type(erreur).__name__)
         return _rendre_mise_en_demeure(request, _mise_en_demeure(pk), status=409,
@@ -598,8 +651,9 @@ def valider_mise_en_demeure(request, pk):
     if relance.statut == StatutRelance.ENVOYEE:
         simule = any(e.simule for e in relance.envois.all())
         suffixe = " (simulation : rien n'a quitté le poste)" if simule else ""
-        messages.success(request, f"Mise en demeure envoyée en recommandé{suffixe}. Numéro de "
-                                  f"suivi : {relance.numero_suivi or 'à venir'}.")
+        messages.success(request, f"Mise en demeure datée du {relance.date_lettre:%d/%m/%Y} "
+                                  f"envoyée en recommandé{suffixe}. Numéro de suivi : "
+                                  f"{relance.numero_suivi or 'à venir'}.")
     else:
         messages.info(request, "Mise en demeure validée : elle partira au retour du réseau.")
     return redirect("relances:mise_en_demeure", pk=relance.pk)
@@ -717,6 +771,58 @@ def decider(request, pk):
     }, status=status)
 
 
+def _retour_sur(request, facture: Facture) -> str:
+    """Retour après un arrêt ou une reprise : la revue si l'on en vient, sinon la facture."""
+    if request.POST.get("retour") == "revue":
+        return url_revue(4, "a-preparer")
+    return _url_ou_vide("facturation:facture", facture.pk) + "#relances"
+
+
+@require_http_methods(["GET", "POST"])
+def arreter(request, pk):
+    """« Arrêter les relances de cette facture » (D43) : motif facultatif, case de
+    confirmation. Réversible par « Reprendre les relances »."""
+    facture = _facture_emise(pk)
+    form = ArretForm(request.POST or None, libelle=LIBELLE_ARRET)
+    status, erreur = 200, ""
+    if request.method == "POST":
+        if not form.is_valid():
+            status = 422
+        else:
+            try:
+                services.arreter_relances(facture, form.cleaned_data["motif"], request.user)
+            except ERREURS_SERVICE as exc:
+                erreur, status = _texte_erreur(exc), 409
+            else:
+                messages.success(request, f"Relances de la facture {facture.numero} arrêtées : "
+                                          "plus rien ne lui sera proposé. Vous pouvez les "
+                                          "reprendre depuis la facture.")
+                return redirect(_retour_sur(request, facture))
+    suivi = SuiviRecouvrement.objects.filter(facture_id=facture.pk).first()
+    return render(request, "relances/arreter.html", {
+        "facture": facture, "form": form, "erreur": erreur, "solde": solde_facture(facture),
+        "deja_arretees": bool(suivi and suivi.decision_finale),
+        "possible": facture.statut == StatutFacture.ENVOYEE and solde_facture(facture) > 0
+        and not (suivi and suivi.decision_finale),
+        "retour": request.GET.get("retour") or request.POST.get("retour", ""),
+        "onglet": "revue",
+    }, status=status)
+
+
+@require_POST
+def reprendre(request, pk):
+    """« Reprendre les relances » : revient sur un arrêt."""
+    facture = _facture_emise(pk)
+    try:
+        services.reprendre_relances(facture, request.user)
+    except ERREURS_SERVICE as erreur:
+        messages.error(request, _texte_erreur(erreur))
+    else:
+        messages.success(request, f"Relances de la facture {facture.numero} reprises : elles "
+                                  "seront proposées dans la revue hebdomadaire, à leur date.")
+    return redirect(_retour_sur(request, facture))
+
+
 @require_POST
 def exporter(request, pk):
     """Télécharge le dossier de recouvrement (zip) : facture, relances, preuves, avis."""
@@ -781,15 +887,44 @@ def lignes_calendrier(calendrier: list) -> list[dict]:
     return lignes
 
 
-def _rendre_parametres(request, *, lignes=None, erreurs=(), status=200):
+# Moyens qu'on peut cocher dans « gratuits » et « rappels » : les envois et l'appel.
+CANAUX_REGLAGES = [c.value for c in Canal if c is not Canal.TACHE_DECISION]
+
+
+def _rendre_parametres(request, *, lignes=None, erreurs=(), erreurs_reglages=(), status=200):
     params = ParametresRelances.charger()
     return render(request, "relances/parametres.html", {
         "parametres": params,
         "lignes": lignes if lignes is not None else lignes_calendrier(params.calendrier),
         "canaux": CANAUX_CALENDRIER,
+        "canaux_reglages": CANAUX_REGLAGES,
+        "jours": list(enumerate(NOMS_JOURS)),
         "erreurs_calendrier": list(erreurs),
+        "erreurs_reglages": list(erreurs_reglages),
         "onglet": "parametres",
     }, status=status)
+
+
+@require_POST
+def reglages(request):
+    """Jours sans envoi, moyens gratuits et moyens des rappels (cases à cocher)."""
+    params = ParametresRelances.charger()
+    jours = sorted({int(j) for j in request.POST.getlist("jours_sans_envoi")
+                    if j.isdigit() and int(j) <= 6})
+    params.jours_sans_envoi = jours
+    params.canaux_gratuits = [c for c in CANAUX_REGLAGES
+                              if c in request.POST.getlist("canaux_gratuits")]
+    params.rappel_canaux = [c for c in CANAUX_REGLAGES
+                            if c in request.POST.getlist("rappel_canaux")]
+    try:
+        with transaction.atomic():
+            params.save()
+            tracer("modification", params, utilisateur=request.user,
+                   champ="jours_sans_envoi,canaux_gratuits,rappel_canaux")
+    except ValidationError as erreur:
+        return _rendre_parametres(request, erreurs_reglages=erreur.messages, status=422)
+    messages.success(request, "Réglages des envois enregistrés.")
+    return redirect(reverse("relances:parametres") + "#envois")
 
 
 @require_GET

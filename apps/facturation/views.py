@@ -5,13 +5,14 @@
 - Brouillon : aperçu fidèle (HTML de ``services.rendre_html``), numéro indicatif, puis
   émission après confirmation explicite (case à cocher, jamais un ``confirm()``).
 - Facture émise : figée ; PDF archivé servi après contrôle d'empreinte ; envoi en deux
-  temps (aperçu du message, puis « Confirmer et envoyer ») ; avoir avec motif et
-  confirmation ; feuille de soins papier d'une facture totale payée.
+  temps (aperçu du message, puis « Confirmer et envoyer ») ; « Annuler la facture »
+  avec motif et confirmation (décision D30 : jamais d'avoir, la facture garde son numéro
+  et ses actes se refacturent) ; feuille de soins papier d'une facture totale payée.
 - Attestations de droits : relance notée, obtenue, non obtenue ; la bascule vers
   l'Assurance Maladie est proposée, jamais automatique.
 - Créances ouvertes (lecture seule) et paramètres de facturation (édition en ligne).
 - Lot 6 : factures d'établissement (lieu en dotation globale, période, mois précédent par
-  défaut) ; leur aperçu, émission, envoi et avoir passent par les mêmes écrans.
+  défaut) ; leur aperçu, émission, envoi et annulation passent par les mêmes écrans.
 
 Toute la logique vient de ``services``, ``creances`` et ``numerotation`` : ces vues ne
 calculent rien. Les actions sensibles sont tracées par les services eux-mêmes ; seules
@@ -54,7 +55,12 @@ from connecteurs.base import ConnecteurReelIndisponible
 from . import etablissements as service_etablissements
 from . import services
 from .creances import abandonner_brouillon, creances_payeur_a_facturer
-from .forms import AvoirForm, ConfirmationForm, FiltreFacturesForm, PeriodeEtablissementForm
+from .forms import (
+    AnnulationForm,
+    ConfirmationForm,
+    FiltreFacturesForm,
+    PeriodeEtablissementForm,
+)
 from .models import (
     Avoir,
     Compteur,
@@ -80,17 +86,18 @@ ZERO = Decimal("0.00")
 
 LIBELLE_EMISSION = (
     "Je confirme l'émission : la facture reçoit son numéro définitif et ne pourra plus "
-    "être modifiée (toute correction passera par un avoir)."
+    "être modifiée (pour la corriger, il faudra l'annuler puis la refaire)."
 )
-LIBELLE_AVOIR = (
-    "Je confirme l'émission d'un avoir du montant total : la facture sera annulée et ses "
-    "actes pourront être facturés de nouveau."
+LIBELLE_ANNULATION = (
+    "Je confirme l'annulation : la facture garde son numéro mais ne vaut plus rien, et "
+    "ses actes reviennent dans « À facturer » pour être facturés de nouveau."
 )
 LIBELLE_BASCULE = (
-    "Je confirme la bascule : un avoir du montant total annule la facture, puis l'acte "
-    "est recalculé avec l'attestation de droits."
+    "Je confirme la bascule : la facture du montant total est annulée, puis l'acte est "
+    "recalculé avec l'attestation de droits."
 )
-STATUTS_MODIFIABLES_PAR_AVOIR = (StatutFacture.EMISE, StatutFacture.ENVOYEE)
+# Une facture émise ou envoyée, sans paiement reçu, peut être annulée (décision D30).
+STATUTS_ANNULABLES = (StatutFacture.EMISE, StatutFacture.ENVOYEE)
 ENVOIS_EN_COURS = (StatutEnvoi.A_CONFIRMER, StatutEnvoi.CONFIRME, StatutEnvoi.EN_ATTENTE_RESEAU)
 
 
@@ -220,8 +227,8 @@ def abandonner(request, pk):
     with transaction.atomic():
         facture = get_object_or_404(Facture, pk=pk)
         if not facture.est_brouillon:
-            messages.error(request, "Seul un brouillon s'abandonne ; une facture émise se "
-                                    "corrige par un avoir.")
+            messages.error(request, "Seul un brouillon s'abandonne ; une facture émise "
+                                    "s'annule puis se refait.")
             return redirect("facturation:facture", pk=facture.pk)
         abandonner_brouillon(facture)
         # DÉCISION PROVISOIRE : abandonner_brouillon ne trace pas ; le changement de
@@ -327,11 +334,19 @@ def _tache_coordonnees(contact) -> Tache | None:
     return Tache.objects.filter(cle=cle_payeur(contact.pk), statut=Tache.Statut.A_FAIRE).first()
 
 
+def _paiement_recu(facture: Facture) -> bool:
+    """Un paiement non annulé est rattaché à la facture : elle ne s'annule pas."""
+    return facture.statut == StatutFacture.PAYEE or Creance.objects.filter(
+        facture_id=facture.pk, allocations__isnull=False,
+        allocations__paiement__annule_le__isnull=True).exists()
+
+
 def _rendre_fiche(request, facture: Facture, *, status: int = 200):
     envois = list(
         services.envois_de(facture).select_related("destinataire").order_by("-cree_le", "-pk")
     )
     destinataire = facture.destinataire
+    paiement_recu = _paiement_recu(facture)
     feuille_soins = facture.type == TypeFacture.TOTAL and (
         facture.statut == StatutFacture.PAYEE or bool(facture.statut_feuille_soins)
     )
@@ -342,14 +357,16 @@ def _rendre_fiche(request, facture: Facture, *, status: int = 200):
         "envois": envois,
         "envoi_en_cours": next((e for e in envois if e.statut in ENVOIS_EN_COURS), None),
         "peut_envoyer": facture.statut in (StatutFacture.EMISE, StatutFacture.ENVOYEE),
-        "peut_avoir": facture.statut in STATUTS_MODIFIABLES_PAR_AVOIR,
+        "peut_annuler": facture.statut in STATUTS_ANNULABLES and not paiement_recu,
+        "paiement_recu": paiement_recu,
         "sans_coordonnees": destinataire is not None and not destinataire.joignable_comme_payeur,
         "tache_coordonnees": _tache_coordonnees(destinataire),
         "url_destinataire": _url_ou_vide("referentiels:contact", destinataire.pk)
         if destinataire else "",
         "url_patient": _url_ou_vide("referentiels:patient", facture.patient_id),
         **_contexte_etablissement(facture),
-        "avoirs": list(facture.avoirs.select_related("document").order_by("pk")),
+        # Pièces d'annulation de l'ancien système (avant D30), consultables seulement.
+        "anciennes_pieces": list(facture.avoirs.select_related("document").order_by("pk")),
         "feuille_soins": feuille_soins,
         "choix_feuille_soins": [
             (StatutFeuilleSoins.A_FAIRE, "À faire"),
@@ -487,38 +504,52 @@ def annuler_envoi(request, pk, envoi_pk):
     return redirect(_url_fiche(facture) + "#envois")
 
 
-# --- Avoir et feuille de soins ------------------------------------------------------------
+# --- Annulation et feuille de soins --------------------------------------------------------
+
+
+def _raison_non_annulable(facture: Facture) -> str:
+    if facture.statut == StatutFacture.ANNULEE:
+        return "Cette facture est déjà annulée."
+    if facture.statut == StatutFacture.PAYEE:
+        return services.MESSAGE_FACTURE_PAYEE
+    if _paiement_recu(facture):
+        return services.MESSAGE_PAIEMENT_RECU
+    return ""
 
 
 @require_http_methods(["GET", "POST"])
-def avoir(request, pk):
+def annuler(request, pk):
+    """« Annuler la facture » (décision D30) : motif obligatoire et case de confirmation.
+    La facture garde son numéro ; ses actes reviennent dans « À facturer »."""
     facture = get_object_or_404(Facture.objects.select_related("patient", "destinataire"), pk=pk)
     if not facture.numero:
-        raise Http404("Un avoir porte sur une facture émise.")
-    form = AvoirForm(request.POST or None, libelle=LIBELLE_AVOIR)
+        raise Http404("Seule une facture émise s'annule ; un brouillon s'abandonne.")
+    form = AnnulationForm(request.POST or None, libelle=LIBELLE_ANNULATION)
     erreur, status = "", 200
     if request.method == "POST":
         if not form.is_valid():
             status = 422
         else:
             try:
-                piece = services.emettre_avoir(facture, form.cleaned_data["motif"],
-                                               request.user, generer_pdf=generateur_pdf())
-            except (services.ErreurFacturation, ValidationError, ValueError,
-                    *ERREURS_PDF) as exc:
-                logger.info("avoir refuse facture=%s motif=%s", facture.pk, type(exc).__name__)
+                services.annuler_facture(facture, form.cleaned_data["motif"], request.user)
+            except (services.ErreurFacturation, ValidationError, ValueError) as exc:
+                logger.info("annulation refusee facture=%s motif=%s", facture.pk,
+                            type(exc).__name__)
                 erreur, status = _message_erreur(exc), 409
                 facture.refresh_from_db()
             else:
-                messages.success(request, f"Avoir {piece.numero} émis : la facture "
-                                          f"{facture.numero} est annulée.")
+                messages.success(request, (
+                    f"Facture {facture.numero} annulée. Ce numéro ne resservira jamais. "
+                    "Ses actes sont de nouveau dans « À facturer » : préparez la nouvelle "
+                    "facture depuis le tableau."))
                 return redirect("facturation:facture", pk=facture.pk)
-    return render(request, "facturation/avoir.html", {
+    raison = _raison_non_annulable(facture)
+    return render(request, "facturation/annuler.html", {
         "facture": facture,
         "form": form,
         "erreur": erreur,
-        "possible": facture.statut in STATUTS_MODIFIABLES_PAR_AVOIR,
-        "numero_indicatif": apercu_suivant(SerieNumero.AVOIR),
+        "possible": not raison,
+        "raison": raison,
         "onglet": "tableau",
     }, status=status)
 
@@ -551,11 +582,11 @@ FILTRES_ATTESTATIONS = {
 
 def facture_a_basculer(demande: DemandeAttestation) -> Facture | None:
     """Facture du montant total, émise ou envoyée et non payée, de l'acte de la demande :
-    celle qu'une bascule vers l'Assurance Maladie annulerait par un avoir."""
+    celle qu'une bascule vers l'Assurance Maladie annulerait."""
     creance = (
         Creance.objects.filter(acte_id=demande.acte_id, debiteur=Debiteur.PAYEUR,
                                facture__type=TypeFacture.TOTAL,
-                               facture__statut__in=STATUTS_MODIFIABLES_PAR_AVOIR)
+                               facture__statut__in=STATUTS_ANNULABLES)
         .select_related("facture").order_by("-pk").first()
     )
     return creance.facture if creance else None
@@ -667,17 +698,16 @@ def bascule(request, pk):
             status = 422
         else:
             try:
-                piece = services.basculer_apres_attestation(demande, request.user,
-                                                            generer_pdf=generateur_pdf())
-            except (services.ErreurFacturation, ValidationError, ValueError,
-                    *ERREURS_PDF) as exc:
+                services.basculer_apres_attestation(demande, request.user)
+            except (services.ErreurFacturation, ValidationError, ValueError) as exc:
                 logger.info("bascule refusee demande=%s motif=%s", demande.pk,
                             type(exc).__name__)
                 erreur, status = _message_erreur(exc), 409
             else:
                 messages.success(request, (
-                    f"Bascule faite : avoir {piece.numero} sur la facture {facture.numero}. "
-                    "Les nouvelles créances de l'acte apparaissent ci-dessous."))
+                    f"Bascule faite : la facture {facture.numero} est annulée (son numéro "
+                    "ne resservira jamais). Les nouvelles sommes à facturer de l'acte "
+                    "apparaissent ci-dessous."))
                 return redirect(reverse("facturation:tableau") + "#a-facturer")
     return render(request, "facturation/bascule.html", {
         "demande": demande,
@@ -755,9 +785,7 @@ def parametres(request):
     return render(request, "facturation/parametres.html", {
         "parametres": ParametresFacturation.charger(),
         "serie_factures_commencee": bool(compteurs.get(SerieNumero.FACTURE)),
-        "serie_avoirs_commencee": bool(compteurs.get(SerieNumero.AVOIR)),
         "prochaine_facture": apercu_suivant(SerieNumero.FACTURE),
-        "prochain_avoir": apercu_suivant(SerieNumero.AVOIR),
         "onglet": "parametres",
     })
 

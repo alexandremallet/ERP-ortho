@@ -8,19 +8,11 @@
 
   <section class="groupe-champs">
     <h2>Numérotation des factures</h2>
-    <p class="rappel">Numérotation continue, sans trou ni réutilisation. Le numéro de départ ne change plus rien une fois la série commencée ; changer le format en cours de série ne change que l'écriture des numéros suivants, la séquence continue.</p>
+    <p class="rappel">Numérotation continue, sans trou ni réutilisation : une facture annulée garde son numéro. Le numéro de départ ne change plus rien une fois la série commencée ; changer le format en cours de série ne change que l'écriture des numéros suivants, la séquence continue.</p>
     {% if serie_factures_commencee %}<p class="alerte-bloc">Série des factures commencée : le numéro de départ n'est plus pris en compte.</p>{% endif %}
     <p>Prochain numéro de facture (indicatif) : <strong>{{ prochaine_facture }}</strong></p>
     {% champ parametres "format_numero" aide="Variables : {annee} et {sequence}, par exemple {annee}-{sequence:04d}." %}
     {% champ parametres "numero_depart" aide="Ne change plus rien une fois la série commencée." %}
-  </section>
-
-  <section class="groupe-champs">
-    <h2>Numérotation des avoirs</h2>
-    {% if serie_avoirs_commencee %}<p class="alerte-bloc">Série des avoirs commencée : le numéro de départ n'est plus pris en compte.</p>{% endif %}
-    <p>Prochain numéro d'avoir (indicatif) : <strong>{{ prochain_avoir }}</strong></p>
-    {% champ parametres "format_numero_avoir" %}
-    {% champ parametres "numero_depart_avoir" aide="Ne change plus rien une fois la série commencée." %}
   </section>
 
   <section class="groupe-champs">

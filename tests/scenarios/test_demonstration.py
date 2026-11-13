@@ -112,7 +112,9 @@ def test_peupler_construit_un_jeu_complet_et_fictif(horloge_fixe):
 
     # Factures à chaque stade, facture mensuelle d'établissement, reprise du classeur.
     assert {"brouillon", "emise", "envoyee", "payee", "annulee"} <= _valeurs(Facture, "statut")
-    assert Avoir.objects.exists()
+    # Décision D30 : jamais d'avoir — la facture fausse est annulée avec son motif.
+    assert not Avoir.objects.exists()
+    assert Facture.objects.filter(statut="annulee").exclude(motif_annulation="").exists()
     assert Relance.objects.filter(statut="envoyee", facture__origine="").exists()
     assert Facture.objects.filter(type=TypeFacture.ETABLISSEMENT, patient__isnull=True).exists()
     assert Facture.objects.filter(type=TypeFacture.ETABLISSEMENT, patient__isnull=False).exists()

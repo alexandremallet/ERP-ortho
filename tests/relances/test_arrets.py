@@ -1,8 +1,10 @@
 """Arrêts et suspensions (brief §6.7 « Arrêts », §7 Règles de relance, règles 2, 3 et 7) :
-paiement, contestation, décès, avoir ; alerte de prescription."""
+paiement, contestation, décès (notaire, D45), facture annulée (D30), avoir hérité ;
+alerte de prescription (fonction gardée, plus appelée : D43)."""
 from datetime import date
 
 import pytest
+from django.urls import reverse
 
 from apps.documents.models import StatutEnvoi
 from apps.facturation import services as facturation
@@ -57,7 +59,7 @@ def test_relance_preparee_puis_contestee_ecartee_du_lot(facture, horloge, utilis
     assert rapport.ecartees == [(relance.pk, "annulee")] and not rapport.envois.envoyes
 
 
-def test_deces_suspend_et_ouvre_une_tache_de_decision(facture, horloge, utilisateur):
+def test_deces_suspend_et_demande_le_notaire(facture, horloge, utilisateur):
     horloge.jour(30)
     relance = _preparer_due(facture, utilisateur)
     patient = facture.patient
@@ -65,17 +67,35 @@ def test_deces_suspend_et_ouvre_une_tache_de_decision(facture, horloge, utilisat
     patient.save()
     relance.refresh_from_db()
     assert relance.statut == StatutRelance.ANNULEE and relance.motif_annulation == "deces"
-    (tache,) = Tache.objects.filter(cle=f"relance:{facture.pk}:deces")
+    (tache,) = Tache.objects.filter(cle=services.cle_notaire(patient.pk))
     assert tache.ouverte and patient.nom not in tache.libelle
+    assert "Renseigner le notaire chargé de la succession" in tache.libelle
+    assert tache.url_cible == reverse("referentiels:patient", args=[patient.pk]) + "#contacts"
     patient.save()  # idempotent
-    assert Tache.objects.filter(cle=f"relance:{facture.pk}:deces").count() == 1
+    assert Tache.objects.filter(cle=services.cle_notaire(patient.pk)).count() == 1
     assert services.relances_dues() == []
     assert [d.motif for d in services.decisions_dues()] == ["suspendue_deces"]
     with pytest.raises(services.EtapeNonDue):
         services.preparer_relance(facture, "relance_1", [facture.destinataire])
 
 
-def test_avoir_annule_les_relances(facture, horloge, utilisateur, faux_pdf):
+def test_facture_annulee_arrete_les_relances(facture, horloge, utilisateur):
+    horloge.jour(30)
+    relance = _preparer_due(facture, utilisateur)
+    facturation.annuler_facture(facture, "Mauvais payeur (fictif)", utilisateur)
+    relance.refresh_from_db()
+    assert relance.statut == StatutRelance.ANNULEE
+    assert relance.motif_annulation == "facture_annulee"
+    assert all(e.statut == StatutEnvoi.ANNULE for e in relance.envois.all())
+    assert services.relances_dues() == []
+    facture.refresh_from_db()
+    assert facture.statut == "annulee" and services.faits_de(facture).basculee_assurance_maladie
+    for n in range(30, 120):
+        horloge.jour(n)
+        assert services.relances_dues() == [] and services.decisions_dues() == []
+
+
+def test_avoir_herite_annule_les_relances(facture, horloge, utilisateur, faux_pdf):
     horloge.jour(30)
     relance = _preparer_due(facture, utilisateur)
     facturation.emettre_avoir(facture, "Bascule vers l'Assurance Maladie", utilisateur,
@@ -130,6 +150,22 @@ def test_hors_ligne_la_relance_attend_le_reseau(facture, horloge, utilisateur, s
     assert relance.envoyee_le.date().isoformat() == "2026-04-03"  # date du départ réel
 
 
+def test_plus_aucune_alerte_de_prescription_n_est_lancee(facture, horloge, traiter_jour,
+                                                         utilisateur):
+    """D43 : la fonction reste, mais ni l'entretien, ni la revue, ni les décisions ne
+    l'appellent : aucune tâche de prescription, même deux ans et demi après."""
+    from django.conf import settings
+
+    from apps.relances import revue
+
+    assert not any("prescription" in f for f in settings.ENTRETIEN_FONCTIONS)
+    horloge.jour(900)
+    services.ouvrir_taches_decision(utilisateur=utilisateur)
+    revue.etat_revue()
+    traiter_jour(facture)
+    assert not Tache.objects.filter(cle=services.cle_prescription(facture.pk)).exists()
+
+
 def test_alerte_de_prescription(facture, utilisateur):
     parametres = ParametresRelances.charger()
     parametres.duree_prescription_jours = 100
@@ -151,6 +187,23 @@ def test_preavis_superieur_a_la_duree_refuse(db):
     parametres.preavis_prescription_jours = 20
     with pytest.raises(ValidationError):
         parametres.save()
+
+
+def test_plusieurs_rappels_mais_un_seul_en_preparation(facture, horloge, utilisateur):
+    from django.db import IntegrityError, transaction
+
+    horloge.jour(30)
+    relance = _preparer_due(facture, utilisateur)
+    instant = horloge.instant
+    for _ in (1, 2):
+        Relance.objects.create(facture=facture, etape="rappel", date_due=relance.date_due,
+                               montant=relance.montant, statut=StatutRelance.ENVOYEE,
+                               envoyee_le=instant)
+    Relance.objects.create(facture=facture, etape="rappel", date_due=relance.date_due,
+                           montant=relance.montant)
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Relance.objects.create(facture=facture, etape="rappel", date_due=relance.date_due,
+                               montant=relance.montant)
 
 
 def test_relances_non_annulees_une_seule_par_etape(facture, horloge, utilisateur):

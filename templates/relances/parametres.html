@@ -4,11 +4,11 @@
 {% block contenu %}
   {% include "paiements/_onglets.html" %}
   <h1>Paramètres des relances</h1>
-  <p class="aide">Ce sont des paramètres, soumis à validation (brief §14) : rien n'est écrit en dur. Hors calendrier, chaque champ s'enregistre seul quand vous le quittez.</p>
+  <p class="aide">Ici se règle la façon dont l'application vous propose de réclamer les factures impayées. Rien ne part jamais sans votre accord : chaque relance vous est d'abord proposée dans la revue hebdomadaire. Hors des tableaux à cases, chaque champ s'enregistre seul quand vous le quittez.</p>
 
   <section class="groupe-champs" id="calendrier" aria-labelledby="titre-calendrier">
-    <h2 id="titre-calendrier">Calendrier de relance</h2>
-    <p class="aide">Jour = nombre de jours après l'envoi de la facture. Les étapes gardent cet ordre, leurs jours sont strictement croissants. L'échéance imprimée sur la facture se règle dans les <a href="{% url 'facturation:parametres' %}">paramètres de facturation</a>.</p>
+    <h2 id="titre-calendrier">Quand relancer</h2>
+    <p class="aide">« Jour » = nombre de jours après l'envoi de la facture. Exemple : relance 1 au jour 30 → une facture envoyée le 2 mars est relancée à partir du 1er avril. Les étapes gardent cet ordre et leurs jours vont en croissant. Après la dernière étape, des rappels réguliers prennent le relais (voir plus bas). L'échéance imprimée sur la facture se règle dans les <a href="{% url 'facturation:parametres' %}">paramètres de facturation</a>.</p>
     {% if erreurs_calendrier %}
       <div class="alerte-bloc" role="alert"><strong>Calendrier non enregistré.</strong>
         <ul class="erreurs">{% for e in erreurs_calendrier %}<li>{{ e }}</li>{% endfor %}</ul></div>
@@ -16,7 +16,7 @@
     <form method="post" action="{% url 'relances:calendrier' %}">
       {% csrf_token %}
       <table class="tableau tableau-calendrier">
-        <thead><tr><th>Étape</th><th>Active</th><th>Jour</th><th>Canaux</th><th>Ton</th></tr></thead>
+        <thead><tr><th>Étape</th><th>Active</th><th>Jour</th><th>Moyens</th><th>Ton</th></tr></thead>
         <tbody>
           {% for l in lignes %}
             <tr>
@@ -35,30 +35,75 @@
           {% endfor %}
         </tbody>
       </table>
+      <p class="aide">Les relances continuent tant que vous ne les arrêtez pas vous-même (bouton « Arrêter les relances de cette facture », sur chaque facture). « Fin de la procédure amiable », si vous l'activez, vous demande seulement de choisir la suite ; elle n'arrête rien d'elle-même.</p>
       <button type="submit" class="bouton bouton-principal">Enregistrer le calendrier</button>
     </form>
   </section>
 
+  <section class="groupe-champs" id="rythme">
+    <h2>Rythme</h2>
+    {% champ parametres "ecart_minimal_jours" aide="Nombre de jours, au moins, entre deux relances d'une même facture. Exemple : 10 → si une relance part le 3 avril, la suivante ne partira pas avant le 13 avril, même si la revue a pris du retard." %}
+    {% champ parametres "rappel_periode_jours" aide="Après la dernière étape du calendrier, un rappel est proposé tous les N jours, sans fin, jusqu'au paiement ou jusqu'à ce que vous arrêtiez les relances. Exemple : 30 → un rappel par mois." %}
+  </section>
+
+  <section class="groupe-champs" id="envois" aria-labelledby="titre-envois">
+    <h2 id="titre-envois">Jours d'envoi et moyens</h2>
+    {% if erreurs_reglages %}
+      <div class="alerte-bloc" role="alert"><strong>Réglages non enregistrés.</strong>
+        <ul class="erreurs">{% for e in erreurs_reglages %}<li>{{ e }}</li>{% endfor %}</ul></div>
+    {% endif %}
+    <form method="post" action="{% url 'relances:reglages' %}">
+      {% csrf_token %}
+      <fieldset class="choix">
+        <legend class="libelle">Jours sans envoi</legend>
+        <p class="aide">Ces jours-là, rien ne part. Exemple : dimanche coché → une relance prévue un dimanche vous est proposée le lundi.</p>
+        {% for numero, nom in jours %}
+          <label class="libelle-case"><input type="checkbox" name="jours_sans_envoi" value="{{ numero }}" {% if numero in parametres.jours_sans_envoi %}checked{% endif %}><span>{{ nom|capfirst }}</span></label>
+        {% endfor %}
+      </fieldset>
+      <fieldset class="choix">
+        <legend class="libelle">Moyens gratuits (pour les petites sommes)</legend>
+        <p class="aide">Sous le montant minimal (plus bas), seuls ces moyens sont utilisés. Exemple : e-mail et appel cochés → une facture de 20 € est relancée par e-mail et par téléphone, jamais par courrier.</p>
+        {% for c in canaux_reglages %}
+          <label class="libelle-case"><input type="checkbox" name="canaux_gratuits" value="{{ c }}" {% if c in parametres.canaux_gratuits %}checked{% endif %}><span>{{ c|libelle_canal }}</span></label>
+        {% endfor %}
+      </fieldset>
+      <fieldset class="choix">
+        <legend class="libelle">Moyens des rappels réguliers</legend>
+        <p class="aide">Comment partent les rappels qui suivent la dernière étape. Exemple : e-mail → un e-mail de rappel par mois.</p>
+        {% for c in canaux_reglages %}
+          <label class="libelle-case"><input type="checkbox" name="rappel_canaux" value="{{ c }}" {% if c in parametres.rappel_canaux %}checked{% endif %}><span>{{ c|libelle_canal }}</span></label>
+        {% endfor %}
+      </fieldset>
+      <button type="submit" class="bouton bouton-principal">Enregistrer ces réglages</button>
+    </form>
+  </section>
+
   <section class="groupe-champs">
-    <h2>Délais et seuils</h2>
-    {% champ parametres "delai_mise_en_demeure_jours" aide="Délai de paiement écrit dans la mise en demeure (15 jours proposés)." %}
-    {% champ parametres "seuil_mise_en_demeure" aide="Sous ce solde, la procédure s'arrête à la relance 3 et propose l'abandon de créance ; un recommandé avec avis de réception est payant. 0 : jamais d'abandon proposé d'office." %}
-    {% champ parametres "ecart_minimal_jours" aide="Une revue en retard n'envoie jamais deux étapes à moins de cet écart." %}
-    {% champ parametres "sms_actif" aide="Option soumise à décision (brief §14) ; texte sans donnée de santé." %}
-    {% champ parametres "duree_prescription_jours" aide="Durée à confirmer pour des soins (brief §7, règle 7)." %}
-    {% champ parametres "preavis_prescription_jours" %}
-    {% champ parametres "telephone_rappel" aide="Numéro cité dans la relance 3 par courrier." %}
+    <h2>Petites sommes et mise en demeure</h2>
+    {% champ parametres "seuil_mise_en_demeure" aide="Sous ce reste à payer, l'application ne propose ni courrier payant ni mise en demeure (lettre recommandée, payante) : seulement les moyens gratuits. Exemple : 25,00 → une facture dont il reste 20 € à payer n'est relancée que par e-mail et par téléphone." %}
+    {% champ parametres "delai_mise_en_demeure_jours" aide="Délai laissé pour payer, écrit dans la mise en demeure, compté à partir du jour où vous l'envoyez. Exemple : 15 → lettre envoyée le 4 mai, paiement attendu au plus tard le 19 mai." %}
+  </section>
+
+  <section class="groupe-champs">
+    <h2>Autres réglages</h2>
+    {% champ parametres "sms_actif" aide="Relancer aussi par SMS quand un numéro de portable est connu. Désactivé tant que le service de SMS n'est pas choisi. Le texte ne contient jamais d'information médicale." %}
+    {% champ parametres "telephone_rappel" aide="Numéro écrit dans la relance 3 par courrier, pour que le payeur puisse vous joindre. Exemple : 06 00 00 00 00." %}
   </section>
 
   <section class="groupe-champs">
     <h2>Textes des messages</h2>
-    <p class="aide">Variables : {reference}, {numero}, {date_facture}, {montant}, {solde}, {deja_regle}, {echeance}, {iban}, {bic}, {ordre_cheque}, {signature}, {telephone} ; mise en demeure : {date_limite}, {delai_jours}, {date_lettre}. La référence « NOM Prénom – n° de facture » est obligatoire. Aucune donnée clinique.</p>
+    <p class="aide">Les mots entre accolades sont remplacés automatiquement : {reference} (« NOM Prénom – n° de facture », obligatoire), {numero}, {date_facture}, {montant}, {solde} (reste à payer), {deja_regle}, {echeance}, {iban}, {bic}, {ordre_cheque}, {signature}, {telephone} ; pour la mise en demeure : {date_limite}, {delai_jours}, {date_lettre}. Aucune information médicale.</p>
     {% champ parametres "objet_relance_1" %}
     {% champ parametres "corps_relance_1" %}
     {% champ parametres "objet_relance_2" %}
     {% champ parametres "corps_relance_2" %}
     {% champ parametres "objet_relance_3" %}
     {% champ parametres "corps_relance_3" %}
+    {% champ parametres "objet_rappel" aide="Rappels réguliers, après la dernière étape." %}
+    {% champ parametres "corps_rappel" %}
+    {% champ parametres "objet_succession" aide="Après un décès, les relances vont au notaire chargé de la succession, avec ce texte." %}
+    {% champ parametres "corps_succession" %}
     {% champ parametres "objet_mise_en_demeure" %}
     {% champ parametres "corps_mise_en_demeure" %}
     {% champ parametres "suite_mise_en_demeure" %}

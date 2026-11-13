@@ -3,7 +3,9 @@
 - ``Creance`` : somme attendue de la CPAM, d'un payeur ou d'un établissement pour un
   acte, facturée ou non. Créée et tenue à jour par ``creances.synchroniser_creances``.
 - ``Facture`` / ``LigneFacture`` : brouillon sans numéro, puis facture émise, figée
-  (numéro, PDF archivé avec son empreinte). Toute correction passe par un ``Avoir``.
+  (numéro, PDF archivé avec son empreinte). Une facture fausse est annulée (elle garde
+  son numéro, qui ne resservira jamais) puis refaite (décision D30 : jamais d'avoir).
+  ``Avoir`` est un modèle hérité : il ne sert plus qu'à consulter les avoirs anciens.
 - ``DemandeAttestation`` : suivie en parallèle d'un acte facturé en totalité (circuit F).
 - ``ParametresFacturation`` et ``Compteur`` : formats, délais, textes et séries de
   numéros ; aucune de ces valeurs n'est écrite en dur ailleurs.
@@ -38,7 +40,8 @@ def _montant(verbose_name, **kwargs):
 
 
 class ContenuFige(ValidationError):
-    """Une facture émise, ses lignes et un avoir ne se modifient plus (brief §7 Factures, règle 2)."""
+    """Une facture émise, ses lignes et un avoir (hérité) ne se modifient plus (brief §7
+    Factures, règle 2)."""
 
 
 # --- Validation des paramètres -----------------------------------------------------
@@ -264,6 +267,7 @@ class StatutFeuilleSoins(models.TextChoices):
 # Seuls ces champs évoluent encore sur une facture émise (suivi).
 CHAMPS_SUIVI_FACTURE = frozenset({
     "statut", "statut_feuille_soins", "envoyee_le", "payee_le", "annulee_le", "modifie_le",
+    "motif_annulation", "annulee_par", "annulee_par_id",
 })
 
 
@@ -330,6 +334,12 @@ class Facture(SansSuppression):
     envoyee_le = models.DateTimeField("envoyée le", null=True, blank=True)
     payee_le = models.DateTimeField("payée le", null=True, blank=True)
     annulee_le = models.DateTimeField("annulée le", null=True, blank=True)
+    # Annulation d'une facture fausse (décision D30) : motif et auteur. Le numéro reste.
+    motif_annulation = models.TextField("motif de l'annulation", blank=True)
+    annulee_par = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+",
+        null=True, blank=True, verbose_name="annulée par",
+    )
     # Reprise du classeur de suivi (lot 4, annexe F) : origine, clé d'idempotence (empreinte
     # SHA-256 de « patient normalisé | date | montant | rang », sans nom en clair) et note
     # de reprise (valeurs interprétées, jamais le texte brut des cellules).
@@ -418,7 +428,8 @@ class Facture(SansSuppression):
                 ]
                 if modifies:
                     raise ContenuFige(
-                        "Une facture émise ne se modifie plus : elle se corrige par un avoir."
+                        "Une facture émise ne se modifie plus : pour la corriger, "
+                        "annulez-la puis refaites-la."
                     )
         super().save(*args, **kwargs)
 
@@ -485,7 +496,10 @@ class LigneFacture(SansSuppression):
 
 
 class Avoir(SansSuppression):
-    """Avoir du montant total d'une facture émise (brief §6.8, §7 Factures, règle 2). Figé."""
+    """HÉRITÉ (décision D30 : jamais d'avoir). Avoir du montant total d'une facture émise,
+    tel qu'en émettaient les premières versions. Figé ; conservé pour consulter les avoirs
+    existants (rien ne se supprime). Aucun écran ni service n'en crée plus : une facture
+    fausse s'annule par ``services.annuler_facture``."""
 
     numero = models.CharField("numéro", max_length=40, unique=True)
     facture = models.ForeignKey(Facture, on_delete=models.PROTECT, related_name="avoirs")
@@ -536,7 +550,7 @@ class StatutCreance(models.TextChoices):
 
 class Creance(SansSuppression):
     """Somme attendue d'un débiteur pour un acte (brief §6.6, §8). Ne se supprime pas :
-    elle se solde, s'annule (avoir, circuit modifié) ou s'abandonne avec un motif."""
+    elle se solde, s'annule (facture annulée, circuit modifié) ou s'abandonne avec un motif."""
 
     debiteur = models.CharField("débiteur", max_length=15, choices=Debiteur.choices)
     patient = models.ForeignKey(Patient, on_delete=models.PROTECT, related_name="creances")

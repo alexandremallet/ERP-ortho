@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load facturation_ecrans %}
+{% load facturation_ecrans relances_ecrans %}
 {% block titre %}Facture {{ facture.numero }}{% endblock %}
 {% block contenu %}
   {% include "facturation/_onglets.html" %}
@@ -23,7 +23,11 @@
     <p class="actions-fiche">
       {% if facture.document_id %}<a class="bouton bouton-principal" href="{% url 'facturation:pdf' facture.pk %}" target="_blank" rel="noopener">Ouvrir le PDF</a>{% endif %}
     </p>
-    <p class="rappel">Facture figée : toute correction passe par un avoir.</p>
+    {% if facture.statut == "annulee" %}
+      <p class="alerte-bloc" role="status"><strong>Facture annulée</strong>{% if facture.annulee_le %} le {{ facture.annulee_le|date:"d/m/Y" }}{% endif %}{% if facture.motif_annulation %} — motif : {{ facture.motif_annulation }}{% endif %}. Son numéro ne resservira jamais ; ses actes se facturent sur une nouvelle facture.</p>
+    {% else %}
+      <p class="rappel">Facture figée : pour la corriger, annulez-la puis refaites-la.</p>
+    {% endif %}
   </header>
 
   <section class="groupe-champs" aria-labelledby="titre-lignes">
@@ -115,21 +119,22 @@
     </section>
   {% endif %}
 
-  <section class="groupe-champs" id="avoir" aria-labelledby="titre-avoir">
-    <h2 id="titre-avoir">Avoir</h2>
-    {% for a in avoirs %}
-      <p>Avoir <strong>{{ a.numero }}</strong> du {{ a.date_emission|date:"d/m/Y" }} — {{ a.montant|euros }}. Motif : {{ a.motif }}
-        {% if a.document_id %}<a class="bouton" href="{% url 'facturation:pdf_avoir' a.pk %}" target="_blank" rel="noopener">Ouvrir le PDF de l'avoir</a>{% endif %}</p>
-    {% empty %}
-      {% if peut_avoir %}
-        <p>Pour corriger cette facture, émettez un avoir du montant total : la facture est annulée et ses actes peuvent être facturés de nouveau.</p>
-        <a class="bouton" href="{% url 'facturation:avoir' facture.pk %}">Émettre un avoir…</a>
-      {% elif facture.statut == "payee" %}
-        <p class="vide">Facture payée : un avoir ne s'émet que sur une facture émise ou envoyée, non payée.</p>
-      {% else %}
-        <p class="vide">Aucun avoir.</p>
-      {% endif %}
+  {% bloc_relances facture %}
+
+  <section class="groupe-champs" id="annulation" aria-labelledby="titre-annulation">
+    <h2 id="titre-annulation">Corriger une erreur</h2>
+    {% for a in anciennes_pieces %}
+      <p>Annulée par la pièce <strong>{{ a.numero }}</strong> du {{ a.date_emission|date:"d/m/Y" }} (ancien système) — {{ a.montant|euros }}. Motif : {{ a.motif }}
+        {% if a.document_id %}<a class="bouton" href="{% url 'facturation:pdf_avoir' a.pk %}" target="_blank" rel="noopener">Ouvrir cette pièce (PDF)</a>{% endif %}</p>
     {% endfor %}
+    {% if peut_annuler %}
+      <p>Une erreur sur cette facture ? Annulez-la : elle garde son numéro (il ne resservira jamais), ne vaut plus rien, et ses actes reviennent dans « À facturer » pour une nouvelle facture.</p>
+      <a class="bouton" href="{% url 'facturation:annuler' facture.pk %}">Annuler la facture…</a>
+    {% elif facture.statut == "annulee" %}
+      <p class="vide">Facture annulée : rien d'autre à faire ici.</p>
+    {% elif paiement_recu %}
+      <p class="vide">Un paiement est enregistré sur cette facture : pour l'annuler, il faudrait d'abord annuler le paiement.</p>
+    {% endif %}
   </section>
 
   {% if actes %}

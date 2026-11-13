@@ -8,6 +8,8 @@ CHAMPS_PARAMETRES = (
     "objet_relance_1", "corps_relance_1", "objet_relance_2", "corps_relance_2",
     "objet_relance_3", "corps_relance_3", "objet_mise_en_demeure", "corps_mise_en_demeure",
     "suite_mise_en_demeure", "corps_copie_mise_en_demeure", "texte_sms",
+    "rappel_periode_jours", "objet_rappel", "corps_rappel", "objet_succession",
+    "corps_succession",
 )
 IMPORTANTS_PARAMETRES = (
     "calendrier", "delai_mise_en_demeure_jours", "telephone_rappel",

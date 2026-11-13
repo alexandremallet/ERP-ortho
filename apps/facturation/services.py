@@ -7,7 +7,12 @@ Cycle d'une facture :
     preparer_envoi()       → Envoi a_confirmer (rien ne part)
     envoyer()              → envoyee     après confirmation ; J0 des relances (lot 4)
     facture_payee()        → payee       appelée par le rapprochement (lot 4)
-    emettre_avoir()        → annulee     seule correction possible d'une facture émise
+    annuler_facture()      → annulee     seule correction d'une facture émise (décision
+                                         D30) : elle garde son numéro, ses actes se
+                                         refacturent sous un NOUVEAU numéro
+
+``emettre_avoir`` est hérité (D30 : jamais d'avoir) : plus aucun écran ni service ne
+l'appelle ; il reste pour les jeux de démonstration qui en émettent encore.
 
 Ce module ne contient aucune règle de calcul : les montants viennent des actes
 (``apps.actes``, ``regles/``) ; seule la répartition du déplacement entre les lignes IF
@@ -716,7 +721,7 @@ def synchroniser_envois() -> int:
     return n
 
 
-# --- Avoir ---------------------------------------------------------------------------
+# --- Annulation (décision D30) et avoir hérité -------------------------------------------
 
 
 def rendre_html_avoir(avoir: Avoir) -> str:
@@ -741,7 +746,11 @@ def _recalculer_et_resynchroniser(ids_actes: list[int]) -> None:
 
 def emettre_avoir(facture: Facture, motif: str, utilisateur, *,
                   generer_pdf: GenerateurPDF | None = None) -> Avoir:
-    """Avoir du montant total : la facture est annulée, ses créances aussi, ses actes
+    """HÉRITÉ (décision D30 : jamais d'avoir) : n'est plus appelé par aucun écran ni
+    service ; conservé pour les jeux de démonstration qui en émettent encore. Utiliser
+    ``annuler_facture``.
+
+    Avoir du montant total : la facture est annulée, ses créances aussi, ses actes
     sont dé-figés, recalculés et peuvent être refacturés. Une seule transaction."""
     if utilisateur is None:
         raise ValueError("Un avoir s'émet par un utilisateur identifié.")
@@ -796,6 +805,85 @@ def emettre_avoir(facture: Facture, motif: str, utilisateur, *,
     return avoir
 
 
+MESSAGE_FACTURE_PAYEE = "Cette facture est payée : il faudrait d'abord annuler le paiement."
+MESSAGE_PAIEMENT_RECU = ("Un paiement est déjà enregistré sur cette facture : il faudrait "
+                         "d'abord annuler ce paiement.")
+
+
+def _arreter_envois_de_la_facture(facture: Facture, utilisateur) -> int:
+    """Envois de la facture pas encore partis : annulés (rien ne part plus)."""
+    n = 0
+    for envoi in envois_de(facture).filter(statut__in=_ENVOIS_EN_COURS):
+        try:
+            service_envois.annuler(envoi, utilisateur)
+        except service_envois.TransitionInterdite:
+            continue  # parti ou en échec entre-temps
+        n += 1
+    return n
+
+
+def annuler_facture(facture: Facture, motif: str, utilisateur) -> Facture:
+    """Annule une facture fausse, pour la refaire (décision D30 : jamais d'avoir).
+
+    La facture garde son numéro, qui ne resservira jamais (aucun trou dans la série) ;
+    elle passe « annulée », avec la date, l'auteur et le motif. Ses créances passent
+    « annulées » avec le motif ; ses actes sont dé-figés, recalculés, et leurs créances
+    renaissent : ils se refacturent sous un nouveau numéro. Les envois non partis de la
+    facture sont annulés et le signal ``facture_annulee`` arrête ses relances. Aucune
+    pièce n'est produite, aucun numéro consommé, rien n'est envoyé. Une seule transaction.
+
+    Refusée sur une facture payée, ou qui a reçu un paiement (il faudrait d'abord annuler
+    le paiement), et sur un brouillon (il s'abandonne).
+    """
+    from .signals import facture_annulee
+
+    if utilisateur is None:
+        raise ValueError("Une facture s'annule par un utilisateur identifié.")
+    motif = (motif or "").strip()
+    if not motif:
+        raise ValueError("Le motif de l'annulation est obligatoire.")
+    with transaction.atomic():
+        facture = Facture.objects.select_for_update().select_related("patient").get(
+            pk=facture.pk)
+        if facture.statut == StatutFacture.PAYEE:
+            raise TransitionInterdite(MESSAGE_FACTURE_PAYEE)
+        if facture.statut == StatutFacture.ANNULEE:
+            raise TransitionInterdite("Cette facture est déjà annulée.")
+        if facture.statut not in (StatutFacture.EMISE, StatutFacture.ENVOYEE):
+            raise TransitionInterdite("Seule une facture émise s'annule ; un brouillon "
+                                      "s'abandonne.")
+        if Creance.objects.filter(facture_id=facture.pk, allocations__isnull=False,
+                                  allocations__paiement__annule_le__isnull=True).exists():
+            raise TransitionInterdite(MESSAGE_PAIEMENT_RECU)
+        instant = horloge.maintenant()
+        facture.statut = StatutFacture.ANNULEE
+        facture.annulee_le = instant
+        facture.annulee_par = utilisateur
+        facture.motif_annulation = motif
+        facture.save(update_fields=["statut", "annulee_le", "annulee_par", "motif_annulation",
+                                    "modifie_le"])
+        ids_actes = []
+        for creance in facture.creances.all():
+            if creance.acte_id is not None:
+                ids_actes.append(creance.acte_id)
+            if creance.statut == StatutCreance.OUVERTE:
+                creance.statut = StatutCreance.ANNULEE
+                creance.motif = f"Facture {facture.numero} annulée : {motif}"[:300]
+                creance.close_le = instant
+                creance.save(update_fields=["statut", "motif", "close_le", "modifie_le"])
+        taches.clore(cle_tache_feuille_soins(facture.pk), statut=Tache.Statut.ANNULEE,
+                     utilisateur=utilisateur)
+        envois_annules = _arreter_envois_de_la_facture(facture, utilisateur)
+        Acte.objects.filter(pk__in=ids_actes).update(fige_le=None)
+        # Journal : identifiants et montants, jamais le texte du motif.
+        tracer("facture_annulee", facture, utilisateur=utilisateur, numero=facture.numero,
+               total=facture.total, actes=ids_actes, envois_annules=envois_annules)
+        _recalculer_et_resynchroniser(ids_actes)
+        facture_annulee.send(sender=Facture, facture=facture, utilisateur=utilisateur)
+    logger.info("facture annulee id=%s", facture.pk)
+    return facture
+
+
 # --- Attestation de droits (§6.5) -------------------------------------------------------
 
 
@@ -804,7 +892,8 @@ class ResultatBascule:
     """Issue de la réception d'une attestation de droits.
 
     ``bascule_possible`` : l'acte est sur une facture totale émise non payée ; la bascule
-    vers l'Assurance Maladie (avoir puis nouvelle facturation) attend une confirmation
+    vers l'Assurance Maladie (annulation de la facture, puis nouvelle facturation) attend
+    une confirmation
     (``basculer_apres_attestation``). ``circuit`` : circuit actuel de l'acte.
     """
 
@@ -865,7 +954,8 @@ def attestation_obtenue(demande: DemandeAttestation, utilisateur) -> ResultatBas
     - acte facturé non payé : rien d'automatique ; la bascule est proposée ;
     - acte facturé et payé : rien, pas de bascule proposée.
 
-    # DÉCISION PROVISOIRE : règle « à confirmer » du brief §14 (bascule avec avoir).
+    # DÉCISION PROVISOIRE : règle « à confirmer » du brief §14 (bascule par annulation de
+    # la facture totale, décision D30).
     """
     with transaction.atomic():
         demande = DemandeAttestation.objects.select_for_update().get(pk=demande.pk)
@@ -891,9 +981,11 @@ def attestation_obtenue(demande: DemandeAttestation, utilisateur) -> ResultatBas
 
 
 def basculer_apres_attestation(demande: DemandeAttestation, utilisateur, *,
-                               generer_pdf: GenerateurPDF | None = None) -> Avoir:
-    """Exécute la bascule proposée : avoir sur la facture totale, recalcul de l'acte
-    (attestation présente), nouvelles créances. # DÉCISION PROVISOIRE (brief §14)."""
+                               generer_pdf: GenerateurPDF | None = None) -> Facture:
+    """Exécute la bascule proposée : la facture totale est annulée (décision D30, jamais
+    d'avoir), l'acte recalculé (attestation présente), ses nouvelles créances créées. Rend
+    la facture annulée. ``generer_pdf`` n'est plus utilisé (aucune pièce produite), gardé
+    pour les appels existants. # DÉCISION PROVISOIRE (brief §14)."""
     demande = DemandeAttestation.objects.get(pk=demande.pk)
     if demande.statut != StatutAttestation.OBTENUE:
         raise TransitionInterdite("L'attestation n'est pas notée comme obtenue.")
@@ -905,8 +997,8 @@ def basculer_apres_attestation(demande: DemandeAttestation, utilisateur, *,
         raise TransitionInterdite("Seule une facture du montant total se bascule.")
     if not acte.attestation_droits:
         raise TransitionInterdite("L'attestation n'est pas enregistrée sur l'acte.")
-    return emettre_avoir(facture, "Attestation de droits obtenue : bascule vers l'Assurance "
-                         "Maladie", utilisateur, generer_pdf=generer_pdf)
+    return annuler_facture(facture, "Attestation de droits obtenue : bascule vers "
+                           "l'Assurance Maladie", utilisateur)
 
 
 # --- Paiement et feuille de soins papier ------------------------------------------------

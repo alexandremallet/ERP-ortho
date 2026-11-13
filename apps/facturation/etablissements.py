@@ -9,7 +9,7 @@ factures :
 
     actes_a_facturer(lieu, debut, fin)                 lecture seule
     preparer_brouillons_etablissement(lieu, debut, fin) brouillons sans numéro, idempotent
-    services.emettre / services.emettre_avoir          numéro de la série commune, figement
+    services.emettre / services.annuler_facture       numéro commun, figement ; annulation
     preparer_envoi_etablissement(facture)              Envoi « a_confirmer » ou tâche
     services.envoyer                                   seul départ, après confirmation
 

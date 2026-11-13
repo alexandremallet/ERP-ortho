@@ -5,6 +5,7 @@ import html
 import re
 
 import pytest
+from django.urls import reverse
 
 from apps.documents.models import CanalEnvoi, Envoi, StatutEnvoi
 from apps.facturation.messages import date_fr, euros
@@ -235,10 +236,17 @@ def test_aucun_destinataire_joignable_rien_n_est_cree(facture, horloge, creer_co
 def test_payeur_sans_email_courrier_au_choix(ancre, creer_acte, creer_patient, creer_contact,
                                             emettre_et_envoyer, horloge, pdf_relances,
                                             utilisateur):
+    """D44 : sans e-mail, rien n'est envoyé d'office ; le courrier (payant) se choisit
+    exprès, à part (``sans_email``, ``courrier_possible``)."""
     facture = emettre_et_envoyer(creer_acte(creer_patient(payeur=creer_contact(email=False))))
     horloge.jour(30)
     (propose,) = _due(facture).destinataires
-    assert propose.canaux_possibles == () and propose.autres_canaux == ("courrier_simple",)
+    assert propose.canaux_possibles == () and propose.autres_canaux == ()
+    assert propose.sans_email and propose.courrier_possible and propose.coche
+    assert propose.url_fiche == reverse("referentiels:contact", args=[facture.destinataire_id])
+    with pytest.raises(services.AucunEnvoiPossible):  # jamais de courrier d'office
+        services.preparer_relance(facture, "relance_1", [facture.destinataire])
+    assert not Relance.objects.exists()
     with pytest.raises(ValueError):  # le recommandé est réservé à la mise en demeure
         services.preparer_relance(facture, "relance_1", [facture.destinataire],
                                   canaux=["recommande_ar"])

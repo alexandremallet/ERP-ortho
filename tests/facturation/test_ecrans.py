@@ -97,7 +97,8 @@ def test_toutes_les_pages_exigent_une_session(client, utilisateur, acte_d, acte_
         ("get", reverse("facturation:envoi", args=[facture.pk, envoi.pk])),
         ("post", reverse("facturation:confirmer_envoi", args=[facture.pk, envoi.pk])),
         ("post", reverse("facturation:annuler_envoi", args=[facture.pk, envoi.pk])),
-        ("post", reverse("facturation:avoir", args=[facture.pk])),
+        ("post", reverse("facturation:annuler", args=[facture.pk])),
+        ("post", reverse("facturation:avoir", args=[facture.pk])),  # ancienne adresse
         ("post", reverse("facturation:feuille_soins", args=[facture.pk])),
         ("get", reverse("facturation:pdf_avoir", args=[1])),
         ("get", reverse("facturation:attestations")),
@@ -121,7 +122,8 @@ def test_toutes_les_pages_exigent_une_session(client, utilisateur, acte_d, acte_
     envoi.refresh_from_db()
     demande.refresh_from_db()
     assert brouillon.statut == StatutFacture.BROUILLON and brouillon.numero == ""
-    assert facture.statut == StatutFacture.EMISE and not Avoir.objects.exists()
+    assert facture.statut == StatutFacture.EMISE and not facture.motif_annulation
+    assert not Avoir.objects.exists()
     assert envoi.statut == StatutEnvoi.A_CONFIRMER
     assert demande.statut == StatutAttestation.DEMANDEE
 
@@ -197,7 +199,8 @@ def test_parcours_ticket_moderateur(connecte, acte_d, generateur):  # noqa: F811
     assert facture.numero == "2026-0001" and facture.statut == StatutFacture.EMISE
     fiche = _page(connecte, url)
     assert _reference(patient, "2026-0001") in fiche
-    assert "Facture figée : toute correction passe par un avoir" in fiche
+    assert "Facture figée : pour la corriger, annulez-la puis refaites-la" in fiche
+    assert "Annuler la facture…" in fiche
     assert "Ouvrir le PDF" in fiche and reverse("facturation:pdf", args=[facture.pk]) in fiche
     assert "35,35" in fiche and "01/04/2026" in fiche
     assert Journal.objects.filter(action="emission_facture").count() == 1  # pas de doublon
@@ -461,55 +464,101 @@ def test_pdf_altere_erreur_claire_sans_telechargement(connecte, acte_d, utilisat
     assert absent.status_code == 409 and "introuvable" in absent.content.decode()
 
 
-# --- Avoir et feuille de soins ------------------------------------------------------------
+# --- Annulation (décision D30 : jamais d'avoir) et feuille de soins ------------------------
+
+# Le mot « avoir » (une pièce comptable) ne doit plus apparaître à l'écran ; « savoir »,
+# « pouvoir »… ne comptent pas.
+MOT_AVOIR = re.compile(r"(?<![a-zà-ÿ])avoirs?(?![a-zà-ÿ])", re.I)
 
 
-def test_avoir_motif_et_confirmation_obligatoires(connecte, acte_d, utilisateur,  # noqa: F811
-                                                  faux_pdf):
+def _texte_visible(page: str) -> str:
+    """Le texte de la page, sans balises, scripts ni attributs (adresses comprises)."""
+    page = re.sub(r"<(script|style)\b.*?</\1>", " ", page, flags=re.S | re.I)
+    return html_lib.unescape(re.sub(r"<[^>]+>", " ", page))
+
+
+def test_annuler_la_facture_motif_et_confirmation_obligatoires(connecte, acte_d, utilisateur,  # noqa: F811
+                                                               faux_pdf):
     facture = _emettre(acte_d, utilisateur, faux_pdf)
-    url = reverse("facturation:avoir", args=[facture.pk])
+    url = reverse("facturation:annuler", args=[facture.pk])
+    # L'ancienne adresse mène au même écran.
+    assert "Annuler la facture" in _page(connecte, reverse("facturation:avoir",
+                                                            args=[facture.pk]))
     page = _page(connecte, url)
     assert 'name="motif"' in page and 'name="confirmation"' in page
+    assert "Annuler la facture" in page and not MOT_AVOIR.search(_texte_visible(page))
 
     sans_motif = connecte.post(url, {**CONFIRME, "motif": "   "})
     assert sans_motif.status_code == 422
-    assert "Le motif de l" in sans_motif.content.decode()
+    assert "Indiquez pourquoi vous annulez la facture" in html_lib.unescape(
+        sans_motif.content.decode())
     sans_confirmation = connecte.post(url, {"motif": "Erreur de payeur (fictif)"})
     assert sans_confirmation.status_code == 422
-    assert not Avoir.objects.exists()
     facture.refresh_from_db()
     assert facture.statut == StatutFacture.EMISE
 
+    appels = faux_pdf.appels
     reponse = connecte.post(url, {**CONFIRME, "motif": "Erreur de payeur (fictif)"})
     assert reponse.status_code == 302
-    avoir = Avoir.objects.get(facture=facture)
     facture.refresh_from_db()
-    assert facture.statut == StatutFacture.ANNULEE
+    assert facture.statut == StatutFacture.ANNULEE and facture.numero == "2026-0001"
+    assert facture.motif_annulation == "Erreur de payeur (fictif)"
+    assert facture.annulee_par == utilisateur
+    assert not Avoir.objects.exists() and faux_pdf.appels == appels  # aucune pièce produite
+    assert not Compteur.objects.filter(serie="avoir").exists()
     fiche = _page(connecte, reverse("facturation:facture", args=[facture.pk]))
-    assert "Annulée" in fiche and avoir.numero in fiche and "Erreur de payeur (fictif)" in fiche
-    assert reverse("facturation:pdf_avoir", args=[avoir.pk]) in fiche
+    assert "Facture annulée" in fiche and "Erreur de payeur (fictif)" in fiche
     assert "Préparer l" not in fiche  # une facture annulée ne s'envoie plus
-    pdf = connecte.get(reverse("facturation:pdf_avoir", args=[avoir.pk]))
-    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-")
-    assert Journal.objects.filter(action="emission_avoir").count() == 1
-    # Les actes reviennent dans « À facturer ».
-    assert acte_d.patient.reference in re.search(
-        r'id="a-facturer".*?</section>', _page(connecte, reverse("facturation:tableau")),
-        re.S).group(0)
+    assert not MOT_AVOIR.search(_texte_visible(fiche))
+    assert Journal.objects.filter(action="facture_annulee", objet_id=facture.pk).count() == 1
+    # Les actes reviennent dans « À facturer » et se refacturent sous un NOUVEAU numéro.
+    tableau = _page(connecte, reverse("facturation:tableau"))
+    assert acte_d.patient.reference in re.search(r'id="a-facturer".*?</section>', tableau,
+                                                 re.S).group(0)
+    assert not MOT_AVOIR.search(_texte_visible(tableau))
+    nouvelle = _emettre(acte_d, utilisateur, faux_pdf)
+    assert nouvelle.numero == "2026-0002" and nouvelle.total == D("35.35")
 
 
-def test_avoir_refuse_sur_facture_payee(connecte, acte_d, utilisateur, faux_pdf):  # noqa: F811
+def test_annulation_refusee_sur_facture_payee(connecte, acte_d, utilisateur, faux_pdf):  # noqa: F811
     facture = _emettre(acte_d, utilisateur, faux_pdf)
     facture_payee(facture)
-    url = reverse("facturation:avoir", args=[facture.pk])
-    page = _page(connecte, url)
-    assert "non payée" in page and 'name="motif"' not in page
+    url = reverse("facturation:annuler", args=[facture.pk])
+    page = html_lib.unescape(_page(connecte, url))
+    assert "Cette facture est payée : il faudrait d'abord annuler le paiement" in page
+    assert 'name="motif"' not in page
     reponse = connecte.post(url, {**CONFIRME, "motif": "fictif"})
     assert reponse.status_code == 409
-    assert "non payée" in reponse.content.decode()
-    assert not Avoir.objects.exists()
-    fiche = _page(connecte, reverse("facturation:facture", args=[facture.pk]))
-    assert "un avoir ne s" in fiche.lower().replace("&#x27;", "'")
+    assert "il faudrait d'abord annuler le paiement" in html_lib.unescape(
+        reponse.content.decode())
+    facture.refresh_from_db()
+    assert facture.statut == StatutFacture.PAYEE
+    fiche = html_lib.unescape(_page(connecte, reverse("facturation:facture", args=[facture.pk])))
+    assert "il faudrait d'abord annuler le paiement" in fiche
+    assert "Annuler la facture…" not in fiche
+
+
+def test_pages_de_facturation_sans_le_mot_avoir(connecte, acte_d, acte_f, utilisateur,  # noqa: F811
+                                                faux_pdf):
+    facture = _emettre(acte_d, utilisateur, faux_pdf)
+    totale = _emettre(acte_f, utilisateur, faux_pdf)
+    demande = DemandeAttestation.objects.get(acte=acte_f)
+    connecte.post(reverse("facturation:attestation_obtenue", args=[demande.pk]))
+    urls = [
+        reverse("facturation:tableau"),
+        reverse("facturation:facture", args=[facture.pk]),
+        reverse("facturation:facture", args=[totale.pk]),
+        reverse("facturation:annuler", args=[facture.pk]),
+        reverse("facturation:bascule", args=[demande.pk]),
+        reverse("facturation:attestations") + "?statut=toutes",
+        reverse("facturation:creances"),
+        reverse("facturation:parametres"),
+        reverse("facturation:etablissements"),
+    ]
+    for url in urls:
+        reponse = connecte.get(url)
+        assert reponse.status_code in (200, 422), url
+        assert not MOT_AVOIR.search(_texte_visible(reponse.content.decode())), url
 
 
 def test_feuille_de_soins_d_une_facture_totale_payee(connecte, acte_f, utilisateur,  # noqa: F811
@@ -563,13 +612,16 @@ def test_attestation_obtenue_bascule_apres_confirmation(connecte, acte_f, utilis
 
     sans_confirmation = connecte.post(reverse("facturation:bascule", args=[demande.pk]))
     assert sans_confirmation.status_code == 422
-    assert not Avoir.objects.exists()
+    facture.refresh_from_db()
+    assert facture.statut == StatutFacture.EMISE
 
     reponse = connecte.post(reverse("facturation:bascule", args=[demande.pk]), CONFIRME)
     assert reponse.status_code == 302
     facture.refresh_from_db()
     acte_f.refresh_from_db()
-    assert facture.statut == StatutFacture.ANNULEE and Avoir.objects.filter(facture=facture).exists()
+    # Bascule par annulation de la facture totale (D30) : aucun avoir, le numéro reste.
+    assert facture.statut == StatutFacture.ANNULEE and not Avoir.objects.exists()
+    assert facture.numero == "2026-0001" and facture.motif_annulation
     assert acte_f.circuit == "D"
     nouvelle = Creance.objects.get(acte=acte_f, debiteur=Debiteur.PAYEUR,
                                    statut=StatutCreance.OUVERTE)
@@ -658,7 +710,7 @@ def test_aucune_note_de_seance_dans_les_pages(connecte, acte_d, acte_f, utilisat
         reverse("facturation:facture", args=[brouillon.pk]),
         reverse("facturation:facture", args=[facture.pk]),
         reverse("facturation:envoi", args=[facture.pk, envoi.pk]),
-        reverse("facturation:avoir", args=[facture.pk]),
+        reverse("facturation:annuler", args=[facture.pk]),
         reverse("facturation:creances"),
         reverse("facturation:attestations"),
         reverse("facturation:attestations") + "?statut=toutes",

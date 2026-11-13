@@ -1,5 +1,6 @@
-"""Envoi des factures, avoirs, attestation de droits, paiement et feuille de soins
-(brief §6.5, §7 Factures et Référence de paiement, annexe G) — données fictives."""
+"""Envoi des factures, annulation (décision D30 : jamais d'avoir ; l'avoir hérité reste
+testé pour les factures de démonstration), attestation de droits, paiement et feuille de
+soins (brief §6.5, §7 Factures et Référence de paiement, annexe G) — données fictives."""
 from email import policy
 from email.parser import BytesParser
 
@@ -25,6 +26,7 @@ from apps.facturation.models import (
 )
 from apps.facturation.services import (
     TransitionInterdite,
+    annuler_facture,
     attestation_non_obtenue,
     attestation_obtenue,
     basculer_apres_attestation,
@@ -154,7 +156,81 @@ def test_aucune_note_de_seance_dans_le_message(acte_d, utilisateur, faux_pdf):
     assert secret not in envoi.objet and secret not in envoi.corps
 
 
-# --- Avoir -----------------------------------------------------------------------------------
+# --- Annulation (décision D30) ----------------------------------------------------------------
+
+
+def test_annulation_garde_le_numero_et_rend_les_actes_refacturables(acte_d, utilisateur,
+                                                                    faux_pdf, horloge):
+    facture = _emettre(acte_d, utilisateur, faux_pdf)
+    envoi = preparer_envoi(facture)  # préparé, pas parti
+    cpam = Creance.objects.get(acte=acte_d, debiteur=Debiteur.CPAM)
+    ancienne = Creance.objects.get(acte=acte_d, debiteur=Debiteur.PAYEUR)
+    appels = faux_pdf.appels
+    horloge.avancer(hours=2)
+    annulee = annuler_facture(facture, "Erreur de payeur (test fictif)", utilisateur)
+    assert annulee.statut == StatutFacture.ANNULEE and annulee.numero == "2026-0001"
+    assert annulee.motif_annulation == "Erreur de payeur (test fictif)"
+    assert annulee.annulee_par == utilisateur and annulee.annulee_le == horloge.instant
+    # Aucune pièce, aucun numéro de la série « avoir », aucun envoi.
+    assert not Avoir.objects.exists() and faux_pdf.appels == appels
+    assert not Compteur.objects.filter(serie="avoir").exists()
+    envoi.refresh_from_db()
+    assert envoi.statut == StatutEnvoi.ANNULE
+    ancienne.refresh_from_db()
+    assert ancienne.statut == StatutCreance.ANNULEE
+    assert ancienne.motif == "Facture 2026-0001 annulée : Erreur de payeur (test fictif)"
+    cpam.refresh_from_db()
+    assert cpam.statut == StatutCreance.OUVERTE  # la part CPAM n'est pas facturée
+    acte = Acte.objects.get(pk=acte_d.pk)
+    assert not acte.est_fige
+    nouvelle = Creance.objects.get(acte=acte, debiteur=Debiteur.PAYEUR, statut="ouverte")
+    assert nouvelle.pk != ancienne.pk and nouvelle.facture is None
+    assert Tache.objects.get(cle=cle_tache_facturer(acte.pk), statut="a_faire")
+    # Refacturé avec un NOUVEAU numéro ; l'ancien ne resservira jamais.
+    refaite = _emettre(acte, utilisateur, faux_pdf)
+    assert refaite.numero == "2026-0002" and refaite.total == D("35.35")
+    assert Facture.objects.filter(numero="2026-0001").count() == 1
+    journal = Journal.objects.get(action="facture_annulee", objet_id=facture.pk)
+    assert "Erreur de payeur" not in str(journal.detail)  # jamais le texte du motif
+
+
+def test_annulation_motif_obligatoire_et_refus(acte_d, utilisateur, faux_pdf):
+    (brouillon,) = preparer_brouillons(patient=acte_d.patient)
+    with pytest.raises(TransitionInterdite):
+        annuler_facture(brouillon, "motif", utilisateur)
+    facture = emettre(brouillon, utilisateur, generer_pdf=faux_pdf)
+    for motif in ("", "   ", None):
+        with pytest.raises(ValueError):
+            annuler_facture(facture, motif, utilisateur)
+    with pytest.raises(ValueError):
+        annuler_facture(facture, "motif", None)
+    facture_payee(facture)
+    with pytest.raises(TransitionInterdite) as refus:
+        annuler_facture(facture, "motif", utilisateur)
+    assert str(refus.value) == ("Cette facture est payée : il faudrait d'abord annuler le "
+                                "paiement.")
+    facture.refresh_from_db()
+    assert facture.statut == StatutFacture.PAYEE and not facture.motif_annulation
+
+
+def test_annulation_deux_fois_refusee(acte_d, utilisateur, faux_pdf):
+    facture = _emettre(acte_d, utilisateur, faux_pdf)
+    annuler_facture(facture, "motif fictif", utilisateur)
+    with pytest.raises(TransitionInterdite):
+        annuler_facture(facture, "motif fictif", utilisateur)
+    assert Journal.objects.filter(action="facture_annulee").count() == 1
+
+
+def test_facture_annulee_figee(acte_d, utilisateur, faux_pdf):
+    from apps.facturation.models import ContenuFige
+
+    facture = annuler_facture(_emettre(acte_d, utilisateur, faux_pdf), "motif", utilisateur)
+    facture.total = D("1.00")
+    with pytest.raises(ContenuFige):
+        facture.save()
+
+
+# --- Avoir HÉRITÉ (D30) : plus aucun écran ni service ne l'appelle ---------------------------
 
 
 def test_avoir_annule_la_facture_et_rend_les_actes_refacturables(acte_d, utilisateur, faux_pdf):
@@ -250,15 +326,20 @@ def test_attestation_obtenue_apres_facturation_propose_la_bascule(acte_f, utilis
     assert facture.statut == StatutFacture.EMISE
     assert not Creance.objects.filter(acte=acte_f, debiteur=Debiteur.CPAM).exists()
 
-    avoir = basculer_apres_attestation(demande, utilisateur, generer_pdf=faux_pdf)
+    annulee = basculer_apres_attestation(demande, utilisateur, generer_pdf=faux_pdf)
     facture.refresh_from_db()
-    assert facture.statut == StatutFacture.ANNULEE and avoir.montant == D("88.37")
+    # Bascule par annulation (D30) : la facture totale garde son numéro, aucun avoir.
+    assert annulee == facture and facture.statut == StatutFacture.ANNULEE
+    assert facture.numero == "2026-0001" and facture.total == D("88.37")
+    assert facture.motif_annulation.startswith("Attestation de droits obtenue")
+    assert not Avoir.objects.exists() and not Compteur.objects.filter(serie="avoir").exists()
     acte = Acte.objects.get(pk=acte_f.pk)
     assert acte.circuit == "D" and not acte.est_fige
     creances = {c.debiteur: c.montant for c in Creance.objects.filter(acte=acte, statut="ouverte")}
     assert creances == {Debiteur.CPAM: D("53.02"), Debiteur.PAYEUR: D("35.35")}
     nouvelle = _emettre(acte, utilisateur, faux_pdf)
     assert nouvelle.type == TypeFacture.TICKET_MODERATEUR and nouvelle.total == D("35.35")
+    assert nouvelle.numero == "2026-0002"
 
 
 def test_attestation_obtenue_apres_paiement_sans_bascule(acte_f, utilisateur, faux_pdf):

@@ -34,7 +34,8 @@ SIGNAL_KM_INCONNU = "km_aller_retour_inconnu"
 
 # Refus de modifier un acte figé (enregistrer_acte) ; ``code`` permet aux écrans de
 # répondre 409 plutôt que 422.
-MESSAGE_ACTE_FIGE = "Acte déjà facturé : la correction passe par un avoir."
+MESSAGE_ACTE_FIGE = ("Acte déjà facturé : pour le corriger, annulez d'abord la facture, "
+                     "puis refaites-la.")
 CODE_ACTE_FIGE = "acte_fige"
 
 # Décision D12 : un site qui facture séparément plusieurs entités (EHPAD, SMR) exige de
@@ -357,7 +358,7 @@ def enregistrer_acte(acte: Acte) -> Acte:
     """
     with transaction.atomic():
         # DÉCISION PROVISOIRE (question posée à l'utilisateur) : un acte figé par sa
-        # facture ne se modifie plus ; la correction passe par un avoir (brief §7 Factures).
+        # facture ne se modifie plus ; on annule la facture puis on la refait (décision D30).
         if acte.pk is not None and Acte.objects.filter(
             pk=acte.pk, fige_le__isnull=False
         ).exists():

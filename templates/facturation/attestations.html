@@ -4,7 +4,7 @@
 {% block contenu %}
   {% include "facturation/_onglets.html" %}
   <h1>Demandes d'attestation de droits</h1>
-  <p class="aide">Suivies en parallèle des actes facturés en totalité (ni carte Vitale ni attestation). Une attestation obtenue avant le paiement permet, après confirmation, de basculer l'acte vers l'Assurance Maladie avec un avoir sur la facture totale.</p>
+  <p class="aide">Suivies en parallèle des actes facturés en totalité (ni carte Vitale ni attestation). Une attestation obtenue avant le paiement permet, après confirmation, de basculer l'acte vers l'Assurance Maladie : la facture du montant total est alors annulée (elle garde son numéro).</p>
 
   <nav class="onglets onglets-secondaires" aria-label="Statut des demandes">
     {% for cle, libelle in filtres %}

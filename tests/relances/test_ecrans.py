@@ -108,10 +108,13 @@ def test_toutes_les_pages_exigent_une_session(client, utilisateur, facture):
         ("post", reverse("relances:contester", args=[facture.pk])),
         ("post", reverse("relances:lever_contestation", args=[facture.pk])),
         ("post", reverse("relances:decider", args=[facture.pk])),
+        ("post", reverse("relances:arreter", args=[facture.pk])),
+        ("post", reverse("relances:reprendre", args=[facture.pk])),
         ("post", reverse("relances:exporter_dossier", args=[facture.pk])),
         ("post", reverse("relances:appel_fait", args=[1])),
         ("get", reverse("relances:parametres")),
         ("post", reverse("relances:calendrier")),
+        ("post", reverse("relances:reglages")),
     ]
     assert len(adresses) == len(urls_relances.urlpatterns)
     for methode, url in adresses:
@@ -346,7 +349,7 @@ def test_contestation_puis_abandon_et_export_du_dossier(connecte, facture, horlo
 
     page = _revue(connecte, 4)
     zone = _section(page, "decisions")
-    assert facture.numero in zone and "Relances suspendues : facture contestée" in zone
+    assert facture.numero in zone and "Relances en pause : le payeur conteste la facture" in zone
     assert "Lever la contestation" in zone
     assert f'value="{facture.pk}:relance_1"' not in page  # relance suspendue
 
@@ -433,7 +436,7 @@ def _calendrier_post(**jours):
 
 def test_parametres_calendrier_relu_apres_rechargement(connecte):
     page = _page(connecte, reverse("relances:parametres"))
-    assert "Calendrier de relance" in page and 'name="jour_relance_1"' in page
+    assert "Quand relancer" in page and 'name="jour_relance_1"' in page
     reponse = connecte.post(reverse("relances:calendrier"), _calendrier_post(relance_1=35))
     assert reponse.status_code == 302
     assert ParametresRelances.charger().calendrier[0]["jour"] == 35

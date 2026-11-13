@@ -175,13 +175,17 @@ def jeu(django_db_setup, django_db_blocker, environnement_session, live_server, 
     from django.contrib.auth.models import Group
 
     from apps.socle import demonstration
-    from apps.socle.models import GROUPE_ORTHOPHONISTE
+    from apps.socle.models import GROUPE_ORTHOPHONISTE, ROLES
 
     documents = Path(settings.DOCUMENTS_DIR)
     copie_documents = Path(settings.DATA_DIR) / "interface-copie-documents"
     with django_db_blocker.unblock():
         base_vide = sqlite3.connect(":memory:", check_same_thread=False)
         _copier_base(_brut(), base_vide)
+        # Les rôles viennent d'une migration : un test « transactionnel » lancé plus tôt
+        # dans la même session vide la base et les emporte. On les recrée au besoin.
+        for role in ROLES:
+            Group.objects.get_or_create(name=role)
         compte = get_user_model().objects.create_user(username=NOM_COMPTE,
                                                       password=MOT_DE_PASSE)
         compte.groups.add(Group.objects.get(name=GROUPE_ORTHOPHONISTE))

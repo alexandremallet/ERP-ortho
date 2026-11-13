@@ -1,5 +1,5 @@
 """Formulaires des écrans de facturation (brief §1 « Règles sans exception » : toute
-facture numérotée et tout avoir passent par un aperçu et une confirmation explicite).
+facture numérotée et toute annulation passent par un aperçu et une confirmation explicite).
 
 La confirmation est une case à cocher envoyée avec le formulaire : jamais un
 ``confirm()`` JavaScript, qu'un doigt valide sans lire.
@@ -24,13 +24,16 @@ class ConfirmationForm(forms.Form):
         self.fields["confirmation"].label = libelle
 
 
-class AvoirForm(ConfirmationForm):
+class AnnulationForm(ConfirmationForm):
+    """Annulation d'une facture fausse (décision D30) : motif obligatoire et case cochée."""
+
     motif = forms.CharField(
-        label="Motif de l'avoir",
+        label="Pourquoi annulez-vous cette facture ?",
         max_length=MOTIF_LONGUEUR_MAX,
         widget=forms.Textarea(attrs={"rows": 3}),
-        error_messages={"required": "Le motif de l'avoir est obligatoire."},
-        help_text="Reporté sur l'avoir. Aucune donnée clinique.",
+        error_messages={"required": "Indiquez pourquoi vous annulez la facture."},
+        help_text="Par exemple : « mauvais payeur » ou « mauvaise date d'acte ». "
+                  "Ce motif reste attaché à la facture. Aucune information médicale.",
     )
 
     field_order = ["motif", "confirmation"]
@@ -38,7 +41,7 @@ class AvoirForm(ConfirmationForm):
     def clean_motif(self):
         motif = (self.cleaned_data.get("motif") or "").strip()
         if not motif:
-            raise forms.ValidationError("Le motif de l'avoir est obligatoire.")
+            raise forms.ValidationError("Indiquez pourquoi vous annulez la facture.")
         return motif
 
 
