@@ -138,6 +138,7 @@ def test_toutes_les_pages_exigent_une_session(client, utilisateur, lieu, creer_p
         ("post", reverse("ordonnances:envoi_manuel", args=[d, envoi.pk])),
         ("post", reverse("ordonnances:demande_adeli", args=[medecin.pk])),
         ("get", reverse("ordonnances:basculer", args=[p])),
+        ("post", reverse("ordonnances:basculer_acte", args=[acte.pk])),
         ("get", reverse("ordonnances:recevoir", args=[p])),
         ("post", reverse("ordonnances:repondre_ald", args=[p])),
         ("get", reverse("ordonnances:parametres")),

@@ -41,6 +41,30 @@
     {% endif %}
   </section>
 
+  <section class="groupe-champs" id="attente-cpam">
+    <h2>En attente de la CPAM</h2>
+    <p class="aide">Le médecin a répondu par une ordonnance de régularisation, datée du jour où il l'a rédigée : elle n'est recevable que si la CPAM accepte les régularisations (<a href="{% url 'ordonnances:parametres' %}">paramètres</a>). Rien n'est redemandé au médecin. La facture totale au payeur reste proposée ; rien n'est basculé sans votre confirmation, acte par acte.</p>
+    {% if attente_cpam %}
+      <ul class="liste-cartes">
+        {% for a in attente_cpam %}
+          <li class="carte carte-action">
+            <div class="carte-texte">
+              <strong>{{ a.acte.patient.reference }} · acte du {{ a.acte.date|date:"d/m/Y" }}{% if a.demande %} — Dr {{ a.demande.medecin }}{% endif %}</strong>
+              <span class="discret">{% for m in a.motifs %}{{ m }}{% if not forloop.last %} ; {% endif %}{% endfor %}.{% if a.due.date_due %} Ordonnance reçue le {{ a.due.date_due|date:"d/m/Y" }}.{% endif %}</span>
+              <div class="actions-ligne">
+                {% if a.ordonnance %}<a class="bouton" href="{% url 'ordonnances:fiche' a.ordonnance.pk %}">Voir l'ordonnance</a>{% endif %}
+                <a class="bouton bouton-alerte" href="{% url 'ordonnances:basculer_acte' a.acte.pk %}">Proposer la facture totale au payeur</a>
+              </div>
+            </div>
+            <span class="badge badge-attente">en attente de la CPAM</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vide">Aucun acte en attente de la décision de la CPAM.</p>
+    {% endif %}
+  </section>
+
   <section id="demandes-ouvertes">
     <h2>Demandes en cours</h2>
     {% if ouvertes %}

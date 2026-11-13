@@ -119,6 +119,10 @@ def _relier_taches() -> None:
             continue
         if tache.cle.endswith(":prescripteur"):
             tache.url_cible = _url_ou_vide("actes:acte", acte.pk)  # prescripteur à renseigner
+        elif tache.cle.endswith(":regularisation"):
+            courante = services.ordonnance_courante(acte)  # en attente de la CPAM
+            tache.url_cible = (reverse("ordonnances:fiche", args=[courante.pk])
+                               if courante is not None else "")
         else:
             tache.url_cible = (reverse("ordonnances:nouvelle") + "?"
                                + urlencode({"patient": acte.patient_id, "acte": acte.pk}))
@@ -160,9 +164,11 @@ def liste(request):
     if lieu is not None:
         en_attente = en_attente.filter(visite__lieu=lieu)
     sans_ordonnance = list(en_attente.filter(a_ordonnance=False))
+    # En attente de la CPAM : rien à demander au médecin (jamais d'antidatage).
+    attente_cpam = [a.pk for a in services.actes_en_attente_cpam()]
     nb_a_demander = en_attente.filter(a_ordonnance=True).exclude(
         Exists(Ordonnance.objects.filter(actes=OuterRef("pk"), verdict=Verdict.A_CONTROLER))
-    ).count()
+    ).exclude(pk__in=attente_cpam).count()
     return render(request, "ordonnances/liste.html", {
         "onglet": "liste",
         "lieu": lieu,
@@ -430,21 +436,48 @@ def rendre_case(ordonnance: Ordonnance, champ: str, *, etat: str = "", erreurs=(
     return mark_safe(render_to_string("ordonnances/_case.html", contexte))
 
 
-def _a_recontroler(ordonnance: Ordonnance) -> bool:
-    """Une case a changé depuis le dernier contrôle (ordre du journal, pas l'horloge)."""
+RECONTROLE_CASE = "case"
+RECONTROLE_PARAMETRES = "parametres"
+
+
+def _raison_recontrole(ordonnance: Ordonnance) -> str:
+    """Pourquoi l'ordonnance est « à recontrôler » : une case a changé depuis le dernier
+    contrôle (ordre du journal, pas l'horloge) ; ou le verdict enregistré ne correspond
+    plus aux paramètres (ou aux faits) en vigueur. Chaîne vide sinon."""
     if ordonnance.verdict == Verdict.A_CONTROLER:
-        return False
+        return ""
     entrees = Journal.objects.filter(objet_type="ordonnances.ordonnance", objet_id=ordonnance.pk)
     derniere_case = entrees.filter(action="ordonnance_case_modifiee").order_by("-pk").first()
     dernier_controle = entrees.filter(action="ordonnance_controlee").order_by("-pk").first()
-    return derniere_case is not None and (dernier_controle is None
-                                          or derniere_case.pk > dernier_controle.pk)
+    if derniere_case is not None and (dernier_controle is None
+                                      or derniere_case.pk > dernier_controle.pk):
+        return RECONTROLE_CASE
+    if services.verdict_perime(ordonnance):
+        return RECONTROLE_PARAMETRES
+    return ""
+
+
+def _a_recontroler(ordonnance: Ordonnance) -> bool:
+    return bool(_raison_recontrole(ordonnance))
 
 
 def _bandeau_controle(ordonnance: Ordonnance, oob: bool = False) -> str:
+    raison = _raison_recontrole(ordonnance)
     return render_to_string("ordonnances/_bandeau_controle.html", {
-        "ordonnance": ordonnance, "a_recontroler": _a_recontroler(ordonnance), "oob": oob,
+        "ordonnance": ordonnance, "a_recontroler": bool(raison), "raison": raison,
+        "oob": oob,
     })
+
+
+# Pourquoi un acte reste « en attente de la CPAM » (fiche de l'ordonnance).
+EXPLICATIONS_ATTENTE_CPAM = {
+    services.NonConformite.DATE_POSTERIEURE_A_L_ACTE:
+        "Ordonnance datée après l'acte : recevable seulement si la CPAM accepte les "
+        "régularisations",
+    services.NonConformite.DATE_DU_JOUR_DE_L_ACTE:
+        "Ordonnance datée du jour de l'acte : recevable seulement si la CPAM accepte les "
+        "ordonnances du jour même",
+}
 
 
 def _contexte_fiche(ordonnance: Ordonnance) -> dict:
@@ -458,12 +491,15 @@ def _contexte_fiche(ordonnance: Ordonnance) -> dict:
     for acte in actes:
         controle = (ordonnance.controles or {}).get(str(acte.pk))
         courante = services.ordonnance_courante(acte)
+        est_courante = courante is not None and courante.pk == ordonnance.pk
+        attente = services.motifs_attente_cpam(acte) if est_courante else ()
         lignes_actes.append({
             "acte": acte,
             "controle": controle,
             "libelles": _libelles(controle["non_conformites"]) if controle else [],
-            "courante": courante is not None and courante.pk == ordonnance.pk,
+            "courante": est_courante,
             "courante_pk": courante.pk if courante is not None else None,
+            "attente_cpam": [EXPLICATIONS_ATTENTE_CPAM[nc] for nc in attente],
         })
     type_scan = _type_document(ordonnance.document)
     type_export = _type_document(ordonnance.document_export) if ordonnance.document_export else None
@@ -624,7 +660,19 @@ def liste_demandes(request):
         dues = []
     _relier_taches()
     actions = []
+    attente_cpam = []
     for due in dues:
+        if due.attente_cpam:
+            # Zone « En attente de la CPAM » : la demande est close, la facture totale
+            # reste proposée, acte par acte, sur confirmation.
+            ordonnance = services.ordonnance_courante(due.acte)
+            attente_cpam.append({
+                "due": due, "acte": due.acte, "ordonnance": ordonnance,
+                "demande": due.demande,
+                "motifs": [EXPLICATIONS_ATTENTE_CPAM[nc]
+                           for nc in services.motifs_attente_cpam(due.acte)],
+            })
+            continue
         points = []
         if due.action is ActionDemande.PROPOSER_FACTURE_TOTALE:
             points = list(due.demande.points.filter(actif=True, acte__isnull=False)
@@ -662,6 +710,7 @@ def liste_demandes(request):
     return render(request, "ordonnances/demandes.html", {
         "onglet": "demandes",
         "actions": actions,
+        "attente_cpam": attente_cpam,
         "ouvertes": ouvertes,
         "closes": closes,
         "a_appeler": a_appeler,
@@ -679,6 +728,9 @@ def _ligne_point(point: PointDemande, demande: DemandeMedecin) -> dict:
         "peut_basculer": bool(point.actif and acte is not None
                               and demande.statut == StatutDemande.SANS_REPONSE
                               and acte.circuit == CircuitFacturation.E and not acte.est_fige),
+        # Point clos (médecin a répondu) mais acte en attente de la décision de la CPAM.
+        "attente_cpam": bool(not point.actif and acte is not None
+                             and services.en_attente_cpam(acte)),
     }
 
 
@@ -886,30 +938,63 @@ def basculer(request, point_pk):
     seulement sur confirmation explicite, acte par acte (§6.3 Suivi)."""
     point = _point(point_pk)
     ligne = _ligne_point(point, point.demande)
+    retour = reverse("ordonnances:demande", args=[point.demande_id])
     if not ligne["peut_basculer"]:
         messages.error(request, "La facture totale au payeur n'est proposée que pour un acte "
                                 "encore en attente d'un médecin sans réponse après le second délai.")
-        return redirect("ordonnances:demande", pk=point.demande_id)
-    acte = point.acte
+        return redirect(retour)
+    motif = (f"Le Dr {point.demande.medecin} n'a pas répondu après le second délai.")
+    return _confirmer_bascule(request, point.acte, motif=motif,
+                              url_action=reverse("ordonnances:basculer", args=[point.pk]),
+                              url_retour=retour)
+
+
+def _confirmer_bascule(request, acte: Acte, *, motif: str, url_action: str, url_retour: str):
+    """Page de confirmation puis bascule, acte par acte, sur confirmation explicite."""
+    contexte = {
+        "onglet": "demandes", "acte": acte, "patient": acte.patient, "motif": motif,
+        "url_action": url_action, "url_retour": url_retour,
+        "total": acte.montant_acte + acte.indemnite_forfaitaire + acte.indemnite_kilometrique,
+    }
     if request.method == "POST":
         if request.POST.get("confirmation") != "oui":
             messages.error(request, "Cochez la confirmation pour facturer le payeur en totalité.")
-            return render(request, "ordonnances/basculer.html",
-                          {"onglet": "demandes", "point": point, "acte": acte}, status=422)
+            return render(request, "ordonnances/basculer.html", contexte, status=422)
         try:
             acte = demandes.basculer_vers_payeur(acte, request.user)
         except (ValidationError, ValueError, LookupError) as erreur:
             texte = "; ".join(erreur.messages) if isinstance(erreur, ValidationError) else str(erreur)
             messages.error(request, f"Bascule impossible : {texte}")
-            return redirect("ordonnances:demande", pk=point.demande_id)
+            return redirect(url_retour)
         logger.info("acte_bascule_payeur acte=%s", acte.pk)
         messages.success(request, f"Acte du {acte.date:%d/%m/%Y} facturé en totalité au payeur "
                                   f"(circuit {acte.circuit}).")
-        return redirect("ordonnances:demande", pk=point.demande_id)
-    return render(request, "ordonnances/basculer.html",
-                  {"onglet": "demandes", "point": point, "acte": acte,
-                   "total": acte.montant_acte + acte.indemnite_forfaitaire
-                   + acte.indemnite_kilometrique})
+        return redirect(url_retour)
+    return render(request, "ordonnances/basculer.html", contexte)
+
+
+@require_http_methods(["GET", "POST"])
+def basculer_acte(request, pk):
+    """Proposition « facture totale au payeur » pour un acte en attente de la décision de
+    la CPAM (ordonnance de régularisation reçue, pas encore recevable) : ouverte dès la
+    réception, exécutée seulement sur confirmation explicite (brief §7, §6.3 Suivi)."""
+    acte = get_object_or_404(Acte.objects.select_related("patient", "nomenclature",
+                                                         "visite__lieu"), pk=pk)
+    ordonnance = services.ordonnance_courante(acte)
+    retour = (reverse("ordonnances:fiche", args=[ordonnance.pk]) if ordonnance is not None
+              else reverse("ordonnances:demandes"))
+    motifs = services.motifs_attente_cpam(acte)
+    if not motifs:
+        messages.error(request, "La facture totale n'est proposée ici que pour un acte en "
+                                "attente de la décision de la CPAM.")
+        return redirect(retour)
+    motif = ("L'ordonnance de régularisation est reçue mais pas encore recevable ("
+             + " ; ".join(EXPLICATIONS_ATTENTE_CPAM[nc].lower() for nc in motifs)
+             + "). Vous pouvez aussi attendre la réponse de la CPAM : le changement du "
+               "paramètre débloquera l'acte sans nouvelle saisie.")
+    return _confirmer_bascule(request, acte, motif=motif,
+                              url_action=reverse("ordonnances:basculer_acte", args=[acte.pk]),
+                              url_retour=retour)
 
 
 @require_http_methods(["GET", "POST"])
@@ -1008,8 +1093,38 @@ GROUPES_PARAMETRES += (
 AIDES_PARAMETRES = {c: aide for _, champs in GROUPES_PARAMETRES for c, aide in champs}
 
 
+def _texte_recontroles(recontroles) -> str:
+    """Après la modification : ce que le recontrôle a fait (nombres seulement)."""
+    textes = []
+    for r in recontroles or ():
+        texte = (f"{len(r.ordonnances)} ordonnance(s) recontrôlée(s), "
+                 f"{len(r.actes_debloques)} acte(s) débloqué(s)")
+        if r.actes_remis_en_attente:
+            texte += f", {len(r.actes_remis_en_attente)} acte(s) remis en attente"
+        if r.echecs:
+            texte += f", {len(r.echecs)} recontrôle(s) impossible(s) : voir les ordonnances"
+        textes.append(texte + ".")
+    return " ".join(textes)
+
+
+def _aide_parametre(parametres: ParametresOrdonnances, champ: str, recontroles=()) -> str:
+    aide = AIDES_PARAMETRES.get(champ, "")
+    if champ not in services.CHAMPS_PARAMETRES_CONTROLE:
+        return aide
+    morceaux = []
+    fait = _texte_recontroles(recontroles)
+    if fait:
+        morceaux.append(f"Réglage enregistré : {fait}")
+    # Avant la modification : combien d'ordonnances le changement recontrôlerait.
+    n = services.prevoir_recontrole(champ, not bool(getattr(parametres, champ)))
+    morceaux.append(f"Si vous modifiez ce réglage : {n} ordonnance(s) seront recontrôlées "
+                    "(cases déjà cochées, sans nouvelle saisie ; les actes déjà facturés ne "
+                    "changent pas).")
+    return " ".join([aide] + morceaux).strip()
+
+
 def rendre_parametre(parametres: ParametresOrdonnances, champ: str, *, form=None,
-                     etat: str = "", erreurs=()) -> str:
+                     etat: str = "", erreurs=(), recontroles=()) -> str:
     form = form or f.formulaire_parametre(parametres, champ)
     lie = form[champ]
     id_bloc = f"param-ordonnances-bloc-{champ}"
@@ -1028,7 +1143,7 @@ def rendre_parametre(parametres: ParametresOrdonnances, champ: str, *, form=None
         "id_bloc": id_bloc,
         "id_controle": lie.id_for_label,
         "libelle": lie.label or champ,
-        "aide": AIDES_PARAMETRES.get(champ, ""),
+        "aide": _aide_parametre(parametres, champ, recontroles),
         "controle": lie.as_widget(attrs=attrs),
         "est_case": lie.widget_type == "checkbox",
         "important": False,
@@ -1076,7 +1191,11 @@ def parametre(request, champ):
                                              etat="erreur", erreurs=_messages_validation(erreur)),
                             status=422)
     with transaction.atomic():
+        # Un paramètre du contrôle qui change recontrôle les ordonnances concernées
+        # (signal post_save) ; le résultat revient sur l'instance pour l'affichage.
+        objet._utilisateur_modification = request.user
         objet.save(update_fields=[champ, "modifie_le"])
         tracer("modification", objet, utilisateur=request.user, champ=champ)
     logger.info("parametre_ordonnances champ=%s", champ)
-    return HttpResponse(rendre_parametre(ParametresOrdonnances.charger(), champ, etat="ok"))
+    return HttpResponse(rendre_parametre(ParametresOrdonnances.charger(), champ, etat="ok",
+                                         recontroles=getattr(objet, "_recontroles", ())))

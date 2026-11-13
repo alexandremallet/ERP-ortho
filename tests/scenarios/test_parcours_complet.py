@@ -596,9 +596,9 @@ def etape_3b_relance_et_ordonnance_corrigee(m: Monde):
 
     # Réglage par défaut (DÉCISION PROVISOIRE, brief §14) : la CPAM n'accepte pas une
     # ordonnance datée après l'acte. Le médecin a fait exactement ce qu'on lui demandait,
-    # la demande est close comme « répondue »… et l'acte reste en attente (E), sans
-    # nouvelle demande ni proposition de facture totale : c'est l'incohérence connue du
-    # brief (§6.3 « Point de vigilance sur la date » contre le courrier de régularisation).
+    # la demande est close comme « répondue » et l'acte reste en attente (E)… mais avec
+    # une issue : « en attente de la décision de la CPAM », tâche explicite et facture
+    # totale au payeur proposée (jamais exécutée sans confirmation).
     parametres = ParametresOrdonnances.charger()
     assert parametres.regularisation_posterieure_acceptee is False
     resultat = ordonnances.controler(nouvelle, m.u)
@@ -606,6 +606,7 @@ def etape_3b_relance_et_ordonnance_corrigee(m: Monde):
     assert [nc.value for nc in resultat.non_conformites] == ["date_posterieure_a_l_acte"]
     m.a4.refresh_from_db()
     assert m.a4.circuit == "E"
+    assert ordonnances.en_attente_cpam(m.a4)
     m.demande.refresh_from_db()
     assert not m.demande.points.filter(actif=True).exists()  # point « répondu »
     assert m.demande.statut == StatutDemande.RELANCEE  # le numéro ADELI reste attendu
@@ -615,22 +616,32 @@ def etape_3b_relance_et_ordonnance_corrigee(m: Monde):
     m.demande.refresh_from_db()
     assert m.demande.statut == StatutDemande.ORDONNANCE_RECUE
     assert demandes_medecin.preparer_demandes(m.u) == []  # rien de plus à demander
-    assert demandes_medecin.actions_dues() == []  # aucune bascule proposée
-    assert Tache.objects.get(cle=ordonnances.cle_tache_ordonnance(m.a4.pk)).ouverte
+    (proposition,) = demandes_medecin.actions_dues()  # aucune relance au médecin
+    assert proposition.attente_cpam and proposition.acte.pk == m.a4.pk
+    assert proposition.action.value == "proposer_facture_totale"
+    assert proposition.demande.pk == m.demande.pk and proposition.envoi is None
+    m.a4.refresh_from_db()
+    assert m.a4.circuit == "E" and not m.a4.bascule_payeur_decidee  # proposé, pas décidé
+    attente = Tache.objects.get(cle=ordonnances.cle_tache_regularisation(m.a4.pk))
+    assert attente.ouverte and attente.url_cible.endswith(f"/{nouvelle.pk}/")
+    assert not Tache.objects.get(cle=ordonnances.cle_tache_ordonnance(m.a4.pk)).ouverte
     assert not Creance.objects.filter(acte=m.a4).exists()
 
-    # Réponse positive de la CPAM : le paramètre change… l'acte ne bouge pas tant que
-    # l'ordonnance n'est pas recontrôlée (aucun recontrôle automatique).
+    # Réponse positive de la CPAM : le paramètre change, l'ordonnance est recontrôlée à
+    # l'enregistrement, sans nouvelle saisie, et l'acte se débloque.
     parametres.regularisation_posterieure_acceptee = True
     parametres.full_clean()
     parametres.save()
-    m.a4.refresh_from_db()
-    assert m.a4.circuit == "E"
-    resultat = ordonnances.controler(nouvelle, m.u)
-    assert resultat.conforme
+    (recontrole,) = parametres._recontroles
+    assert recontrole.ordonnances == (nouvelle.pk,)
+    assert recontrole.actes_debloques == (m.a4.pk,)
+    nouvelle.refresh_from_db()
+    assert nouvelle.verdict == Verdict.CONFORME
     m.a4.refresh_from_db()
     assert m.a4.circuit == "D"
     assert not Tache.objects.get(cle=ordonnances.cle_tache_ordonnance(m.a4.pk)).ouverte
+    assert not Tache.objects.get(cle=ordonnances.cle_tache_regularisation(m.a4.pk)).ouverte
+    assert demandes_medecin.actions_dues() == []
     assert {c.debiteur: c.montant for c in Creance.objects.filter(acte=m.a4)} == {
         Debiteur.CPAM: D("53.02"), Debiteur.PAYEUR: D("35.35")}
     assert SaisieSoins2000.objects.get(acte=m.a4).statut == StatutSaisie.PRET_A_FACTURER
@@ -991,15 +1002,6 @@ def test_tache_coordonnees_du_payeur_sans_nom_de_patient(horloge):
     assert not any(patient.nom.upper() in libelle.upper() for libelle in libelles)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "apps/ordonnances/demandes.py (ordonnance_controlee → _actualiser_point l. 792-810, "
-    "actions_dues l. 711) et apps/ordonnances/views.py (basculer l. 879) : avec le réglage "
-    "par défaut regularisation_posterieure_acceptee=False, l'ordonnance de régularisation "
-    "que le courrier demande (datée du jour où le médecin la rédige) clôt le point comme "
-    "« répondu » mais laisse l'acte en E. La demande sort du suivi : plus de relance, plus "
-    "de proposition de facture totale après le second délai, et la bascule n'est offerte "
-    "que pour un point actif. L'acte reste en attente sans aucune issue dans l'application "
-    "(brief §7 : E « bascule vers F si le délai est dépassé » ; question Q8 quinquies)."))
 def test_acte_regularise_apres_coup_garde_une_issue(horloge, utilisateur):
     bilan = _socle_minimal(horloge)
     lieu = Lieu.objects.create(nom_affichage="Résidence fictive de la Régularisation",

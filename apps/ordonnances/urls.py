@@ -31,6 +31,7 @@ urlpatterns = [
          name="envoi_manuel"),
     path("medecins/<int:medecin_pk>/demande-adeli/", views.demande_adeli, name="demande_adeli"),
     path("points/<int:point_pk>/facture-totale/", views.basculer, name="basculer"),
+    path("actes/<int:pk>/facture-totale/", views.basculer_acte, name="basculer_acte"),
     path("points/<int:point_pk>/ordonnance-recue/", views.recevoir, name="recevoir"),
     path("points/<int:point_pk>/ald/", views.repondre_ald, name="repondre_ald"),
     path("parametres/", views.parametres, name="parametres"),

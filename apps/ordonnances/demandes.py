@@ -12,6 +12,10 @@ médecin la rédige.
 Rien ne part sans aperçu ni confirmation : ``apps.documents.envois.preparer`` rend un
 envoi « à confirmer ». L'application PROPOSE la facture totale au payeur après le second
 délai ; elle ne bascule jamais seule (``basculer_vers_payeur`` exige un utilisateur).
+Un acte dont l'ordonnance de régularisation est reçue mais pas encore recevable (datée
+après l'acte, la CPAM n'ayant pas répondu) garde la même issue : la facture totale lui
+est proposée (``actions_dues``), et le changement du paramètre le débloque
+(``services.recontroler_apres_changement_de_parametre``).
 """
 from __future__ import annotations
 
@@ -69,13 +73,20 @@ class DemandeInvalide(ValueError):
 
 @dataclass(frozen=True)
 class ActionDue:
-    """Action proposée pour une demande par ``regles.demandes_medecin.suivi``."""
+    """Action proposée pour une demande par ``regles.demandes_medecin.suivi``, ou pour
+    un acte en attente de la décision de la CPAM (``acte`` renseigné ; ``demande`` : la
+    demande close à laquelle répondait l'ordonnance de régularisation, ou None)."""
 
-    demande: DemandeMedecin
+    demande: DemandeMedecin | None
     action: ActionDemande
     date_due: date | None
     envoi: Envoi | None = None
     tache: Tache | None = None
+    acte: Acte | None = None
+
+    @property
+    def attente_cpam(self) -> bool:
+        return self.acte is not None
 
 
 # --- Clés des tâches (libellés : nom du médecin, jamais de patient) -----------------------
@@ -731,7 +742,10 @@ def actions_dues(aujourd_hui: date | None = None) -> list[ActionDue]:
 
     - premier délai : relance préparée (envoi « à confirmer », tâche de validation) ;
     - second délai : statut « sans réponse » et tâche de décision « proposer la facture
-      totale au payeur ». L'application propose ; elle ne bascule jamais seule.
+      totale au payeur ». L'application propose ; elle ne bascule jamais seule ;
+    - actes en attente de la décision de la CPAM (ordonnance de régularisation reçue mais
+      pas encore recevable) : proposition de facture totale (``ActionDue.acte``), en fin
+      de liste, quel que soit le jour.
     """
     aujourd_hui = aujourd_hui or horloge.aujourdhui()
     synchroniser_envois()
@@ -773,15 +787,47 @@ def actions_dues(aujourd_hui: date | None = None) -> list[ActionDue]:
                         echeance=resultat.date_due,
                     )
             dues.append(ActionDue(demande, resultat.action, resultat.date_due, None, tache))
+    dues.extend(_dues_attente_cpam())
+    return dues
+
+
+def _dues_attente_cpam() -> list[ActionDue]:
+    """Actes en attente de la décision de la CPAM (``services.motifs_attente_cpam``) :
+    leur demande au médecin est close (il a répondu ; on ne lui demande jamais
+    d'antidater), mais la facture totale au payeur leur reste PROPOSÉE — dès la réception
+    de l'ordonnance, et donc aussi au-delà du second délai. Jamais exécutée ici :
+    ``basculer_vers_payeur`` exige la confirmation d'un utilisateur, acte par acte.
+
+    # DÉCISION PROVISOIRE : proposée dès la réception de l'ordonnance pas encore
+    # recevable, sans attendre le second délai (le médecin a déjà répondu).
+    """
+    dues = []
+    for acte in services.actes_en_attente_cpam():
+        services.synchroniser_taches_acte(acte)  # tâche unique, idempotent
+        ordonnance = services.ordonnance_courante(acte)
+        point = (PointDemande.objects.filter(acte=acte).select_related("demande__medecin")
+                 .order_by("-pk").first())
+        tache = Tache.objects.filter(cle=services.cle_tache_regularisation(acte.pk),
+                                     statut=Tache.Statut.A_FAIRE).first()
+        dues.append(ActionDue(
+            point.demande if point is not None else None,
+            ActionDemande.PROPOSER_FACTURE_TOTALE,
+            _date_locale(ordonnance.recue_le) if ordonnance is not None else None,
+            None, tache, acte=acte,
+        ))
     return dues
 
 
 def basculer_vers_payeur(acte: Acte, utilisateur) -> Acte:
     """Décision de l'utilisatrice : l'acte en attente est facturé en totalité au payeur
-    (circuit F). Pose ``bascule_payeur_decidee`` et recalcule ; tracé au journal."""
+    (circuit F). Pose ``bascule_payeur_decidee`` et recalcule ; tracé au journal.
+    Seul un acte en attente (circuit E), non figé, se bascule."""
     if utilisateur is None:
         raise ValueError("La bascule vers le payeur est une décision d'un utilisateur identifié.")
     acte = Acte.objects.get(pk=acte.pk)
+    if acte.circuit != CircuitFacturation.E or acte.est_fige:
+        raise DemandeInvalide("Seul un acte en attente (circuit E), non facturé, se bascule "
+                              "vers le payeur.")
     with transaction.atomic():
         acte.bascule_payeur_decidee = True
         acte = services_actes.enregistrer_acte(acte)

@@ -79,7 +79,7 @@
     {% endfor %}
     {% if resolus %}
       <h3>Points résolus</h3>
-      <ul class="liste-simple">{% for l in resolus %}<li>{{ l.point.patient.reference }}{% if l.point.acte %} · acte du {{ l.point.acte.date|date:"d/m/Y" }}{% endif %} — {{ l.point.get_resolution_display|lower }}{% if l.point.resolu_le %} le {{ l.point.resolu_le|date:"d/m/Y" }}{% endif %}</li>{% endfor %}</ul>
+      <ul class="liste-simple">{% for l in resolus %}<li>{{ l.point.patient.reference }}{% if l.point.acte %} · acte du {{ l.point.acte.date|date:"d/m/Y" }}{% endif %} — {{ l.point.get_resolution_display|lower }}{% if l.point.resolu_le %} le {{ l.point.resolu_le|date:"d/m/Y" }}{% endif %}{% if l.attente_cpam %} · <span class="badge badge-attente">en attente de la CPAM</span> <a class="bouton bouton-alerte" href="{% url 'ordonnances:basculer_acte' l.point.acte_id %}">Proposer la facture totale au payeur</a>{% endif %}</li>{% endfor %}</ul>
     {% endif %}
   </section>
 {% endblock %}

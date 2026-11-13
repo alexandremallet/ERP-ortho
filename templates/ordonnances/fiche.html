@@ -107,6 +107,14 @@
               {% if l.libelles %}<p>Pour cet acte : {{ l.libelles|join:" ; " }}.</p>{% else %}<p>Pour cet acte : aucune non-conformité.</p>{% endif %}
               {% if l.controle.question_ald %}<p>ALD à préciser pour cet acte.</p>{% endif %}
             {% endif %}
+            {% if l.attente_cpam %}
+              <div class="rappel rappel-attention attente-cpam" id="attente-cpam-{{ l.acte.pk }}" role="status">
+                <p><strong>En attente de la décision de la CPAM.</strong> L'acte reste bloqué :
+                  {% for m in l.attente_cpam %}{{ m }}{% if not forloop.last %} ; {% endif %}{% endfor %} — <a href="{% url 'ordonnances:parametres' %}">voir les paramètres</a>.</p>
+                <p class="aide">Le médecin a répondu : rien ne lui est redemandé (jamais d'antidatage). Si la CPAM accepte, changez le paramètre : l'acte se débloque sans nouvelle saisie. Sinon, vous pouvez facturer le payeur en totalité.</p>
+                <a class="bouton bouton-alerte" href="{% url 'ordonnances:basculer_acte' l.acte.pk %}">Proposer la facture totale au payeur</a>
+              </div>
+            {% endif %}
             {% if not l.courante %}<p class="aide">Une ordonnance plus récente couvre cet acte{% if l.courante_pk %} (<a href="{% url 'ordonnances:fiche' l.courante_pk %}">n°{{ l.courante_pk }}</a>){% endif %} : son circuit suit celle-là.</p>{% endif %}
             {% if l.acte.motifs_circuit %}<ul class="motifs">{% for m in l.acte.motifs_circuit %}<li>{{ m }}</li>{% endfor %}</ul>{% endif %}
           </div>

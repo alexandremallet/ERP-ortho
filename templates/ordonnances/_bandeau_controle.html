@@ -1,3 +1,3 @@
 <div id="bandeau-controle"{% if oob %} hx-swap-oob="true"{% endif %}>
-  {% if a_recontroler %}<p class="rappel rappel-attention" role="status">Une case a changé depuis le dernier contrôle : cliquez sur « Contrôler » pour mettre à jour le verdict et le circuit des actes.</p>{% endif %}
+  {% if a_recontroler %}{% if raison == "parametres" %}<p class="rappel rappel-attention" role="status">À recontrôler : le verdict enregistré ne correspond plus aux paramètres en vigueur (ou à la fiche du patient). Cliquez sur « Contrôler » pour mettre à jour le verdict et le circuit des actes ; les cases déjà cochées suffisent. <a href="{% url 'ordonnances:parametres' %}">Voir les paramètres</a></p>{% else %}<p class="rappel rappel-attention" role="status">Une case a changé depuis le dernier contrôle : cliquez sur « Contrôler » pour mettre à jour le verdict et le circuit des actes.</p>{% endif %}{% endif %}
 </div>
