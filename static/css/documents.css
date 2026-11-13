@@ -1,10 +1,10 @@
 /* Écrans Envois et Messagerie (apps/documents). Cibles tactiles ≥ 44 px (socle.css). */
 
-.bandeau-simulation { padding: 10px 14px; margin: 0 0 var(--espace); background: #fff3c4;
-  border: 1px solid #e0c060; border-radius: var(--rayon); }
+.bandeau-simulation { padding: 10px 14px; margin: 0 0 var(--espace); background: var(--attention-pale, #fff3c4);
+  border: 1px solid var(--attention, #e0c060); border-radius: var(--rayon); }
 .bandeau-simulation p { margin: 0; }
 .bandeau-simulation .raisons { margin: 6px 0 0; padding-left: 1.2em; }
-.bandeau-reel { padding: 10px 14px; margin: 0 0 var(--espace); background: #fde2df;
+.bandeau-reel { padding: 10px 14px; margin: 0 0 var(--espace); background: var(--erreur-pale, #fde2df);
   border: 1px solid var(--erreur); border-radius: var(--rayon); }
 
 .filtre-envois { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center;
@@ -21,8 +21,8 @@
 
 .etiquette { display: inline-block; padding: 0 6px; border-radius: var(--rayon);
   background: var(--gris-important); font-size: 0.85rem; }
-.etiquette-simulation { background: #fff3c4; }
-.etiquette-reel { background: #dff0e3; color: var(--ok); }
+.etiquette-simulation { background: var(--attention-pale, #fff3c4); }
+.etiquette-reel { background: var(--ok-pale, #dff0e3); color: var(--ok); }
 
 .manques { margin: 4px 0 var(--espace); }
 .rappel ul { margin: 0; padding-left: 1.2em; }

@@ -19,17 +19,17 @@
 .badge { display: inline-flex; align-items: center; min-height: 28px; padding: 2px 10px;
   border-radius: 14px; font-size: 0.85rem; font-weight: 600; background: var(--gris-important);
   margin: 2px 4px 2px 0; white-space: nowrap; }
-.badge-attention { background: #fbecc9; color: var(--attention); }
-.badge-alerte { background: #f7d6d3; color: var(--erreur); }
-.badge-attente { background: #e8e1f3; color: #4b2a7b; }
-.badge-ok { background: #d8efdf; color: var(--ok); }
+.badge-attention { background: var(--attention-pale, #fbecc9); color: var(--attention); }
+.badge-alerte { background: var(--erreur-pale, #f7d6d3); color: var(--erreur); }
+.badge-attente { background: var(--violet-pale, #e8e1f3); color: var(--violet, #4b2a7b); }
+.badge-ok { background: var(--ok-pale, #d8efdf); color: var(--ok); }
 .badge-fige { background: var(--texte); color: var(--surface); }
-.badge-deplacement { background: #dce8f6; color: var(--accent); }
+.badge-deplacement { background: var(--accent-pale, #dce8f6); color: var(--accent); }
 
 .pastille { display: inline-flex; align-items: center; justify-content: center;
   width: 36px; height: 36px; border-radius: 50%; font-weight: 700; font-size: 1.05rem;
-  color: #fff; background: var(--texte-doux); flex: none; }
-.pastille-A, .pastille-B { background: #5b4b8a; }
+  color: var(--sur-couleur, #fff); background: var(--texte-doux); flex: none; }
+.pastille-A, .pastille-B { background: var(--violet-fort, #5b4b8a); }
 .pastille-C { background: var(--ok); }
 .pastille-D { background: var(--accent); }
 .pastille-E { background: var(--attention); }
@@ -87,7 +87,7 @@
 .acte-pieces { display: grid; grid-template-columns: 1fr 1fr; gap: var(--espace);
   margin-bottom: 8px; }
 .acte-pieces .champ { margin: 0; border: 2px solid var(--bord); padding: 6px 12px; }
-.acte-pieces .champ:has(input:checked) { border-color: var(--ok); background: #eef8f1; }
+.acte-pieces .champ:has(input:checked) { border-color: var(--ok); background: var(--ok-pale, #eef8f1); }
 .acte-pieces .libelle-case { min-height: 56px; font-size: 1.05rem; font-weight: 600;
   justify-content: space-between; flex-direction: row-reverse; cursor: pointer; }
 .acte-pieces input[type="checkbox"] { appearance: none; -webkit-appearance: none;
@@ -140,7 +140,7 @@
 .choix-patient { display: flex; align-items: center; gap: 10px; min-height: 56px;
   padding: 6px 10px; border: 1px solid var(--bord); border-radius: var(--rayon);
   background: var(--surface); cursor: pointer; }
-.choix-patient:has(input:checked) { border: 2px solid var(--accent); background: #eaf1fa; }
+.choix-patient:has(input:checked) { border: 2px solid var(--accent); background: var(--accent-pale, #eaf1fa); }
 .choix-patient-texte { display: flex; flex-direction: column; }
 .choix-patients .vide, .choix-patients .aide { grid-column: 1 / -1; }
 
@@ -225,7 +225,7 @@ form.en-ligne { margin: 0; display: inline-flex; }
 .annulation > summary { min-height: var(--cible); display: flex; align-items: center;
   cursor: pointer; font-weight: 600; }
 
-.bandeau-simulation { padding: 10px 14px; margin: 0 0 var(--espace); background: #fff3c4;
+.bandeau-simulation { padding: 10px 14px; margin: 0 0 var(--espace); background: var(--attention-pale, #fff3c4);
   border: 2px solid var(--attention); border-radius: var(--rayon); }
 .apercu-envoi { background: var(--surface); border: 1px solid var(--bord);
   border-radius: var(--rayon); padding: var(--espace); margin-bottom: var(--espace); }
@@ -248,3 +248,8 @@ form.en-ligne { margin: 0; display: inline-flex; }
   .acte-resultats { position: static; }
   .formulaire-ligne { grid-template-columns: 1fr; }
 }
+
+/* Interrupteur « Facturer le déplacement (IK/IF) sur ce patient » (décision D11). */
+.acte-pieces.acte-deplacement { grid-template-columns: 1fr; }
+.acte-deplacement-info .avertissement { margin: 0 0 8px; }
+.porteur-deplacement .discret { display: block; font-weight: 400; }

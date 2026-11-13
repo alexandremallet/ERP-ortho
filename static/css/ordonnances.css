@@ -37,7 +37,7 @@ a.carte-lien strong { color: var(--accent); }
   min-height: 160px; display: flex; flex-direction: column; justify-content: center; gap: 8px;
   background: var(--fond); }
 .zone-depot p { margin: 0; }
-.zone-depot.survol { border-color: var(--accent); background: #e6eef8; }
+.zone-depot.survol { border-color: var(--accent); background: var(--accent-pale, #e6eef8); }
 .js-capture .zone-depot input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .zone-depot label.bouton { align-self: flex-start; }
 .message-capture { min-height: 1.4em; font-weight: 600; margin: 8px 0; }
@@ -67,7 +67,7 @@ a.carte-lien strong { color: var(--accent); }
 .chemin { margin-top: var(--espace); }
 .chemin input { font-family: Consolas, monospace; font-size: 0.85rem; }
 
-.intitule-attendu { padding: 10px 14px; background: #e6eef8; border-radius: var(--rayon); }
+.intitule-attendu { padding: 10px 14px; background: var(--accent-pale, #e6eef8); border-radius: var(--rayon); }
 .case-controle { padding: 8px 10px; margin-bottom: 8px; border-radius: var(--rayon); }
 .case-controle.case-vide { background: var(--gris-important); }
 .case-controle .etat { display: block; min-height: 1.2em; font-size: 0.85rem; color: var(--texte-doux); }
@@ -102,12 +102,12 @@ a.carte-lien strong { color: var(--accent); }
 
 /* --- Demandes et envois ------------------------------------------------------------------ */
 
-.statut-a_envoyer { background: #fbecc9; color: var(--attention); }
-.statut-envoyee, .statut-relancee { background: #dce8f6; color: var(--accent); }
-.statut-sans_reponse { background: #f7d6d3; color: var(--erreur); }
-.statut-ordonnance_recue { background: #d8efdf; color: var(--ok); }
+.statut-a_envoyer { background: var(--attention-pale, #fbecc9); color: var(--attention); }
+.statut-envoyee, .statut-relancee { background: var(--accent-pale, #dce8f6); color: var(--accent); }
+.statut-sans_reponse { background: var(--erreur-pale, #f7d6d3); color: var(--erreur); }
+.statut-ordonnance_recue { background: var(--ok-pale, #d8efdf); color: var(--ok); }
 .tableau-demandes td { vertical-align: middle; }
-.bandeau-simulation { padding: 10px 14px; margin: 0 0 var(--espace); background: #fff3c4;
+.bandeau-simulation { padding: 10px 14px; margin: 0 0 var(--espace); background: var(--attention-pale, #fff3c4);
   border: 2px dashed var(--attention); border-radius: var(--rayon); }
 .message-entete { display: grid; grid-template-columns: 150px 1fr; gap: 6px var(--espace); margin: 0 0 8px; }
 .message-entete > div { display: contents; }

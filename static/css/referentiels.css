@@ -111,3 +111,25 @@ details[open] > .arbre-lieu::before { content: "▾"; }
 @media (max-width: 1100px) {
   .grille-groupes, .ajout-contacts { grid-template-columns: 1fr; }
 }
+
+/* Fenêtre de choix obligatoire de l'entité de facturation (décision D12). */
+.fenetre-choix { max-width: min(640px, 92vw); padding: calc(var(--espace) * 1.5);
+  background: var(--surface); color: var(--texte); border: 1px solid var(--bord-fort);
+  border-radius: var(--rayon-carte); box-shadow: var(--ombre-forte); }
+.fenetre-choix::backdrop { background: var(--fond); opacity: 0.85; }
+.fenetre-choix h2 { margin-top: 0; }
+.fenetre-question { font-size: 1.1rem; font-weight: 600; }
+.fenetre-choix-boutons { display: grid; gap: var(--espace); margin: var(--espace) 0; }
+.fenetre-choix-boutons .bouton-entite { min-height: calc(var(--cible) * 1.5); font-size: 1.2rem;
+  font-weight: 700; width: 100%; }
+.fenetre-annuler { margin: 0; text-align: right; }
+
+/* Ordre des moyens de contact d'un médecin (décision D22). */
+.ordre-canaux { list-style: none; margin: 0 0 var(--espace); padding: 0; }
+.ordre-canal { display: flex; align-items: center; gap: var(--espace); padding: 8px 0;
+  border-bottom: 1px solid var(--bord); }
+.ordre-canal-rang { font-weight: 700; min-width: 2ch; color: var(--accent); }
+.ordre-canal-texte { flex: 1; display: flex; flex-direction: column; }
+.ordre-canal-actions { display: flex; gap: 8px; }
+.ordre-canal-actions form { margin: 0; }
+.ordre-canal-actions .bouton { min-width: calc(var(--cible) * 2.5); }

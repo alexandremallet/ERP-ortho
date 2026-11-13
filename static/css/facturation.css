@@ -34,12 +34,12 @@ td.actions form { margin: 0; }
   padding: 8px 10px; border: 1px solid var(--bord); border-radius: var(--rayon); }
 
 /* Badges propres à la facturation (les autres viennent de actes.css). */
-.badge-envoyee { background: #dce8f6; color: var(--accent); }
+.badge-envoyee { background: var(--accent-pale, #dce8f6); color: var(--accent); }
 .badge-annulee { background: var(--gris-important); color: var(--texte-doux);
   text-decoration: line-through; }
 
 /* Alerte bloquante, en clair. */
-.alerte-bloc { padding: 10px 14px; margin: 0 0 var(--espace); background: #fbeceb;
+.alerte-bloc { padding: 10px 14px; margin: 0 0 var(--espace); background: var(--erreur-pale, #fbeceb);
   border-left: 6px solid var(--erreur); border-radius: var(--rayon);
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
@@ -52,7 +52,7 @@ td.actions form { margin: 0; }
 .faits dd { overflow-wrap: anywhere; }
 
 /* Confirmation explicite : grande case à cocher, texte lisible. */
-.confirmation { border: 2px solid var(--attention); background: #fff8e6; padding: 8px 12px; }
+.confirmation { border: 2px solid var(--attention); background: var(--attention-pale, #fff8e6); padding: 8px 12px; }
 .confirmation-case { align-items: flex-start; font-weight: 600; cursor: pointer; }
 .confirmation-case input[type="checkbox"] { margin-top: 2px; }
 
@@ -61,7 +61,7 @@ td.actions form { margin: 0; }
 .actions-fiche { margin: var(--espace) 0 8px; }
 
 /* Aperçu d'un envoi. */
-.bandeau-simulation { padding: 10px 14px; margin: 0 0 var(--espace); background: #fff3c4;
+.bandeau-simulation { padding: 10px 14px; margin: 0 0 var(--espace); background: var(--attention-pale, #fff3c4);
   border: 2px dashed var(--attention); border-radius: var(--rayon); }
 .message-entete { display: grid; grid-template-columns: 160px 1fr; gap: 6px var(--espace); margin: 0; }
 .message-entete > div { display: contents; }

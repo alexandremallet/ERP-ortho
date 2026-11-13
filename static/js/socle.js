@@ -19,13 +19,28 @@
     cadre.classList.toggle("arbre-replie", replie);
     bouton.setAttribute("aria-expanded", replie ? "false" : "true");
   }
+  /* Écran étroit (tablette tenue debout) : les dossiers sont un volet posé par-dessus la
+     zone de travail. Il est fermé à l'arrivée sur une page et se referme d'un toucher en
+     dehors ; la préférence mémorisée ne vaut que pour l'écran large. */
+  var etroit = window.matchMedia ? window.matchMedia("(max-width: 1023px)") : null;
+  function estEtroit() { return !!(etroit && etroit.matches); }
   if (cadre && bouton) {
-    appliquer(lireMemoire());
+    appliquer(estEtroit() ? true : lireMemoire());
     bouton.addEventListener("click", function () {
       var replie = !cadre.classList.contains("arbre-replie");
       appliquer(replie);
-      ecrireMemoire(replie);
+      if (!estEtroit()) { ecrireMemoire(replie); }
     });
+    cadre.addEventListener("click", function (evenement) {
+      if (!estEtroit() || cadre.classList.contains("arbre-replie")) { return; }
+      var arbre = document.getElementById("arbre");
+      if (arbre && !arbre.contains(evenement.target)) { appliquer(true); }
+    });
+    if (etroit && etroit.addEventListener) {
+      etroit.addEventListener("change", function () {
+        appliquer(estEtroit() ? true : lireMemoire());
+      });
+    }
   }
 
   /* --- Verrouillage après inactivité ---------------------------------------------

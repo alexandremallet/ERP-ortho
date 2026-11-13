@@ -15,11 +15,11 @@
 
 .s2000-statut { display: inline-block; padding: 4px 10px; border-radius: 999px; font-weight: 600;
   border: 1px solid var(--bord); background: var(--surface); white-space: nowrap; }
-.s2000-statut-pret_a_facturer { background: #e4efff; border-color: var(--accent); color: var(--accent); }
-.s2000-statut-carte_lue_sans_ordonnance { background: #fff4df; border-color: var(--attention); color: var(--attention); }
-.s2000-statut-facture { background: #eef1f4; }
-.s2000-statut-paye { background: #e3f4e8; border-color: var(--ok); color: var(--ok); }
-.s2000-statut-rejete { background: #fde8e7; border-color: var(--erreur); color: var(--erreur); }
+.s2000-statut-pret_a_facturer { background: var(--accent-pale, #e4efff); border-color: var(--accent); color: var(--accent); }
+.s2000-statut-carte_lue_sans_ordonnance { background: var(--attention-pale, #fff4df); border-color: var(--attention); color: var(--attention); }
+.s2000-statut-facture { background: var(--surface-3, #eef1f4); }
+.s2000-statut-paye { background: var(--ok-pale, #e3f4e8); border-color: var(--ok); color: var(--ok); }
+.s2000-statut-rejete { background: var(--erreur-pale, #fde8e7); border-color: var(--erreur); color: var(--erreur); }
 
 .s2000-resume { font-size: 1.05rem; margin: 6px 0 var(--espace); }
 .s2000-a-completer { border-left: 4px solid var(--attention); background: var(--surface);
@@ -36,7 +36,7 @@
 .etape-geste { margin: 0 0 6px; color: var(--texte-doux); }
 .etape-aucune { margin: 0; color: var(--texte-doux); font-style: italic; }
 .etape-note { margin: 8px 0 0; padding: 8px 10px; border-left: 4px solid var(--attention);
-  background: #fff8ea; font-weight: 600; }
+  background: var(--attention-pale, #fff8ea); font-weight: 600; }
 .etape-valeurs { margin: 0; display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .valeur { min-width: 180px; }
 .valeur dt { font-size: 0.85rem; color: var(--texte-doux); }

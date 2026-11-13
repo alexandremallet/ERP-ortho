@@ -20,15 +20,15 @@
 .etape-revue a[aria-current="step"] { border: 3px solid var(--accent); }
 .etape-numero { flex: none; width: 34px; height: 34px; border-radius: 50%; display: inline-flex;
   align-items: center; justify-content: center; font-weight: 700; background: var(--gris-important); }
-.etape-faite .etape-numero { background: var(--ok); color: #fff; }
-.etape-suivante a { background: #eef4fb; }
-.etape-suivante .etape-numero { background: var(--accent); color: #fff; }
+.etape-faite .etape-numero { background: var(--ok); color: var(--sur-couleur, #fff); }
+.etape-suivante a { background: var(--accent-pale, #eef4fb); }
+.etape-suivante .etape-numero { background: var(--accent); color: var(--sur-couleur, #fff); }
 .etape-texte { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .etape-libelle { font-weight: 600; line-height: 1.25; }
 .etape-compteurs { font-size: 0.8rem; color: var(--texte-doux); line-height: 1.3; }
 .etape-etat { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
 .etape-etat .badge { min-height: 24px; font-size: 0.78rem; white-space: normal; }
-.badge-suivante { background: var(--accent); color: #fff; }
+.badge-suivante { background: var(--accent); color: var(--sur-couleur, #fff); }
 .badge-annulee { background: var(--gris-important); color: var(--texte-doux); }
 
 .etape-detail { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon);
@@ -36,7 +36,7 @@
 .etape-detail h2 { margin-top: 0; }
 .etape-detail h3 { font-size: 1.05rem; margin: calc(var(--espace) * 1.5) 0 8px; }
 .suite-etape { display: flex; justify-content: flex-end; margin: var(--espace) 0 0; }
-.rappel-ok { padding: 10px 14px; background: #e6f4ea; border-left: 6px solid var(--ok);
+.rappel-ok { padding: 10px 14px; background: var(--ok-pale, #e6f4ea); border-left: 6px solid var(--ok);
   border-radius: var(--rayon); }
 
 .rapport-import .compteurs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -51,7 +51,7 @@
 .zone-depot { display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 4px; width: 100%; min-height: 120px; padding: var(--espace); text-align: center;
   border: 3px dashed var(--bord); border-radius: var(--rayon); background: var(--fond); cursor: pointer; }
-.zone-depot.zone-survolee { border-color: var(--accent); background: #eef4fb; }
+.zone-depot.zone-survolee { border-color: var(--accent); background: var(--accent-pale, #eef4fb); }
 .zone-depot-titre { font-weight: 600; font-size: 1.05rem; }
 .zone-depot input[type="file"] { max-width: 100%; min-height: var(--cible); font: inherit; }
 .zone-depot-fichier { font-weight: 600; color: var(--accent); }
@@ -70,7 +70,7 @@
 .carte-ligne-expliquer { border-left: 6px solid var(--attention); }
 
 .proposition { margin: 8px 0; padding: 8px; border-radius: var(--rayon); background: var(--fond); }
-.proposition-tete { border: 2px solid var(--ok); background: #f1f9f3; }
+.proposition-tete { border: 2px solid var(--ok); background: var(--ok-pale, #f1f9f3); }
 .proposition-entete { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
 .proposition-explication { color: var(--texte-doux); }
 .form-valider { margin: 6px 0 0; }

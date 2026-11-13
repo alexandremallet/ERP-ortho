@@ -65,7 +65,10 @@
   </details>
 
   {% if bilan.est_brouillon %}
-    <section class="groupe-champs" id="finaliser">
+    {# Rafraîchie après chaque enregistrement de l'en-tête (où sont les rubriques obligatoires) :
+       sans cela, « Finaliser » restait grisé jusqu'au rechargement de la page. #}
+    <section class="groupe-champs" id="finaliser" hx-get="{{ request.path }}" hx-select="#finaliser"
+             hx-target="this" hx-swap="outerHTML" hx-trigger="htmx:afterRequest from:#bloc-entete">
       <h2>Finaliser</h2>
       {% if manquants %}
         <p class="rappel rappel-alerte">À renseigner avant de finaliser : {% for code, libelle in manquants %}{{ libelle }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
