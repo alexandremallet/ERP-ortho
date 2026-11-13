@@ -1,15 +1,63 @@
 # Journal de nuit
 
-## Où on en est — 13/11/2026 au soir
+## Où on en est — 13/11/2026, fin de session
 
-_(résumé intermédiaire : la session continue)_
+**En une phrase :** toutes tes décisions du 13/11 sont dans le logiciel, l'interface est
+sombre et pensée pour la Surface, et l'installateur est prêt. Rien n'est poussé, rien de
+réel n'est parti.
 
-- **Tes réponses** du 13/11 : 38 décisions consignées dans `docs/DECISIONS.md` ; `QUESTIONS_MATIN.md` réécrit en langage simple (13 questions, 7 propositions d'amélioration).
-- **Commité depuis** (63 commits sur `nuit-2026-11-12`, rien n'est poussé) : messagerie réelle par SMTP ou brouillon (désactivée par défaut, prête pour Gmail) ; règles de déplacement et de relances revues selon tes décisions ; Chrome d'abord ; ordre des moyens de contact par médecin ; rôle « notaire ».
-- **En cours (sous-agents)** : sécurité du socle et mode « sans mot de passe » ; déplacement jamais sur un acte en attente + case « facturer les IK/IF sur ce patient » + choix d'entité forcé ; plus d'avoir (annulation de facture) + relances sans fin, sans dimanche, notaire.
-- **Prêt mais pas encore branché** : le thème sombre (`static/css/theme.css`, icônes dans `static/icones/`), vérifié sur la démonstration en 1440 × 960 et 960 × 1440 ; il se branche dès que le sous-agent du socle a rendu le gabarit de base. Les tests dans un vrai navigateur (49 parcours) attendent aussi cette livraison pour être commités.
-- **Ensuite** : ordonnances et comptes rendus (ordonnance datée après le bilan acceptée, ordre des moyens de contact, mise en page du modèle `crbo.docx`) ; installateur pour la Surface ; suite complète sur l'état final.
-- **Non fait, à ta main** : `.claude/settings.local.json` contient encore les autorisations du projet papier peint (le système m'a refusé sa modification) ; processus `python.exe` 14716 et dossier `%LOCALAPPDATA%\OrthoGestion` (voir plus bas).
+**Vérification :** suite complète lancée sur l'état final — 2411 tests réussis, 1 sauté,
+1 échec attendu et connu (relance par e-mail d'une facture reprise du tableur). 75 commits
+sur la branche `nuit-2026-11-12`.
+
+**Ce qui a été livré depuis tes réponses**
+
+- **Factures** : plus jamais d'avoir. Une facture fausse s'annule (motif obligatoire) et se
+  refait sous le numéro suivant.
+- **Relances** : 10 jours d'écart, jamais le dimanche, rappels sans fin tous les 30 jours,
+  moyens gratuits seulement sous 25 €, bouton « Arrêter les relances » (et « Reprendre »),
+  courrier payant seulement coché exprès, notaire après un décès, mise en demeure datée du
+  jour où tu la valides.
+- **Ordonnances** : une ordonnance corrigée datée après le bilan est acceptée ; le courrier
+  au médecin suit l'ordre de contact de sa fiche (e-mail, Apicrypt, MSSanté, courrier) ;
+  lettre PDF pour le courrier postal.
+- **Compte rendu de bilan** : mise en page reprise de ton modèle Word (preuve :
+  `sorties/crbo-fidele-au-modele.pdf`, entièrement fictif) ; envoi selon l'ordre du médecin,
+  sans avertissement supplémentaire.
+- **Déplacement** : jamais sur un acte en attente ; case « Facturer les IK/IF sur ce
+  patient » ; choix de l'entité forcé sur un site EHPAD + SMR.
+- **Socle** : pas de mot de passe par défaut (réactivable), thème sombre, barre d'icônes,
+  mode portrait, menu vers « Envois » et « Messagerie ».
+- **Installation** : `deploiement/` (Installer, Mettre à jour, Désinstaller en double-clic)
+  et le mode d'emploi `docs/INSTALLATION.md`. Essayé pour de vrai dans un dossier d'essai
+  de ce poste ; pas encore sur la Surface.
+
+**La démonstration** tourne sur `http://127.0.0.1:8791` (sur ce poste), avec un jeu fictif
+neuf construit sur le code final. Données dans `C:\Temp\ortho-demo-1311`. L'ancienne
+démonstration claire tourne encore sur le port 8790.
+
+**Ce que j'attends de toi** : `QUESTIONS_MATIN.md` — 15 questions courtes, chacune avec un
+exemple et ce que le logiciel fait en attendant. Les plus utiles : 10 (installation sur la
+Surface), 11 (vrais e-mails), 13 (déplacement sans mention « à domicile »).
+
+**Limites connues, à ne pas oublier**
+
+- Tous les envois sont **simulés**, ici comme sur la Surface après installation : le
+  garde-fou ne se lève que par un geste volontaire, à préparer selon ta réponse à la
+  question 11.1.
+- Une ordonnance reçue en PDF ne peut pas être jointe en annexe de la lettre postale au
+  médecin (seules les photos le sont) ; la lettre la cite.
+- Le logiciel n'a pas de bouton « Quitter » : la mise à jour propose d'arrêter le
+  programme elle-même.
+- Une relance restée en attente du réseau pourrait partir un dimanche (cas rare, lié à la
+  question 8).
+- Sécurité : 16 points relevés dans `docs/SECURITE.md` (R1 à R16) restent ouverts hors du
+  socle ; les versions des bibliothèques sont maintenant figées.
+- Ergonomie tactile : quelques liens encore petits (fiche patient, onglets des paiements).
+
+**Non fait, à ta main** : `.claude/settings.local.json` contient encore les autorisations
+du projet papier peint (le système m'a refusé sa modification) ; processus `python.exe`
+14716 et dossier `%LOCALAPPDATA%\OrthoGestion` (voir plus bas).
 
 ---
 
