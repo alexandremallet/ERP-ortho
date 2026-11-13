@@ -143,10 +143,10 @@ j'applique la décision et je déplace la question dans « Traitées ».
 - **Colonnes de l'ancien modèle.** « Part Sécurité sociale », « part mutuelle » et « passage
   Vitale » ne sont pas reprises sur la facture d'établissement (brief §14). À garder ?
 - **Série de numéros.** La même que pour les factures des patients.
-- **Virement d'une facture mensuelle.** Le rapprochement automatique compare une ligne du
-  relevé à une créance ; un virement qui règle toute une facture mensuelle (plusieurs
-  créances) n'est donc pas proposé et se valide à la main. Recommandation : ajouter la
-  correspondance « montant de la facture + numéro de facture ».
+- **Virement d'une facture mensuelle.** Corrigé cette nuit : un virement du montant de la
+  facture qui cite son numéro, le patient, le payeur ou l'établissement est proposé pour la
+  facture entière. Point de vigilance : un nom d'entité trop générique (« EHPAD ») peut
+  faire proposer la facture d'un autre site de même montant ; tu valides toujours.
 - Fichiers : `apps/facturation/etablissements.py`, `regles/rapprochement.py`.
 
 ### Q8 decies — Reprise du classeur de suivi : quatre points
