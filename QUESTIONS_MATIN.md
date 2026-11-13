@@ -77,11 +77,13 @@ les bilans ci-dessous… ».
 
 Pour un patient **à domicile**, il n'y a pas d'établissement. Que faut-il écrire ?
 
-- **a.** « À la demande de l'entourage de mes patients, j'ai réalisé les bilans… »
-- **b.** « J'ai réalisé les bilans ci-dessous… » (sans dire à la demande de qui)
-- **c.** Autre formule : écris-la.
+- **a.** « J'ai réalisé à domicile les bilans orthophoniques ci-dessous… »
+- **b.** « J'ai réalisé les bilans orthophoniques ci-dessous… » (sans « à domicile »)
+- **c.** « À la demande de l'entourage de mes patients, j'ai réalisé les bilans… »
+- **d.** Autre formule : écris-la.
 
-**Ma recommandation : b.** C'est ce que je mets en place en attendant.
+**En attendant :** a. La phrase se modifie toi-même dans l'écran **Ordonnances →
+Paramètres**.
 
 ### 5 — Faut-il récupérer les anciennes factures du tableur ?
 
@@ -274,6 +276,57 @@ envois, il faudra un geste volontaire de ta part (je le prépare selon ta répon
   déglutition. En attendant : « normale / hachée / mixée » et « légère / modérée / sévère ».
 - **Le formulaire de feuille de soins** (le PDF que l'on remplit après un paiement).
 
+### 13 — Le déplacement, quand aucune ordonnance ne dit « à domicile »
+
+Un peu de contexte. À chaque visite, l'orthophoniste peut facturer **un seul** déplacement
+(un forfait de 2,50 € plus les kilomètres), rattaché à **un seul** patient de la visite.
+L'Assurance Maladie ne le paie en principe que si l'ordonnance de ce patient porte la
+mention « à domicile ».
+
+**Exemple.** Trois bilans le même jour à la Résidence Les Tilleuls (30 km aller-retour,
+soit 12,38 € de déplacement). Les trois ordonnances sont bonnes, mais aucune ne dit
+« à domicile ».
+
+- **a.** On demande la mention au médecin d'un des trois patients. En attendant sa réponse,
+  ce patient-là n'est pas facturé, et le déplacement est compté tout de suite sur un des
+  deux autres. *(C'est ce que fait le logiciel aujourd'hui.)* Risque : l'Assurance Maladie
+  peut refuser les 12,38 €, puisque l'ordonnance utilisée n'a pas la mention.
+- **b.** On demande la mention, et le déplacement **attend** la réponse du médecin. Les
+  trois bilans, eux, sont facturés tout de suite.
+- **c.** On ne demande jamais cette mention : le déplacement est facturé tel quel, et aucun
+  patient n'attend à cause d'elle.
+
+**Ma recommandation : b**, si votre femme constate que la caisse regarde cette mention ;
+**c** si en pratique elle ne la demande jamais. C'est elle qui le sait.
+
+**En attendant :** a.
+
+### 14 — La signature sur le compte rendu de bilan
+
+Le modèle Word que tu m'as donné porte une signature manuscrite (une image). Je ne l'ai pas
+copiée : c'est une donnée personnelle, elle ne doit pas se retrouver dans le code.
+
+- **a.** Je veux pouvoir déposer l'image de la signature dans les paramètres du logiciel
+  (elle reste sur la Surface) : elle s'imprimera sur chaque compte rendu.
+- **b.** Non : le compte rendu est imprimé et signé à la main.
+- **c.** Le nom tapé suffit, sans signature.
+
+**En attendant :** c, avec un espace laissé au-dessus du nom pour signer à la main.
+
+### 15 — Deux détails du compte rendu de bilan (pour votre femme)
+
+Le compte rendu reprend maintenant la mise en page du modèle Word (voir
+`sorties/crbo-fidele-au-modele.pdf`, entièrement fictif). Deux points à trancher :
+
+- **15.1** Dans le diagnostic, le modèle contient la phrase « Défaut de motricité
+  bucco-faciale impactant… », qui s'arrête là. **a.** On la laisse ainsi et on précise au
+  cas par cas (une case de précision existe). **b.** On la complète : avec quels mots ?
+- **15.2** Au repas, une difficulté cochée seulement pour les liquides s'imprime ainsi :
+  « Toux : directe / secondaire (liquides) ». **a.** C'est clair. **b.** Je préfère deux
+  listes séparées, une pour les solides et une pour les liquides.
+
+**En attendant :** a et a.
+
 ---
 
 ## Mes propositions d'amélioration
@@ -343,29 +396,29 @@ Ce sont des choix que j'ai faits pour avancer. Ils sont faciles à changer : dis
 | --- | --- | --- |
 | Architecture du logiciel | Validée | Rien à changer |
 | Matériel | Surface Pro 10 5G (réf. EP2-14826) : c'est bien l'écran 13 pouces du document de départ | Interface réglée pour cet écran |
-| Fichiers de l'autre projet (papier peint) | Chaque projet a son propre environnement | En cours : commandes et réglages propres à ce projet |
-| Projet hors de Google Drive | Oui, mais tu es novice | Voir question 10 |
-| Navigateur | Chrome partout | En cours : Chrome d'abord, pour l'écran comme pour les PDF |
-| Déplacement (IK / IF) | Jamais sur un acte en attente ; une case « Facturer les IK/IF sur ce patient » | En cours |
+| Fichiers de l'autre projet (papier peint) | Chaque projet a son propre environnement | Fait pour les commandes. Il reste un fichier de réglages (`.claude/settings.local.json`) que le système ne m'a pas laissé modifier : à nettoyer par toi |
+| Projet hors de Google Drive | Oui, mais tu es novice | À faire ensemble ; l'installateur pour la Surface est prêt — voir question 10 |
+| Navigateur | Chrome partout | Fait : Chrome d'abord, pour l'écran comme pour les PDF |
+| Déplacement (IK / IF) | Jamais sur un acte en attente ; une case « Facturer les IK/IF sur ce patient » | Fait — voir question 13 |
 | Import de tableurs | Le logiciel doit fonctionner seul, sans tableur | Fait : l'import reste un outil facultatif |
 | Trois règles des fiches (archivage d'un lieu, premier payeur, entité) | OK | Rien à changer |
 | Annonce de visite en EHPAD à dotation globale | Ne demande ni carte Vitale ni payeur | Déjà en place |
-| Ordonnance reçue et demande de bilan | À rattacher automatiquement | En cours |
-| Ordonnance corrigée datée après le bilan | Acceptée : « je mets une date postérieure » | En cours : c'est le réglage par défaut ; le cas « en attente de la CPAM » disparaît |
+| Ordonnance reçue et demande de bilan | À rattacher automatiquement | Fait |
+| Ordonnance corrigée datée après le bilan | Acceptée : « je mets une date postérieure » | Fait : c'est le réglage par défaut ; le cas « en attente de la CPAM » disparaît |
 | Ordonnance non conforme | L'acte ne part jamais vers l'Assurance Maladie | Déjà en place |
-| Moyens de contact d'un médecin | Un ordre par médecin, modifiable ; par défaut e-mail, Apicrypt, MSSanté, courrier | En cours |
-| Compte rendu par e-mail | Suit l'ordre du médecin, sans avertissement supplémentaire | En cours |
-| Avoirs | Jamais | En cours : remplacés par « annuler la facture » — voir question 1 |
+| Moyens de contact d'un médecin | Un ordre par médecin, modifiable ; par défaut e-mail, Apicrypt, MSSanté, courrier | Fait : l'ordre se règle sur la fiche du médecin et dans les paramètres |
+| Compte rendu par e-mail | Suit l'ordre du médecin, sans avertissement supplémentaire | Fait |
+| Avoirs | Jamais | Fait : remplacés par « Annuler la facture » — voir question 1 |
 | Une facture par patient, payeur et jour | Oui | Déjà en place |
-| Patient d'un site EHPAD + SMR sans rattachement | Forcer le choix par une fenêtre | En cours |
+| Patient d'un site EHPAD + SMR sans rattachement | Forcer le choix par une fenêtre | Fait |
 | Colonnes « part Sécu / part mutuelle » sur la facture d'établissement | Ne pas les mettre | Déjà en place |
 | Virement d'une facture mensuelle | « Je ferai attention » | Rien à changer |
-| Modèle de compte rendu | `templates/bilans/crbo.docx` | En cours : je vérifie d'abord qu'il ne contient aucune donnée réelle |
+| Modèle de compte rendu | `templates/bilans/crbo.docx` | Fait : mise en page reprise. Le fichier porte les coordonnées réelles du cabinet : il reste sur ce poste et n'est jamais copié ailleurs — voir questions 14 et 15 |
 | Carte Vitale sans ordonnance | On lit la carte, on facture plus tard | Déjà en place |
-| Payeur sans e-mail | Chercher ses coordonnées, ou choisir le courrier exprès | En cours : l'écran force ce choix |
-| Après un décès | Vers le notaire | En cours — voir question 7 |
-| Date de la mise en demeure | Le jour où tu appuies sur « Envoyer » | En cours |
-| Délai entre deux relances | 10 jours, jamais le dimanche | En cours — voir question 8 |
-| Petites sommes | On continue, gratuitement, sans fin ; e-mail par Gmail | En cours — voir questions 6 et 11 |
-| Prescription | Sans fin, jusqu'à ce que tu arrêtes | En cours |
-| Mot de passe | Pas de mot de passe pour l'instant | En cours : désactivé par défaut, réactivable d'un clic dans les paramètres |
+| Payeur sans e-mail | Chercher ses coordonnées, ou choisir le courrier exprès | Fait : l'écran force ce choix — voir question 6 ter |
+| Après un décès | Vers le notaire | Fait — voir question 7 |
+| Date de la mise en demeure | Le jour où tu appuies sur « Envoyer » | Fait |
+| Délai entre deux relances | 10 jours, jamais le dimanche | Fait — voir question 8 |
+| Petites sommes | On continue, gratuitement, sans fin ; e-mail par Gmail | Fait (envois encore simulés) — voir questions 6, 6 bis et 11 |
+| Prescription | Sans fin, jusqu'à ce que tu arrêtes | Fait : bouton « Arrêter les relances » |
+| Mot de passe | Pas de mot de passe pour l'instant | Fait : désactivé par défaut, réactivable d'un clic dans les paramètres |
