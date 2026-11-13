@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 from django.apps import apps as registre_apps
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models.signals import m2m_changed
 from django.dispatch import receiver
@@ -202,6 +203,12 @@ class Envoi(models.Model):
     def modifiable(self) -> bool:
         return self.statut == StatutEnvoi.A_CONFIRMER
 
+    @property
+    def brouillon_cree(self) -> bool:
+        """Brouillon ouvert dans le logiciel de messagerie, pas encore noté envoyé : il
+        reste « à envoyer depuis la messagerie » jusqu'au clic « Je l'ai envoyé »."""
+        return self.statut == StatutEnvoi.CONFIRME and self.detail.startswith("brouillon")
+
     def save(self, *args, **kwargs):
         if self.pk and not self._state.adding:
             avant = (
@@ -215,6 +222,148 @@ class Envoi(models.Model):
 
     def delete(self, *args, **kwargs):
         raise SuppressionInterdite("Un envoi ne se supprime pas : il s'annule.")
+
+
+# --- Paramètres de la messagerie ------------------------------------------------------
+
+
+def _valider_sans_retour(valeur: str) -> None:
+    from connecteurs.base import sans_retour_a_la_ligne
+
+    try:
+        sans_retour_a_la_ligne(valeur)
+    except ValueError:
+        raise ValidationError("Retour à la ligne ou caractère de contrôle refusé.") from None
+
+
+def _valider_adresse(valeur: str) -> None:
+    from connecteurs.base import valider_adresse_electronique
+
+    if not valeur:
+        return
+    try:
+        valider_adresse_electronique(valeur)
+    except ValueError:
+        raise ValidationError("Adresse électronique invalide (une seule adresse, sans nom "
+                              "ni espace).") from None
+
+
+def _valider_hote(valeur: str) -> None:
+    from connecteurs.smtp import valider_hote
+
+    if not valeur:
+        return
+    try:
+        valider_hote(valeur)
+    except ValueError:
+        raise ValidationError("Nom de serveur invalide, par exemple smtp.exemple.fr.") from None
+
+
+def _valider_dossier(valeur: str) -> None:
+    if valeur and not Path(valeur).is_absolute():
+        raise ValidationError("Indiquez un chemin complet, avec la lettre du lecteur.")
+
+
+class ModeMessagerie(models.TextChoices):
+    SIMULATION = "simulation", "Simulation : aucun message ne quitte le poste"
+    BROUILLON = "brouillon", "Brouillon ouvert dans mon logiciel de messagerie"
+    SMTP = "smtp", "Envoi direct par le serveur de mon compte (SMTP)"
+
+
+class SecuriteSmtp(models.TextChoices):
+    STARTTLS = "starttls", "STARTTLS (port 587, le plus courant)"
+    SSL = "ssl", "SSL/TLS (port 465)"
+    AUCUNE = "aucune", "Aucune (relais sur ce poste, 127.0.0.1, seulement)"
+
+
+class ParametresMessagerie(models.Model):
+    """Réglages de la messagerie réelle (brief §9 « Messagerie ») : une seule ligne.
+
+    Le mot de passe n'est PAS ici : il vit dans le gestionnaire d'identifiants de
+    Windows (nom ``messagerie-smtp``), jamais en base, jamais journalisé (brief §10).
+    """
+
+    PK_UNIQUE = 1
+
+    mode = models.CharField("Mode d'envoi des e-mails", max_length=12,
+                            choices=ModeMessagerie.choices, default=ModeMessagerie.SIMULATION)
+    expediteur_nom = models.CharField("Nom de l'expéditeur", max_length=100, blank=True,
+                                      validators=[_valider_sans_retour])
+    expediteur_adresse = models.CharField(
+        "Adresse de l'expéditeur", max_length=254, blank=True, validators=[_valider_adresse],
+        help_text="L'adresse du compte de messagerie du cabinet.")
+    repondre_a = models.CharField("Adresse de réponse (facultative)", max_length=254,
+                                  blank=True, validators=[_valider_adresse])
+    smtp_hote = models.CharField("Serveur d'envoi (SMTP)", max_length=253, blank=True,
+                                 validators=[_valider_hote])
+    smtp_port = models.PositiveIntegerField(
+        "Port", default=587, validators=[MinValueValidator(1), MaxValueValidator(65535)])
+    smtp_securite = models.CharField("Sécurité de la connexion", max_length=10,
+                                     choices=SecuriteSmtp.choices,
+                                     default=SecuriteSmtp.STARTTLS)
+    smtp_identifiant = models.CharField("Identifiant du compte", max_length=254, blank=True,
+                                        validators=[_valider_sans_retour])
+    # DÉCISION PROVISOIRE : délai borné à 5–120 secondes, 30 par défaut.
+    smtp_delai_s = models.PositiveSmallIntegerField(
+        "Délai d'attente (secondes)", default=30,
+        validators=[MinValueValidator(5), MaxValueValidator(120)])
+    copie_cachee_a_soi = models.BooleanField(
+        "Garder une copie dans ma boîte (copie cachée à moi-même)", default=False)
+    dossier_brouillons = models.CharField(
+        "Dossier des brouillons", max_length=500, blank=True, validators=[_valider_dossier],
+        help_text="Vide : dossier « brouillons » des données de l'application. Jamais un "
+                  "dossier synchronisé dans le cloud : les brouillons contiennent les pièces "
+                  "jointes.")
+    # DÉCISION PROVISOIRE : 3 jours par défaut, borné à 1–60.
+    alerte_attente_jours = models.PositiveSmallIntegerField(
+        "Tâche si un envoi attend le réseau depuis plus de (jours)", default=3,
+        validators=[MinValueValidator(1), MaxValueValidator(60)])
+
+    class Meta:
+        verbose_name = "paramètres de la messagerie"
+        verbose_name_plural = "paramètres de la messagerie"
+
+    def __str__(self) -> str:
+        return "Paramètres de la messagerie"
+
+    @classmethod
+    def charger(cls) -> "ParametresMessagerie":
+        objet, _ = cls.objects.get_or_create(pk=cls.PK_UNIQUE)
+        return objet
+
+    @classmethod
+    def lire(cls) -> "ParametresMessagerie":
+        """Lecture sans écriture : la ligne enregistrée, ou les valeurs par défaut."""
+        return cls.objects.filter(pk=cls.PK_UNIQUE).first() or cls()
+
+    def clean_fields(self, exclude=None):
+        """Règle croisée « sécurité aucune → boucle locale seulement », rattachée au champ
+        en cours d'édition (l'édition en ligne valide un seul champ à la fois)."""
+        erreurs = {}
+        try:
+            super().clean_fields(exclude=exclude)
+        except ValidationError as e:
+            erreurs = e.update_error_dict(erreurs)
+        exclus = set(exclude or ())
+        if (self.smtp_securite == SecuriteSmtp.AUCUNE and self.smtp_hote
+                and "smtp_hote" not in erreurs and "smtp_securite" not in erreurs):
+            from connecteurs.smtp import est_boucle_locale
+
+            if not est_boucle_locale(self.smtp_hote):
+                champ = next((c for c in ("smtp_securite", "smtp_hote") if c not in exclus), None)
+                if champ:
+                    erreurs.setdefault(champ, []).append(ValidationError(
+                        "Sans chiffrement, seul un relais sur ce poste (127.0.0.1) est "
+                        "admis : choisissez STARTTLS ou SSL."))
+        if erreurs:
+            raise ValidationError(erreurs)
+
+    def save(self, *args, **kwargs):
+        self.pk = self.PK_UNIQUE
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Les paramètres de la messagerie ne se suppriment pas.")
 
 
 @receiver(m2m_changed, sender=Envoi.pieces.through, dispatch_uid="documents.pieces_figees")

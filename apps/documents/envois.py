@@ -7,8 +7,12 @@ Cycle d'un envoi :
     expedier()  → envoye        connecteur du canal (simulation par défaut)
                 → en_attente_reseau  hors ligne : réessayé par expedier_en_attente()
                 → echec         refus définitif du service
+                → confirme + detail « brouillon »  messagerie en mode brouillon : le
+                  message s'ouvre dans le logiciel de messagerie ; il reste « à envoyer
+                  depuis la messagerie » jusqu'à enregistrer_envoi_manuel()
     annuler()   → annule        seulement avant l'envoi
-    enregistrer_envoi_manuel()  → envoye  envoi fait à la main hors application (APImail…)
+    enregistrer_envoi_manuel()  → envoye  envoi fait à la main hors application (APImail,
+                                          brouillon envoyé depuis la messagerie…)
 
 Journal d'audit : action, identifiant de l'envoi, canal ; jamais l'adresse ni le corps.
 """
@@ -28,6 +32,7 @@ from django.db import transaction
 from apps.socle import horloge
 from apps.socle.journal import tracer
 from connecteurs import registre
+from connecteurs.brouillon import DETAIL_BROUILLON
 from connecteurs.base import (
     CANAUX_COURRIER,
     CANAUX_MESSAGERIE,
@@ -88,10 +93,13 @@ class RapportLot:
     echecs: list[int] = field(default_factory=list)
     # (identifiant de l'envoi, code du motif) : non confirmé ou non expédié.
     ecartes: list[tuple[int, str]] = field(default_factory=list)
+    # Brouillons ouverts dans le logiciel de messagerie, à envoyer depuis celui-ci.
+    brouillons: list[int] = field(default_factory=list)
 
     @property
     def total(self) -> int:
-        return len(self.envoyes) + len(self.en_attente_reseau) + len(self.echecs) + len(self.ecartes)
+        return (len(self.envoyes) + len(self.en_attente_reseau) + len(self.echecs)
+                + len(self.ecartes) + len(self.brouillons))
 
 
 # --- Adresses ----------------------------------------------------------------------
@@ -290,8 +298,8 @@ def expedier(envoi: Envoi) -> Envoi:
     """
     with _verrou_expedition:
         envoi = _recharger(envoi)
-        if envoi.statut == StatutEnvoi.ENVOYE:
-            return envoi
+        if envoi.statut == StatutEnvoi.ENVOYE or envoi.brouillon_cree:
+            return envoi  # déjà parti, ou brouillon déjà créé : rien ne repart
         if envoi.statut == StatutEnvoi.A_CONFIRMER:
             raise EnvoiNonConfirme("Un envoi ne part qu'après aperçu et confirmation.")
         if envoi.statut not in (StatutEnvoi.CONFIRME, StatutEnvoi.EN_ATTENTE_RESEAU):
@@ -318,6 +326,22 @@ def expedier(envoi: Envoi) -> Envoi:
             return envoi
         except ErreurConnecteur as erreur:
             return _clore_en_echec(envoi, str(erreur), "refus_service")
+
+        if resultat.detail.startswith(DETAIL_BROUILLON):
+            # Rien n'est parti : le brouillon attend dans le logiciel de messagerie.
+            envoi.statut = StatutEnvoi.CONFIRME
+            envoi.identifiant_externe = resultat.identifiant_externe
+            envoi.simule = False
+            envoi.detail = resultat.detail[:200]
+            envoi.erreur = "" if resultat.detail == DETAIL_BROUILLON else (
+                "Brouillon créé, mais le logiciel de messagerie ne s'est pas ouvert : "
+                "rouvrez-le depuis l'écran Envois.")
+            envoi.save(update_fields=["statut", "identifiant_externe", "simule", "detail",
+                                      "erreur"])
+            tracer("envoi_brouillon", envoi, canal=envoi.canal, tentative=envoi.tentatives,
+                   ouvert=resultat.detail == DETAIL_BROUILLON)
+            logger.info("envoi brouillon id=%s canal=%s", envoi.pk, envoi.canal)
+            return envoi
 
         envoi.statut = StatutEnvoi.ENVOYE
         envoi.identifiant_externe = resultat.identifiant_externe
@@ -347,6 +371,9 @@ def confirmer_et_expedier_lot(envois: Iterable[Envoi], utilisateur) -> RapportLo
         except ConnecteurReelIndisponible:
             rapport.ecartes.append((envoi.pk, "ConnecteurReelIndisponible"))
             continue
+        if envoi.brouillon_cree:
+            rapport.brouillons.append(envoi.pk)
+            continue
         {
             StatutEnvoi.ENVOYE: rapport.envoyes,
             StatutEnvoi.EN_ATTENTE_RESEAU: rapport.en_attente_reseau,
@@ -354,18 +381,24 @@ def confirmer_et_expedier_lot(envois: Iterable[Envoi], utilisateur) -> RapportLo
         }[envoi.statut].append(envoi.pk)
     tracer("envoi_lot", utilisateur=utilisateur, envoyes=len(rapport.envoyes),
            en_attente_reseau=len(rapport.en_attente_reseau), echecs=len(rapport.echecs),
-           ecartes=len(rapport.ecartes))
+           ecartes=len(rapport.ecartes), brouillons=len(rapport.brouillons))
     return rapport
 
 
 def expedier_en_attente() -> int:
     """Réessaie les envois `en_attente_reseau`, du plus ancien au plus récent ; s'arrête au
     premier encore hors ligne. Renvoie le nombre d'envois partis. Appelé au démarrage et
-    périodiquement."""
+    périodiquement (le connecteur réel est repris s'il est actif).
+
+    Un connecteur « interactif » (brouillon, qui ouvre une fenêtre) n'est jamais lancé
+    d'ici : ces envois se reprennent par « Réessayer » sur l'écran Envois. Enfin, ouvre
+    une tâche pour chaque envoi en attente depuis trop longtemps."""
     partis = 0
-    for pk in Envoi.objects.filter(statut=StatutEnvoi.EN_ATTENTE_RESEAU).order_by("pk") \
-            .values_list("pk", flat=True):
+    for pk, canal in Envoi.objects.filter(statut=StatutEnvoi.EN_ATTENTE_RESEAU) \
+            .order_by("pk").values_list("pk", "canal"):
         try:
+            if getattr(registre.pour_canal(canal), "interactif", False):
+                continue
             envoi = expedier(Envoi(pk=pk))
         except ConnecteurReelIndisponible:
             logger.warning("envois en attente : connecteur reel indisponible")
@@ -376,7 +409,55 @@ def expedier_en_attente() -> int:
             partis += 1
         elif envoi.statut == StatutEnvoi.EN_ATTENTE_RESEAU:
             break
+    signaler_attentes_anciennes()
     return partis
+
+
+# L'entretien l'exécute hors transaction : un envoi réel peut attendre le serveur de
+# messagerie jusqu'à son délai, et une transaction SQLite IMMEDIATE ouverte pendant ce
+# temps bloquerait toutes les écritures de l'interface. Chaque écriture d'`expedier`
+# est déjà unitaire, comme lorsqu'il est appelé depuis un écran.
+expedier_en_attente.entretien_sans_transaction = True
+
+
+def cle_tache_attente(envoi_pk: int) -> str:
+    return f"envoi:{envoi_pk}:attente"
+
+
+def signaler_attentes_anciennes() -> int:
+    """Ouvre une tâche pour chaque envoi en attente du réseau depuis plus de N jours
+    (`ParametresMessagerie.alerte_attente_jours`), et clôt celles des envois repartis
+    ou annulés. Libellé sans nom ni adresse. Rend le nombre de tâches ouvertes."""
+    from datetime import timedelta
+
+    from django.urls import reverse
+
+    from apps.socle import taches
+    from apps.socle.models import Tache
+
+    from .models import ParametresMessagerie
+
+    jours = ParametresMessagerie.lire().alerte_attente_jours
+    limite = horloge.maintenant() - timedelta(days=jours)
+    anciens = Envoi.objects.filter(statut=StatutEnvoi.EN_ATTENTE_RESEAU) \
+        .filter(confirme_le__lt=limite).order_by("pk")
+    url = reverse("documents:envois") + f"?statut={StatutEnvoi.EN_ATTENTE_RESEAU}"
+    ouvertes = 0
+    for envoi in anciens:
+        # DÉCISION PROVISOIRE : type « tâche libre » (le socle n'a pas de type « envoi »).
+        tache = taches.ouvrir(
+            Tache.Type.LIBRE,
+            f"Envoi n° {envoi.pk} ({envoi.get_canal_display()}) en attente du réseau depuis "
+            f"plus de {jours} jour(s) : vérifier la connexion et la messagerie",
+            cle=cle_tache_attente(envoi.pk), objet=envoi, echeance=horloge.aujourdhui(),
+            url_cible=url)  # close à la main : elle n'est pas rouverte à chaque passage
+        ouvertes += int(tache.ouverte)
+    for tache in Tache.objects.filter(statut=Tache.Statut.A_FAIRE, cle__startswith="envoi:",
+                                      cle__endswith=":attente"):
+        if not Envoi.objects.filter(pk=tache.objet_id,
+                                    statut=StatutEnvoi.EN_ATTENTE_RESEAU).exists():
+            taches.changer_statut(tache, Tache.Statut.FAITE)
+    return ouvertes
 
 
 def annuler(envoi: Envoi, utilisateur) -> Envoi:

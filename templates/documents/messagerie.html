@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% load static edition %}
+{% block titre %}Messagerie{% endblock %}
+{% block contenu %}
+  <link rel="stylesheet" href="{% static 'css/documents.css' %}">
+  <h1>Messagerie</h1>
+  <p class="aide">Réglages des e-mails envoyés aux payeurs, aux établissements et aux médecins.
+    Chaque champ s'enregistre dès que vous le quittez. Aucun message ne part sans aperçu ni
+    confirmation. <a href="{% url 'documents:envois' %}">Voir le journal des envois</a>.</p>
+
+  <section class="groupe-champs" id="etat">
+    <h2>Mode courant</h2>
+    {% include "documents/_bandeau_messagerie.html" %}
+    <p>Mode choisi : <strong>{{ parametres.get_mode_display }}</strong>.</p>
+    {% if diagnostic.manques %}
+      <p>À compléter :</p>
+      <ul class="manques">{% for m in diagnostic.manques %}<li>{{ m }}</li>{% endfor %}</ul>
+    {% endif %}
+  </section>
+
+  <section class="groupe-champs rappel" id="rappel">
+    <h2>À savoir avant d'activer</h2>
+    <ul>
+      <li>Un e-mail ordinaire circule hors messagerie sécurisée. <strong>Un compte rendu
+        ne part jamais par e-mail ordinaire sans une confirmation supplémentaire</strong> ;
+        pour les médecins, préférez Apicrypt ou MSSanté, sinon le courrier (brief §10).</li>
+      <li>Apicrypt et MSSanté ne passent jamais par ce réglage : ces messages s'envoient
+        depuis votre messagerie sécurisée et se notent d'un clic.</li>
+      <li>Factures et relances ne portent aucune donnée clinique.</li>
+    </ul>
+  </section>
+
+  {% for titre, champs in groupes %}
+    <section class="groupe-champs">
+      <h2>{{ titre }}</h2>
+      {% for nom in champs %}{% champ parametres nom %}{% endfor %}
+      {% if forloop.first %}
+        <p class="aide">« Brouillon » : chaque message confirmé s'ouvre dans votre logiciel de
+          messagerie (Outlook, Thunderbird…), prêt à partir ; vous l'envoyez vous-même, puis
+          vous cliquez « Je l'ai envoyé » dans l'écran Envois. « SMTP » : l'application envoie
+          elle-même par le serveur de votre compte.</p>
+      {% endif %}
+      {% if titre == "Brouillons (mode brouillon)" %}
+        <p class="aide">Dossier utilisé : <code>{{ dossier_brouillons_effectif }}</code></p>
+      {% endif %}
+    </section>
+  {% endfor %}
+
+  <section class="groupe-champs" id="mot-de-passe">
+    <h2>Mot de passe de la messagerie</h2>
+    {% if diagnostic.mot_de_passe == "defini" %}
+      <p>Mot de passe : <strong>défini</strong>, rangé dans le gestionnaire d'identifiants de Windows.</p>
+    {% elif diagnostic.mot_de_passe == "indisponible" %}
+      <p class="erreurs">Le gestionnaire d'identifiants de Windows ne répond pas : impossible de savoir si le mot de passe est défini.</p>
+    {% else %}
+      <p>Mot de passe : <strong>non défini</strong>.</p>
+    {% endif %}
+    <p class="aide">Beaucoup de comptes (Gmail, Outlook.com, Orange, Free…) refusent le mot de
+      passe habituel pour un logiciel : créez dans les réglages de sécurité de votre compte un
+      <strong>« mot de passe d'application »</strong> (la validation en deux étapes doit être
+      active), puis saisissez-le ici. Il ne sert qu'à l'envoi et se révoque à tout moment
+      depuis votre compte.</p>
+    <form method="post" action="{% url 'documents:mot_de_passe' %}" autocomplete="off">
+      {% csrf_token %}
+      {% include "socle/_formulaire.html" with form=form_mot_de_passe %}
+      <button type="submit" class="bouton bouton-principal">Enregistrer le mot de passe</button>
+    </form>
+    {% if diagnostic.mot_de_passe == "defini" %}
+      <form method="post" action="{% url 'documents:oublier_mot_de_passe' %}">
+        {% csrf_token %}
+        <button type="submit" class="bouton">Oublier le mot de passe</button>
+      </form>
+    {% endif %}
+  </section>
+
+  <section class="groupe-champs" id="test">
+    <h2>Tester la connexion</h2>
+    <p class="aide">Se connecte au serveur d'envoi et s'authentifie, puis se déconnecte :
+      <strong>aucun message n'est envoyé</strong>.</p>
+    {% if diagnostic.garde_fou %}<p class="erreurs">Garde-fou global actif : le test ne tente aucune connexion.</p>{% endif %}
+    <form method="post" action="{% url 'documents:tester' %}">
+      {% csrf_token %}
+      <button type="submit" class="bouton">Tester la connexion</button>
+    </form>
+  </section>
+
+  <section class="groupe-champs" id="essai">
+    <h2>M'envoyer un message d'essai</h2>
+    <p class="aide">Un court message sans donnée de patient, adressé uniquement à
+      {% if parametres.expediteur_adresse %}<strong>{{ parametres.expediteur_adresse }}</strong>{% else %}l'adresse de l'expéditeur (à renseigner){% endif %}.
+      Vous verrez l'aperçu, puis vous confirmerez l'envoi.</p>
+    <form method="post" action="{% url 'documents:preparer_essai' %}">
+      {% csrf_token %}
+      <button type="submit" class="bouton" {% if not parametres.expediteur_adresse %}disabled{% endif %}>Préparer le message d'essai</button>
+    </form>
+    {% if essais %}
+      <table class="tableau tableau-envois">
+        <thead><tr><th>Préparé le</th><th>Statut</th></tr></thead>
+        <tbody>{% for e in essais %}
+          <tr><td>{{ e.cree_le|date:"d/m/Y H:i" }}</td>
+              <td>{% if e.brouillon_cree %}À envoyer depuis la messagerie{% else %}{{ e.get_statut_display }}{% endif %}{% if e.simule %} (simulation){% endif %}{% if e.erreur %} — {{ e.erreur }}{% endif %}
+                {% if e.statut == "a_confirmer" %} · <a href="{% url 'documents:essai' e.pk %}">voir l'aperçu</a>{% endif %}</td></tr>
+        {% endfor %}</tbody>
+      </table>
+    {% endif %}
+  </section>
+{% endblock %}

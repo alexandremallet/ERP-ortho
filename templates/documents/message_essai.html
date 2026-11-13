@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% load static %}
+{% block titre %}Message d'essai{% endblock %}
+{% block contenu %}
+  <link rel="stylesheet" href="{% static 'css/documents.css' %}">
+  <h1>Message d'essai — aperçu</h1>
+  {% if a.simulation %}
+    <p class="bandeau-simulation" role="status"><strong>SIMULATION</strong> — rien ne quittera le poste : le message est déposé dans la boîte d'envoi simulée.</p>
+  {% else %}
+    <p class="bandeau-reel" role="status"><strong>ENVOI RÉEL</strong> — après confirmation, ce message part vraiment (ou s'ouvre en brouillon).</p>
+  {% endif %}
+  <dl class="apercu">
+    <dt>À</dt><dd>{{ a.adresse }}</dd>
+    <dt>Objet</dt><dd>{{ a.objet }}</dd>
+    <dt>Message</dt><dd><pre class="corps">{{ a.corps }}</pre></dd>
+  </dl>
+  {% if a_confirmer %}
+    {% if adresse_a_jour %}
+      <form method="post" action="{% url 'documents:confirmer_essai' envoi.pk %}">
+        {% csrf_token %}
+        {% include "socle/_formulaire.html" with form=form %}
+        <button type="submit" class="bouton bouton-principal">Confirmer et envoyer</button>
+        <a class="bouton" href="{% url 'documents:messagerie' %}#essai">Retour sans envoyer</a>
+      </form>
+    {% else %}
+      <p class="erreurs">L'adresse de l'expéditeur a changé depuis la préparation : préparez un nouveau message d'essai.</p>
+    {% endif %}
+  {% else %}
+    <p>Statut : {{ envoi.get_statut_display }}.</p>
+    <a class="bouton" href="{% url 'documents:messagerie' %}#essai">Retour</a>
+  {% endif %}
+{% endblock %}

@@ -2,7 +2,7 @@
 modifient et ne se suppriment que par `stockage` et `envois` (aperçu et confirmation)."""
 from django.contrib import admin
 
-from .models import Document, Envoi
+from .models import Document, Envoi, ParametresMessagerie
 
 
 class LectureSeuleAdmin(admin.ModelAdmin):
@@ -27,3 +27,9 @@ class DocumentAdmin(LectureSeuleAdmin):
 class EnvoiAdmin(LectureSeuleAdmin):
     list_display = ("id", "canal", "statut", "simule", "tentatives", "cree_le", "envoye_le")
     list_filter = ("canal", "statut", "simule")
+
+
+@admin.register(ParametresMessagerie)
+class ParametresMessagerieAdmin(LectureSeuleAdmin):
+    # Se règle sur l'écran « Messagerie » ; le mot de passe n'est pas en base.
+    list_display = ("id", "mode", "smtp_securite", "smtp_port")

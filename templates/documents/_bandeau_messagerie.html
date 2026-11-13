@@ -1,0 +1,12 @@
+{% if diagnostic.reel %}
+  {% if diagnostic.mode == "smtp" %}
+    <p class="bandeau-reel" role="status"><strong>MESSAGERIE RÉELLE</strong> — les e-mails confirmés partent vraiment, depuis le compte du cabinet.</p>
+  {% else %}
+    <p class="bandeau-reel" role="status"><strong>BROUILLONS</strong> — les e-mails confirmés s'ouvrent dans votre logiciel de messagerie ; ils ne partent que lorsque vous cliquez « Envoyer » dans celui-ci.</p>
+  {% endif %}
+{% else %}
+  <div class="bandeau-simulation" role="status">
+    <p><strong>SIMULATION : aucun message ne quitte le poste.</strong></p>
+    <ul class="raisons">{% for r in diagnostic.raisons %}<li>{{ r }}</li>{% endfor %}</ul>
+  </div>
+{% endif %}

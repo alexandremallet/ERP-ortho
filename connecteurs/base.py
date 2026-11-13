@@ -18,6 +18,41 @@ CANAL_SMS = "sms"
 
 _CODE_POSTAL = re.compile(r"^(\d{5})\s+(\S.*)$")
 
+# Adresse électronique « nue » (addr-spec), ASCII seulement : ni nom affiché, ni virgule,
+# ni espace, ni chevron, ni retour à la ligne. # DÉCISION PROVISOIRE : les adresses
+# internationalisées (SMTPUTF8) sont refusées ; aucun correspondant du cabinet n'en a.
+_PARTIE_LOCALE = re.compile(r"^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$")
+_ETIQUETTE_DOMAINE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+_CONTROLE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def sans_retour_a_la_ligne(valeur: str, libelle: str = "valeur") -> str:
+    """Refuse tout retour à la ligne ou caractère de contrôle (injection d'en-têtes)."""
+    valeur = valeur or ""
+    if _CONTROLE.search(valeur):
+        raise ValueError(f"{libelle.capitalize()} : retour à la ligne ou caractère de contrôle "
+                         "refusé.")
+    return valeur
+
+
+def valider_adresse_electronique(adresse: str) -> str:
+    """Contrôle strict d'une adresse électronique ; la rend, ou lève ValueError.
+
+    Le message d'erreur ne reprend jamais l'adresse (elle peut identifier un patient).
+    """
+    sans_retour_a_la_ligne(adresse or "", "adresse électronique")  # avant tout strip()
+    adresse = (adresse or "").strip()
+    if not adresse or len(adresse) > 254 or adresse.count("@") != 1:
+        raise ValueError("Adresse électronique invalide.")
+    locale, domaine = adresse.split("@")
+    if not (1 <= len(locale) <= 64) or not _PARTIE_LOCALE.match(locale):
+        raise ValueError("Adresse électronique invalide.")
+    etiquettes = domaine.split(".")
+    if len(etiquettes) < 2 or not all(_ETIQUETTE_DOMAINE.match(e) for e in etiquettes) \
+            or etiquettes[-1].isdigit():
+        raise ValueError("Adresse électronique invalide.")
+    return adresse
+
 
 # --- Exceptions -------------------------------------------------------------
 
@@ -166,4 +201,5 @@ __all__ = [
     "ErreurReseau", "ErreurConnecteur", "ConnecteurReelIndisponible",
     "AdressePostale", "MessageSortant", "CourrierSortant", "SmsSortant", "ResultatEnvoi",
     "ConnecteurMessagerie", "ConnecteurCourrier", "ConnecteurSms",
+    "sans_retour_a_la_ligne", "valider_adresse_electronique",
 ]

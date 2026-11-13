@@ -38,13 +38,70 @@ def test_canal_inconnu(donnees):
         registre.pour_canal("pigeon")
 
 
-def test_mode_reel_indisponible(donnees, settings):
+@pytest.fixture
+def sans_fournisseur(monkeypatch):
+    monkeypatch.setattr(registre, "_fournisseur_messagerie", None)
+
+
+def test_garde_fou_coupe_sans_messagerie_reelle(donnees, settings, sans_fournisseur):
+    """Garde-fou coupé, messagerie non configurée : l'e-mail reste en simulation ;
+    Apicrypt, MSSanté, courrier et SMS n'ont aucun connecteur (rien ne part)."""
     settings.CONNECTEURS_MODE_SIMULATION = False
-    for fabrique in (registre.messagerie, registre.courrier, registre.sms):
+    assert isinstance(registre.messagerie(), MessagerieSimulee)
+    assert isinstance(registre.pour_canal("email"), MessagerieSimulee)
+    assert registre.simulation_active("email") is True
+    for canal in ("apicrypt", "mssante", "courrier_simple", "recommande_ar", "sms"):
+        with pytest.raises(ConnecteurReelIndisponible):
+            registre.pour_canal(canal)
+        assert registre.simulation_active(canal) is False
+    for fabrique in (registre.courrier, registre.sms):
         with pytest.raises(ConnecteurReelIndisponible):
             fabrique()
-    assert registre.simulation_active("email") is False
     assert not (Path(donnees) / "simulation").exists()
+
+
+class _Reel:
+    simule = False
+
+    def envoyer(self, message):
+        raise AssertionError("jamais appelé ici")
+
+
+def test_messagerie_reelle_seulement_hors_garde_fou(donnees, settings, monkeypatch):
+    reel = _Reel()
+    appels = []
+    monkeypatch.setattr(registre, "_fournisseur_messagerie",
+                        lambda: appels.append(1) or reel)
+    # Garde-fou actif : le fournisseur n'est même pas consulté (aucune lecture de base).
+    assert isinstance(registre.pour_canal("email"), MessagerieSimulee)
+    assert registre.simulation_active("email") is True and appels == []
+    settings.CONNECTEURS_MODE_SIMULATION = False
+    assert registre.pour_canal("email") is reel
+    assert registre.simulation_active("email") is False
+    # Apicrypt et MSSanté ne passent jamais par la messagerie ordinaire.
+    for canal in ("apicrypt", "mssante"):
+        with pytest.raises(ConnecteurReelIndisponible):
+            registre.pour_canal(canal)
+    monkeypatch.setattr(registre, "_fournisseur_messagerie", lambda: None)
+    assert isinstance(registre.pour_canal("email"), MessagerieSimulee)
+
+
+def test_definir_fournisseur(monkeypatch):
+    monkeypatch.setattr(registre, "_fournisseur_messagerie", None)
+    fournisseur = lambda: None  # noqa: E731
+    registre.definir_fournisseur_messagerie(fournisseur)
+    assert registre._fournisseur_messagerie is fournisseur
+
+
+def test_fournisseur_declare_par_documents():
+    from apps.documents.messagerie import connecteur_reel
+
+    assert registre._fournisseur_messagerie is connecteur_reel
+
+
+def test_canal_de_messagerie_inconnu():
+    with pytest.raises(ValueError):
+        registre.messagerie("pigeon")
 
 
 def test_remplacer_puis_restaurer(donnees):

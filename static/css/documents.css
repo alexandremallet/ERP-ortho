@@ -1,0 +1,33 @@
+/* Écrans Envois et Messagerie (apps/documents). Cibles tactiles ≥ 44 px (socle.css). */
+
+.bandeau-simulation { padding: 10px 14px; margin: 0 0 var(--espace); background: #fff3c4;
+  border: 1px solid #e0c060; border-radius: var(--rayon); }
+.bandeau-simulation p { margin: 0; }
+.bandeau-simulation .raisons { margin: 6px 0 0; padding-left: 1.2em; }
+.bandeau-reel { padding: 10px 14px; margin: 0 0 var(--espace); background: #fde2df;
+  border: 1px solid var(--erreur); border-radius: var(--rayon); }
+
+.filtre-envois { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center;
+  margin: 0 0 var(--espace); }
+.filtre-envois select { min-height: var(--cible); font: inherit; min-width: 200px; }
+
+.tableau-envois { width: 100%; border-collapse: collapse; }
+.tableau-envois th, .tableau-envois td { padding: 6px 8px; vertical-align: top;
+  border-bottom: 1px solid var(--bord); text-align: left; }
+.tableau-envois td.adresse { word-break: break-all; max-width: 260px; }
+.tableau-envois td.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.tableau-envois td.actions form { margin: 0; }
+.tableau-envois .erreurs { margin: 4px 0 0; color: var(--erreur); }
+
+.etiquette { display: inline-block; padding: 0 6px; border-radius: var(--rayon);
+  background: var(--gris-important); font-size: 0.85rem; }
+.etiquette-simulation { background: #fff3c4; }
+.etiquette-reel { background: #dff0e3; color: var(--ok); }
+
+.manques { margin: 4px 0 var(--espace); }
+.rappel ul { margin: 0; padding-left: 1.2em; }
+
+.apercu dt { font-weight: 600; margin-top: 8px; }
+.apercu dd { margin: 0 0 4px; }
+.apercu pre.corps { white-space: pre-wrap; font: inherit; margin: 0; padding: 8px;
+  background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }

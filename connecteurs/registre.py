@@ -1,15 +1,21 @@
 """Choix de l'implémentation des connecteurs (brief §9, §11 « Connecteurs »).
 
-- Mode simulation (`settings.CONNECTEURS_MODE_SIMULATION`, défaut et tests) : boîte
-  d'envoi locale sous `settings.DATA_DIR`.
-- Mode réel : aucun connecteur réel n'existe encore (décisions du brief §14) ; toute
-  demande lève `ConnecteurReelIndisponible`, donc rien ne peut partir.
+- Garde-fou global (`settings.CONNECTEURS_MODE_SIMULATION`, vrai par défaut et dans les
+  tests) : tout part dans la boîte d'envoi locale sous `settings.DATA_DIR`.
+- Garde-fou coupé, service par service :
+  - e-mail : messagerie réelle (SMTP ou brouillon) SEULEMENT si le fournisseur déclaré
+    par `apps.documents` (paramètres de la messagerie : mode « smtp » ou « brouillon »
+    et configuration complète) rend un connecteur ; sinon simulation ;
+  - Apicrypt, MSSanté : jamais par la messagerie ordinaire. Hors simulation, aucun
+    connecteur (`ConnecteurReelIndisponible`) : l'envoi se fait à la main et se note
+    d'un clic (`enregistrer_envoi_manuel`), en attendant les décisions du brief §14 ;
+  - courrier, SMS : aucun connecteur réel encore (`ConnecteurReelIndisponible`).
 
 Les tests injectent leur propre connecteur avec `remplacer(...)`.
-Les canaux `apicrypt` et `mssante` passent pour l'instant par la messagerie.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -30,9 +36,32 @@ from .simulation import CourrierSimule, MessagerieSimulee, SmsSimule, boite_envo
 
 _remplacements: dict[str, object] = {}
 
+CANAL_EMAIL = "email"
+CANAUX_SECURISES = ("apicrypt", "mssante")
+
+# Fournisseur du connecteur réel de l'e-mail : fonction sans argument qui rend le
+# connecteur (SMTP ou brouillon) quand la messagerie réelle est active, sinon None.
+# Déclaré par apps.documents au démarrage ; le registre ne lit pas la base lui-même.
+_fournisseur_messagerie: Callable[[], ConnecteurMessagerie | None] | None = None
+
 
 def mode_simulation() -> bool:
+    """Garde-fou global : vrai tant que ORTHO_CONNECTEURS_REELS n'est pas à 1."""
     return bool(getattr(settings, "CONNECTEURS_MODE_SIMULATION", True))
+
+
+def definir_fournisseur_messagerie(
+        fournisseur: Callable[[], ConnecteurMessagerie | None] | None) -> None:
+    global _fournisseur_messagerie
+    _fournisseur_messagerie = fournisseur
+
+
+def messagerie_reelle() -> ConnecteurMessagerie | None:
+    """Connecteur réel de l'e-mail, ou None : garde-fou actif, aucun fournisseur, mode
+    « simulation » ou configuration incomplète. Ne lit la base qu'hors garde-fou."""
+    if mode_simulation() or _fournisseur_messagerie is None:
+        return None
+    return _fournisseur_messagerie()
 
 
 def dossier_boite_envoi() -> Path:
@@ -46,12 +75,19 @@ def _indisponible(service: str):
     )
 
 
-def messagerie() -> ConnecteurMessagerie:
+def messagerie(canal: str = CANAL_EMAIL) -> ConnecteurMessagerie:
+    """Connecteur du canal de messagerie (« email » par défaut, « apicrypt », « mssante »)."""
+    if canal not in CANAUX_MESSAGERIE:
+        raise ValueError(f"Canal de messagerie inconnu : {canal}")
     if "messagerie" in _remplacements:
         return _remplacements["messagerie"]
     if mode_simulation():
         return MessagerieSimulee(Path(settings.DATA_DIR))
-    _indisponible("messagerie")
+    if canal in CANAUX_SECURISES:
+        # Jamais par SMTP ordinaire : envoi manuel depuis la messagerie sécurisée.
+        _indisponible(canal)
+    reelle = messagerie_reelle()
+    return reelle if reelle is not None else MessagerieSimulee(Path(settings.DATA_DIR))
 
 
 def courrier() -> ConnecteurCourrier:
@@ -101,7 +137,10 @@ def service_du_canal(canal: str) -> str:
 
 def pour_canal(canal: str):
     """Connecteur qui porte le canal (email, apicrypt, mssante → messagerie, etc.)."""
-    return {"messagerie": messagerie, "courrier": courrier, "sms": sms}[service_du_canal(canal)]()
+    service = service_du_canal(canal)
+    if service == "messagerie":
+        return messagerie(canal)
+    return {"courrier": courrier, "sms": sms}[service]()
 
 
 def simulation_active(canal: str) -> bool:
@@ -109,7 +148,11 @@ def simulation_active(canal: str) -> bool:
     service = service_du_canal(canal)
     if service in _remplacements:
         return bool(getattr(_remplacements[service], "simule", False))
-    return mode_simulation()
+    if mode_simulation():
+        return True
+    if canal == CANAL_EMAIL:
+        return messagerie_reelle() is None
+    return False  # aucun connecteur : rien ne part (ConnecteurReelIndisponible)
 
 
 @contextmanager

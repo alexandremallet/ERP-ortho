@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% load static %}
+{% block titre %}Envois{% endblock %}
+{% block contenu %}
+  <link rel="stylesheet" href="{% static 'css/documents.css' %}">
+  <h1>Envois</h1>
+  {% if simulation_email %}
+    <p class="bandeau-simulation" role="status"><strong>SIMULATION : aucun message ne quitte le poste.</strong>
+      <a href="{% url 'documents:messagerie' %}">Réglages de la messagerie</a></p>
+  {% endif %}
+  <form method="get" class="filtre filtre-envois">
+    {% for f in form %}
+      <label class="libelle" for="{{ f.id_for_label }}">{{ f.label }}</label>
+      {{ f }}
+    {% endfor %}
+    <button type="submit" class="bouton">Filtrer</button>
+  </form>
+  {% if lignes %}
+    <table class="tableau tableau-envois">
+      <thead><tr><th>Date</th><th>Canal</th><th>Destinataire</th><th>Objet</th><th>Lié à</th><th>Statut</th><th>Actions</th></tr></thead>
+      <tbody>
+      {% for l in lignes %}{% with e=l.envoi %}
+        <tr id="envoi-{{ e.pk }}">
+          <td>n° {{ e.pk }}<br>{{ e.cree_le|date:"d/m/Y H:i" }}{% if e.envoye_le %}<br><span class="aide">parti le {{ e.envoye_le|date:"d/m/Y H:i" }}</span>{% endif %}</td>
+          <td>{{ e.get_canal_display }}</td>
+          <td class="adresse">{{ e.adresse|linebreaksbr }}</td>
+          <td>{{ e.objet|default:"—" }}</td>
+          <td>{{ l.objet_lie|default:"—" }}</td>
+          <td>
+            {% if l.brouillon %}<strong>À envoyer depuis la messagerie</strong>{% else %}{{ e.get_statut_display }}{% endif %}
+            {% if e.statut == "envoye" %}{% if e.simule %} <span class="etiquette etiquette-simulation">simulé</span>{% elif e.detail == "manuel" %} <span class="etiquette">à la main</span>{% else %} <span class="etiquette etiquette-reel">réel</span>{% endif %}{% endif %}
+            {% if e.erreur %}<p class="erreurs">{{ e.erreur }}</p>{% endif %}
+          </td>
+          <td class="actions">
+            {% if l.brouillon %}
+              <form method="post" action="{% url 'documents:noter_envoye' e.pk %}">{% csrf_token %}<input type="hidden" name="suite" value="?{{ request.GET.urlencode }}"><button type="submit" class="bouton bouton-principal">Je l'ai envoyé</button></form>
+              <form method="post" action="{% url 'documents:rouvrir' e.pk %}">{% csrf_token %}<input type="hidden" name="suite" value="?{{ request.GET.urlencode }}"><button type="submit" class="bouton">Rouvrir le brouillon</button></form>
+            {% endif %}
+            {% if l.reessayable %}
+              <form method="post" action="{% url 'documents:reessayer' e.pk %}">{% csrf_token %}<input type="hidden" name="suite" value="?{{ request.GET.urlencode }}"><button type="submit" class="bouton">Réessayer</button></form>
+            {% endif %}
+            {% if l.annulable %}
+              <form method="post" action="{% url 'documents:annuler' e.pk %}">{% csrf_token %}<input type="hidden" name="suite" value="?{{ request.GET.urlencode }}"><button type="submit" class="bouton">Annuler</button></form>
+            {% endif %}
+          </td>
+        </tr>
+      {% endwith %}{% endfor %}
+      </tbody>
+    </table>
+    {% include "socle/_pagination.html" %}
+  {% else %}
+    <p class="vide">Aucun envoi.</p>
+  {% endif %}
+{% endblock %}

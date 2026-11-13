@@ -450,10 +450,14 @@ def test_annulation_pendant_l_attente_du_reseau(envoi_email, utilisateur, donnee
 # --- Mode réel, journal ----------------------------------------------------------------------
 
 
-def test_mode_reel_rien_ne_part(envoi_email, utilisateur, settings, donnees):
+def test_mode_reel_rien_ne_part(payeur, utilisateur, settings, donnees):
+    """Garde-fou coupé : un canal sans connecteur réel (ici Apicrypt) ne part pas ; l'envoi
+    reste confirmé (l'e-mail, lui, est couvert par tests/documents/test_messagerie.py)."""
     settings.CONNECTEURS_MODE_SIMULATION = False
-    assert envois.apercu(envoi_email)["simulation"] is False
-    envoi = envois.confirmer(envoi_email, utilisateur)
+    envoi_apicrypt = envois.preparer(canal="apicrypt", destinataire=payeur, objet="Demande",
+                                     corps=CORPS)
+    assert envois.apercu(envoi_apicrypt)["simulation"] is False
+    envoi = envois.confirmer(envoi_apicrypt, utilisateur)
     with pytest.raises(ConnecteurReelIndisponible):
         envois.expedier(envoi)
     envoi.refresh_from_db()
