@@ -155,6 +155,7 @@ class TypeContact(models.TextChoices):
     TUTEUR_CURATEUR = "tuteur_curateur", "Tuteur ou curateur"
     SECRETARIAT = "secretariat", "Secrétariat"
     DIETETICIENNE = "dieteticienne", "Diététicienne"
+    NOTAIRE = "notaire", "Notaire"
     AUTRE = "autre", "Autre"
 
 
@@ -195,6 +196,9 @@ class Contact(Archivable):
     canal_prefere = models.CharField(
         "canal préféré", max_length=20, choices=Canal.choices, blank=True, default=Canal.NON_PRECISE
     )
+    # Ordre de préférence des moyens de contact, propre à ce contact (décision du 13/11/2026).
+    # Liste de valeurs de `Canal` ; vide = l'ordre par défaut des paramètres s'applique.
+    ordre_canaux = models.JSONField("ordre des moyens de contact", default=list, blank=True)
     notes = models.TextField(blank=True)
     lieux = models.ManyToManyField(Lieu, through="ContactLieu", related_name="contacts", blank=True)
     cle_rapprochement = models.CharField(max_length=300, editable=False, db_index=True)
@@ -214,6 +218,21 @@ class Contact(Archivable):
         if kwargs.get("update_fields") is not None:
             kwargs["update_fields"] = {*kwargs["update_fields"], "cle_rapprochement"}
         super().save(*args, **kwargs)
+
+    def canaux_ordonnes(self, ordre_par_defaut) -> list[str]:
+        """Moyens de contact dans l'ordre voulu pour ce contact.
+
+        L'ordre propre au contact d'abord ; à défaut son ancien « canal préféré » en tête ;
+        puis l'ordre par défaut pour les moyens qu'il ne cite pas. Sans doublon.
+        """
+        valides = {valeur for valeur in Canal.values if valeur}
+        ordre = [c for c in (self.ordre_canaux or []) if c in valides]
+        if not ordre and self.canal_prefere:
+            ordre = [self.canal_prefere]
+        for canal in ordre_par_defaut:
+            if canal in valides and canal not in ordre:
+                ordre.append(canal)
+        return ordre
 
     @property
     def a_adresse_postale(self) -> bool:
@@ -373,6 +392,16 @@ class Patient(Archivable):
         )
         return lien.contact if lien else None
 
+    def notaire(self):
+        """Notaire chargé de la succession, s'il est renseigné (relances après un décès)."""
+        lien = (
+            self.liens_contacts.filter(role=RoleContact.NOTAIRE, archive_le__isnull=True)
+            .select_related("contact")
+            .order_by("pk")
+            .first()
+        )
+        return lien.contact if lien else None
+
     def destinataire_facture(self):
         """Sous mesure de protection, facture et relances vont au représentant légal
         (brief §7, règles de relance, règle 4) ; sinon au payeur par défaut."""
@@ -387,6 +416,7 @@ class RoleContact(models.TextChoices):
     REFERENT_FAMILIAL = "referent_familial", "Référent familial"
     REPRESENTANT_LEGAL = "representant_legal", "Représentant légal"
     SECRETARIAT_EHPAD = "secretariat_ehpad", "Secrétariat d'EHPAD"
+    NOTAIRE = "notaire", "Notaire (succession)"
     AUTRE = "autre", "Autre"
 
 

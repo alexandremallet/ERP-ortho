@@ -1,6 +1,7 @@
-"""Recherche du navigateur Chromium qui imprime les PDF (brief §11 : Edge sans interface).
+"""Recherche du navigateur Chromium qui imprime les PDF.
 
-Ordre : variable d'environnement ORTHO_NAVIGATEUR_PDF, puis Edge, puis Chrome.
+Ordre : variable d'environnement ORTHO_NAVIGATEUR_PDF, puis Chrome, puis Edge en repli
+(décision de l'utilisateur du 13/11/2026 : « on fait avec Chrome partout »).
 """
 from __future__ import annotations
 
@@ -15,13 +16,15 @@ def candidats(environ: Mapping[str, str]) -> list[Path]:
     x86 = environ.get("ProgramFiles(x86)") or r"C:\Program Files (x86)"
     programmes = environ.get("ProgramFiles") or r"C:\Program Files"
     liste = [
-        Path(x86) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-        Path(programmes) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
         Path(programmes) / "Google" / "Chrome" / "Application" / "chrome.exe",
         Path(x86) / "Google" / "Chrome" / "Application" / "chrome.exe",
     ]
     if environ.get("LOCALAPPDATA"):
         liste.append(Path(environ["LOCALAPPDATA"]) / "Google" / "Chrome" / "Application" / "chrome.exe")
+    liste += [
+        Path(x86) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+        Path(programmes) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+    ]
     return liste
 
 

@@ -158,7 +158,6 @@ ENTRETIEN_FONCTIONS = [
     "apps.relances.services.synchroniser_envois",
     "apps.paiements.cpam.verifier_creances_cpam",
     "apps.relances.services.ouvrir_taches_decision",
-    "apps.relances.services.alertes_prescription",
     "apps.relances.revue.ouvrir_tache_revue",
     "apps.actes.veille.ouvrir_tache_de_veille",
     "apps.actes.demandes.signaler_demandes_anciennes",

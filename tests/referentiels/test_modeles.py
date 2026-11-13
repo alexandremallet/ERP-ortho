@@ -274,3 +274,20 @@ def test_un_lien_archive_ne_recoit_plus_les_factures(patient):
     lien_payeur.save()
     assert patient.payeur_par_defaut() is None
     assert patient.destinataire_facture() is None
+
+
+def test_ordre_des_moyens_de_contact_d_un_medecin():
+    defaut = ["email", "apicrypt", "mssante", "courrier"]
+    medecin = contact("Docordre", type=TypeContact.MEDECIN)
+    assert medecin.canaux_ordonnes(defaut) == defaut
+    medecin.canal_prefere = "apicrypt"
+    assert medecin.canaux_ordonnes(defaut) == ["apicrypt", "email", "mssante", "courrier"]
+    medecin.ordre_canaux = ["courrier", "email", "inconnu"]
+    assert medecin.canaux_ordonnes(defaut) == ["courrier", "email", "apicrypt", "mssante"]
+
+
+def test_notaire_de_la_succession(patient):
+    assert patient.notaire() is None
+    notaire = contact("Maitrefictif", type=TypeContact.NOTAIRE)
+    ContactPatient.objects.create(patient=patient, contact=notaire, role=RoleContact.NOTAIRE)
+    assert patient.notaire() == notaire

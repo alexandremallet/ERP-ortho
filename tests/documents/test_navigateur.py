@@ -28,11 +28,12 @@ def test_variable_invalide_ne_se_replie_pas():
     assert trouver_navigateur(environ=env, est_fichier=_presents(EDGE_86, CHROME)) is None
 
 
-def test_edge_x86_puis_edge_puis_chrome():
-    assert trouver_navigateur(environ=ENV, est_fichier=_presents(EDGE_86, EDGE, CHROME)) == EDGE_86
-    assert trouver_navigateur(environ=ENV, est_fichier=_presents(EDGE, CHROME)) == EDGE
-    assert trouver_navigateur(environ=ENV, est_fichier=_presents(CHROME)) == CHROME
-    assert trouver_navigateur(environ=ENV, est_fichier=_presents(CHROME_UTILISATEUR)) == CHROME_UTILISATEUR
+def test_chrome_d_abord_puis_edge_en_repli():
+    """Décision du 13/11/2026 : Chrome partout ; Edge seulement si Chrome est absent."""
+    assert trouver_navigateur(environ=ENV, est_fichier=_presents(EDGE_86, EDGE, CHROME)) == CHROME
+    assert trouver_navigateur(environ=ENV, est_fichier=_presents(EDGE, CHROME_UTILISATEUR)) == CHROME_UTILISATEUR
+    assert trouver_navigateur(environ=ENV, est_fichier=_presents(EDGE_86, EDGE)) == EDGE_86
+    assert trouver_navigateur(environ=ENV, est_fichier=_presents(EDGE)) == EDGE
 
 
 def test_aucun_navigateur():
