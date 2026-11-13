@@ -204,27 +204,41 @@ document.
 **En attendant :** tes décisions sont consignées dans `docs/DECISIONS.md`, que je suis à
 chaque session. Rien n'est perdu.
 
-### 10 — Installer le logiciel sur la Surface : comment veux-tu procéder ?
+### 10 — Installer le logiciel sur la Surface : c'est prêt, voici ce qu'il me faut
 
-Tu as dit être novice et vouloir d'abord développer ici, puis installer sur la Surface.
-Voici ce que je propose, en clair.
+L'installateur est fait et essayé (dans un dossier d'essai de ce poste, pas encore sur la
+vraie Surface). Le mode d'emploi pas à pas est dans `docs/INSTALLATION.md`. En résumé :
 
-- **Aujourd'hui**, le projet est dans Google Drive. Cela marche, mais c'est lent (Drive
-  recopie des milliers de petits fichiers) et un peu fragile.
-- **Je prépare un installateur** : un fichier sur lequel tu double-cliques sur la Surface.
-  Il installe ce qu'il faut, crée l'icône sur le bureau et fait démarrer le logiciel à
-  l'ouverture de Windows. Un second fichier servira aux mises à jour.
-- **Pour déplacer le projet hors de Google Drive** sur ce poste-ci, je préfère le faire avec
-  toi, à un moment où rien d'autre ne tourne : cela prend dix minutes.
+1. Ici, je fabrique un dossier « paquet » qui contient tout le logiciel.
+2. Tu l'apportes sur la Surface (Google Drive ou clé USB).
+3. Sur la Surface, tu double-cliques sur `Installer.cmd`. Il vérifie l'ordinateur, installe
+   le logiciel, crée l'icône « Gestion orthophonique » sur le bureau. Environ deux minutes.
+4. Plus tard, pour une nouvelle version : même chose avec `Mettre-a-jour.cmd`. Il fait
+   d'abord une copie de sécurité de tes données, et remet l'ancienne version tout seul si
+   quelque chose se passe mal.
+
+Rien de tout cela ne touche à tes données, et rien ne demande les droits « administrateur ».
 
 Questions :
 
-- **10.1** La Surface a-t-elle Google Chrome ? (Tu as dit « Chrome partout » : il faudra
-  l'installer s'il n'y est pas.)
-- **10.2** Comment veux-tu apporter le logiciel sur la Surface : **a.** par une clé USB,
-  **b.** par Google Drive, **c.** je ne sais pas, propose.
+- **10.1** La Surface a-t-elle **Google Chrome** ? (oui / non / je ne sais pas). S'il
+  manque, l'installateur s'arrête et explique comment l'installer.
+- **10.2** La Surface a-t-elle **Python** ? *(Python est le langage dans lequel le logiciel
+  est écrit ; il doit être installé une fois, c'est gratuit.)* Probablement non.
+  **a.** Je l'installe moi-même en suivant le mode d'emploi (cinq minutes, sur le site
+  python.org). **b.** On le fait ensemble.
+- **10.3** Comment apporter le logiciel sur la Surface ? **a.** par Google Drive (s'il est
+  installé sur la Surface), **b.** par une clé USB, **c.** je ne sais pas, propose.
+- **10.4** Le logiciel doit-il s'ouvrir tout seul à chaque démarrage de la Surface ?
+  **a.** Oui (c'est ce qui est prévu). **b.** Non, seulement quand je clique sur l'icône.
+- **10.5** Avant chaque mise à jour, une copie de sécurité de la base est gardée sur la
+  Surface. **a.** Je les garde toutes (c'est ce qui est en place ; chacune pèse peu).
+  **b.** Seulement les cinq dernières.
 
-**Ma recommandation : b**, car le dossier y est déjà.
+**Mes recommandations :** 10.3 **a**, 10.4 **a**, 10.5 **b**.
+
+**Pour déplacer le projet hors de Google Drive** sur ce poste-ci (il y est lent), je
+préfère toujours le faire avec toi, à un moment où rien d'autre ne tourne.
 
 ### 11 — Envoyer de vrais e-mails avec Gmail : une manipulation à faire par toi
 
@@ -240,7 +254,17 @@ réglage que toi seul peux faire, car il touche à ton compte.
 Je ne verrai jamais ce mot de passe : il est rangé dans le coffre de Windows, pas dans le
 logiciel. Dis-moi quand tu veux le faire, je te guide pas à pas.
 
-**En attendant :** tous les envois sont simulés. Rien ne part.
+**Et sur la Surface ?** Par sécurité, le logiciel installé démarre lui aussi en mode
+« simulé » : il prépare les e-mails, les montre, mais rien ne part. Pour autoriser les vrais
+envois, il faudra un geste volontaire de ta part (je le prépare selon ta réponse).
+
+- **11.1** Quand veux-tu autoriser les vrais e-mails sur la Surface ?
+  **a.** Dès l'installation. **b.** Après un essai fait ensemble (un e-mail envoyé à
+  toi-même). **c.** Plus tard, je te le dirai.
+
+**Ma recommandation : b.**
+
+**En attendant :** tous les envois sont simulés, ici comme sur la Surface. Rien ne part.
 
 ### 12 — En attente de ta part (tu m'as demandé de garder ces points ouverts)
 
