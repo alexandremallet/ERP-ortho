@@ -19,6 +19,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.safestring import mark_safe
 from django.views.decorators.http import require_GET, require_POST
 
@@ -1077,8 +1078,15 @@ def contact(request, pk: int):
     suivis = Patient.objects.filter(Q(medecin_traitant=objet) | Q(prescripteur_habituel=objet)) \
         .select_related("lieu_de_vie").order_by("nom", "prenom")
     est_medecin = objet.type == TypeContact.MEDECIN
+    # Écran d'où l'on vient (par exemple la revue des relances : « Saisir son e-mail… ») :
+    # un bouton y ramène. Seule une adresse de ce logiciel est acceptée.
+    retour = request.GET.get("retour", "")
+    if not (retour.startswith("/") and url_has_allowed_host_and_scheme(
+            retour, allowed_hosts={request.get_host()})):
+        retour = ""
     return render(request, "referentiels/contact.html", {
         "contact": objet,
+        "url_retour": retour,
         "est_medecin": est_medecin,
         "annuaire": _contexte_annuaire(request, objet) if est_medecin else None,
         "ordre_canaux": lignes_ordre_canaux(objet) if est_medecin else None,

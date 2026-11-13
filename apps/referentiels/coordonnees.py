@@ -74,7 +74,7 @@ def verifier_contact(contact: Contact) -> None:
          "Obtenir l'e-mail ou l'adresse postale d'un payeur"),
         (cle_medecin(contact.pk), Tache.Type.COORDONNEES_MANQUANTES,
          medecin and not contact.joignable_comme_medecin,
-         f"Obtenir l'e-mail ou l'adresse Apicrypt du Dr {contact}"),
+         f"Obtenir l'e-mail, l'adresse Apicrypt ou l'adresse MSSanté du Dr {contact}"),
         (cle_adeli(contact.pk), Tache.Type.ADELI_MANQUANT,
          medecin and not contact.adeli,
          f"Obtenir le numéro ADELI du Dr {contact}"),

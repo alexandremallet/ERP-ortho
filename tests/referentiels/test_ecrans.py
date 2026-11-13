@@ -480,3 +480,14 @@ def test_toutes_les_pages_exigent_une_session(client, utilisateur, lieu, patient
         assert reponse.status_code == 302 and reponse.url.startswith("/connexion/"), url
     lieu.refresh_from_db()
     assert lieu.ville == "" and not lieu.est_archive
+
+
+def test_fiche_contact_bouton_de_retour_vers_l_ecran_d_origine(connecte):
+    """Ouverte depuis un autre écran (« Saisir son e-mail… » dans la revue), la fiche
+    propose d'y revenir ; une adresse extérieure au logiciel est ignorée."""
+    fiche = reverse("referentiels:contact", args=[_contact("Retournier", "Paul").pk])
+    page = connecte.get(fiche, {"retour": "/relances/revue/?etape=4"}).content.decode()
+    assert 'href="/relances/revue/?etape=4"' in page and "Revenir à l'écran précédent" in page
+    assert "Revenir à l" not in connecte.get(fiche).content.decode()
+    for exterieur in ("https://exemple.invalid/", "//exemple.invalid/", "javascript:alert(1)"):
+        assert "Revenir à l" not in connecte.get(fiche, {"retour": exterieur}).content.decode()

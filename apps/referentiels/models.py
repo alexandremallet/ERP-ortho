@@ -245,8 +245,13 @@ class Contact(Archivable):
 
     @property
     def joignable_comme_medecin(self) -> bool:
-        """Un médecin doit avoir un e-mail ou une adresse Apicrypt (brief §6.1)."""
-        return bool(self.email or self.adresse_apicrypt)
+        """Un médecin doit avoir une adresse électronique : e-mail, Apicrypt ou MSSanté.
+
+        Brief §6.1, étendu à MSSanté par la décision D22 (ordre des moyens de contact).
+        Une adresse postale seule ne suffit pas : le courrier reste possible, mais il est
+        payant et lent, donc la tâche « obtenir une adresse » reste ouverte.
+        """
+        return bool(self.email or self.adresse_apicrypt or self.adresse_mssante)
 
 
 class ContactLieu(models.Model):

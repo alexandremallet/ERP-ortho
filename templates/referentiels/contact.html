@@ -2,6 +2,7 @@
 {% load dossiers %}
 {% block titre %}{{ contact }}{% endblock %}
 {% block contenu %}
+  {% if url_retour %}<p class="retour-ecran"><a class="bouton" href="{{ url_retour }}">← Revenir à l'écran précédent</a></p>{% endif %}
   <div class="entete-fiche">
     <div>
       <h1>{% if est_medecin %}Dr {% endif %}{{ contact }}</h1>
