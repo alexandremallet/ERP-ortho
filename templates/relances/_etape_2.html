@@ -15,13 +15,16 @@
       {% for p in item.propositions %}
         <div class="proposition{% if forloop.first %} proposition-tete{% endif %}">
           <div class="proposition-entete">
-            <span class="badge {% if p.type == 'cpam_groupee' %}badge-deplacement{% elif p.type == 'remise_cheques' %}badge-attente{% else %}badge-ok{% endif %}">{{ p.type|libelle_proposition }}</span>
+            <span class="badge {% if p.type == 'cpam_groupee' %}badge-deplacement{% elif p.type == 'remise_cheques' %}badge-attente{% else %}badge-ok{% endif %}">{% if p.type == 'facture_entiere' %}Facture entière{% else %}{{ p.type|libelle_proposition }}{% endif %}</span>
             {% if forloop.first %}<span class="discret">proposée en tête</span>{% endif %}
             <span class="proposition-explication">{{ p.explication }}</span>
           </div>
           {% if p.remise %}
             <p>Remise de chèques n°{{ p.remise.pk }} du {{ p.remise.date|date:"d/m/Y" }} — total {{ p.total|euros }}</p>
           {% else %}
+            {% if p.type == 'facture_entiere' and p.facture %}
+              <p class="proposition-facture">Facture n° {{ p.facture.numero }} — {{ p.creances|length }} acte{{ p.creances|length|pluralize }} — total {{ p.total|euros }}</p>
+            {% endif %}
             <table class="tableau tableau-compact">
               <thead><tr><th>Patient</th><th>Facture</th><th>Débiteur</th><th>Depuis le</th><th class="nombre">Solde</th></tr></thead>
               <tbody>

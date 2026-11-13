@@ -16,7 +16,11 @@
       <h2>Propositions</h2>
       {% for p in propositions %}
         <div class="proposition{% if forloop.first %} proposition-tete{% endif %}">
-          <span class="badge badge-ok">{{ p.type|libelle_proposition }}</span> {{ p.explication }} — {{ p.total|euros }}
+          {% if p.type == 'facture_entiere' %}
+            <span class="badge badge-ok">Facture entière</span> {{ p.explication }}{% if p.facture %} — Facture n° {{ p.facture.numero }} — {{ p.creances|length }} acte{{ p.creances|length|pluralize }}{% endif %} — {{ p.total|euros }}
+          {% else %}
+            <span class="badge badge-ok">{{ p.type|libelle_proposition }}</span> {{ p.explication }} — {{ p.total|euros }}
+          {% endif %}
           <form method="post" action="{% url 'paiements:valider' ligne.pk %}" class="form-valider">
             {% csrf_token %}<input type="hidden" name="proposition" value="{{ p.identifiant }}">
             <button type="submit" class="bouton bouton-principal">Valider</button>

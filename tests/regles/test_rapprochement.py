@@ -284,6 +284,203 @@ def test_virement_cpam_direct_et_groupe_sans_doublon(parametres_rapprochement):
     assert [p.type for p in propositions] == [TypeProposition.DIRECTE]
 
 
+# --- Facture entière : une facture qui porte plusieurs créances (une par acte) ----------
+
+
+def creance_etab(identifiant, solde, numero, *, patient="", noms=(), age=20):
+    return CreanceOuverte(
+        identifiant, TypeDebiteur.ETABLISSEMENT, D(solde), JOUR - timedelta(days=age),
+        nom_patient=patient, numero_facture=numero, noms_etablissement=noms,
+    )
+
+
+GLYCINES = ("EHPAD des Glycines Fictives", "Site fictif des Glycines", "Glycines")
+# Facture mensuelle d'établissement de trois actes : 93,37 + 93,37 + 88,37 = 275,11.
+FACTURE_MENSUELLE = (
+    creance_etab("M1", "93.37", "2026-0004", patient="Résidente Une", noms=GLYCINES),
+    creance_etab("M2", "93.37", "2026-0004", patient="Résident Deux", noms=GLYCINES),
+    creance_etab("M3", "88.37", "2026-0004", patient="Résidente Trois", noms=GLYCINES),
+)
+# Facture d'un patient regroupant trois actes : 35,35 × 2 + 24,74 = 95,44.
+FACTURE_REGROUPEE = (
+    creance_payeur("P1", "35.35", patient="Regroupard Simone", payeur="Regroupard Luc", numero="2026-0007"),
+    creance_payeur("P2", "35.35", patient="Regroupard Simone", payeur="Regroupard Luc", numero="2026-0007"),
+    creance_payeur("P3", "24.74", patient="Regroupard Simone", payeur="Regroupard Luc", numero="2026-0007"),
+)
+AVEC_FACTURES = TOUTES + FACTURE_MENSUELLE + FACTURE_REGROUPEE
+
+
+@pytest.mark.parametrize(
+    ("libelle", "montant", "attendu", "critere"),
+    [
+        ("VIR EHPAD FACTURE 2026-0004", "275.11", ("M1", "M2", "M3"), "numéro de facture"),
+        ("VIR EHPAD REF 20260004", "275.11", ("M1", "M2", "M3"), "numéro de facture"),
+        ("VIR EHPAD DES GLYCINES FICTIVES MARS", "275.11", ("M1", "M2", "M3"), "nom de l'établissement"),
+        ("VIR SEPA GLYCINES", "275.11", ("M1", "M2", "M3"), "nom de l'établissement"),
+        ("VIR SEPA RESIDENTE TROIS", "275.11", ("M1", "M2", "M3"), "nom du patient"),
+        ("VIR REGROUPARD SIMONE", "95.44", ("P1", "P2", "P3"), "nom du patient"),
+        ("VIR M REGROUPARD LUC", "95.44", ("P1", "P2", "P3"), "nom du payeur"),
+        ("VIR LUC 2026-0007", "95.44", ("P1", "P2", "P3"), "numéro de facture"),
+    ],
+)
+def test_facture_a_plusieurs_creances_trouvee(parametres_rapprochement, libelle, montant, attendu, critere):
+    propositions = proposer(ligne(libelle, montant), AVEC_FACTURES, (), parametres_rapprochement)
+    assert propositions, "aucune proposition"
+    premiere = propositions[0]
+    assert premiere.type is TypeProposition.FACTURE_ENTIERE
+    assert premiere.creances == attendu
+    assert premiere.remise is None
+    assert critere in premiere.explication
+    numero = AVEC_FACTURES[[c.identifiant for c in AVEC_FACTURES].index(attendu[0])].numero_facture
+    assert f"facture n° {numero}" in premiere.explication
+
+
+def test_facture_par_le_nom_du_payeur(parametres_rapprochement):
+    creances = (
+        creance_payeur("P1", "35.35", patient="Patiente Fictive", payeur="Payeurfictif Jean", numero="2026-0010"),
+        creance_payeur("P2", "35.35", patient="Patiente Fictive", payeur="Payeurfictif Jean", numero="2026-0010"),
+    )
+    (proposition,) = proposer(ligne("VIR PAYEURFICTIF JEAN", "70.70"), creances, (), parametres_rapprochement)
+    assert proposition.type is TypeProposition.FACTURE_ENTIERE
+    assert proposition.creances == ("P1", "P2")
+    assert "nom du payeur" in proposition.explication
+
+
+@pytest.mark.parametrize("montant", ["275.10", "275.12", "93.37", "186.74", "300.00"])
+def test_facture_somme_differente_rien(parametres_rapprochement, montant):
+    # 93,37 vaut une seule créance (M1, M2) : correspondances directes, pas la facture.
+    propositions = proposer(ligne("VIR EHPAD FACTURE 2026-0004", montant), FACTURE_MENSUELLE, (),
+                            parametres_rapprochement)
+    assert all(p.type is not TypeProposition.FACTURE_ENTIERE for p in propositions)
+
+
+def test_paiement_partiel_d_une_facture_reste_manuel(parametres_rapprochement):
+    assert proposer(ligne("VIR EHPAD FACTURE 2026-0004", "150.00"), FACTURE_MENSUELLE, (),
+                    parametres_rapprochement) == ()
+
+
+def test_facture_sans_critere_dans_le_libelle_rien(parametres_rapprochement):
+    assert proposer(ligne("VIR SEPA DIVERS", "275.11"), AVEC_FACTURES, (), parametres_rapprochement) == ()
+
+
+def test_deux_factures_de_meme_total_le_numero_cite(parametres_rapprochement):
+    autre_site = ("EHPAD des Acacias Fictifs", "Acacias")
+    creances = FACTURE_MENSUELLE + (
+        creance_etab("N1", "137.55", "2026-0009", noms=autre_site),
+        creance_etab("N2", "137.56", "2026-0009", noms=autre_site),
+    )
+    (proposition,) = proposer(ligne("VIR EHPAD FACTURE 2026-0009", "275.11"), creances, (),
+                              parametres_rapprochement)
+    assert proposition.creances == ("N1", "N2")
+    (proposition,) = proposer(ligne("VIR EHPAD FACTURE 2026-0004", "275.11"), creances, (),
+                              parametres_rapprochement)
+    assert proposition.creances == ("M1", "M2", "M3")
+
+
+def test_deux_factures_de_meme_total_seul_le_nom_les_deux_proposees(parametres_rapprochement):
+    mars = FACTURE_MENSUELLE
+    avril = (
+        creance_etab("A1", "137.55", "2026-0012", noms=GLYCINES, age=5),
+        creance_etab("A2", "137.56", "2026-0012", noms=GLYCINES, age=5),
+    )
+    for creances, attendu in (
+        (mars + avril, [("M1", "M2", "M3"), ("A1", "A2")]),
+        (avril + mars, [("A1", "A2"), ("M1", "M2", "M3")]),  # l'ordre reçu, à critère égal
+    ):
+        propositions = proposer(ligne("VIR GLYCINES", "275.11"), creances, (), parametres_rapprochement)
+        assert [p.creances for p in propositions] == attendu
+        assert all(p.type is TypeProposition.FACTURE_ENTIERE for p in propositions)
+        # même entrée, même sortie
+        assert proposer(ligne("VIR GLYCINES", "275.11"), creances, (), parametres_rapprochement) == propositions
+
+
+def test_le_numero_passe_avant_le_nom(parametres_rapprochement):
+    creances = (
+        creance_payeur("D1", "70.70", patient="Ordrefictif Anne", numero="2026-0020"),
+        creance_payeur("F1", "35.35", numero="2026-0021"),
+        creance_payeur("F2", "35.35", numero="2026-0021"),
+    )
+    propositions = proposer(ligne("VIR ORDREFICTIF ANNE 2026-0021", "70.70"), creances, (),
+                            parametres_rapprochement)
+    assert [(p.type, p.creances) for p in propositions] == [
+        (TypeProposition.FACTURE_ENTIERE, ("F1", "F2")),
+        (TypeProposition.DIRECTE, ("D1",)),
+    ]
+
+
+def test_facture_d_une_seule_creance_reste_directe(parametres_rapprochement):
+    creances = (creance_etab("U1", "88.37", "2026-0030", noms=GLYCINES),)
+    propositions = proposer(ligne("VIR GLYCINES FACTURE 2026-0030", "88.37"), creances, (),
+                            parametres_rapprochement)
+    assert [(p.type, p.creances) for p in propositions] == [(TypeProposition.DIRECTE, ("U1",))]
+
+
+def test_facture_dont_une_seule_creance_reste_ouverte_reste_directe(parametres_rapprochement):
+    creances = (
+        creance_etab("S1", "0.00", "2026-0004", noms=GLYCINES),  # déjà soldée
+        creance_etab("S2", "88.37", "2026-0004", noms=GLYCINES),
+    )
+    propositions = proposer(ligne("VIR FACTURE 2026-0004", "88.37"), creances, (), parametres_rapprochement)
+    assert [(p.type, p.creances) for p in propositions] == [(TypeProposition.DIRECTE, ("S2",))]
+
+
+def test_facture_le_solde_des_creances_encore_ouvertes(parametres_rapprochement):
+    creances = (
+        creance_etab("S1", "0.00", "2026-0004", noms=GLYCINES),  # déjà soldée : écartée
+        creance_etab("S2", "93.37", "2026-0004", noms=GLYCINES),
+        creance_etab("S3", "50.00", "2026-0004", noms=GLYCINES),  # solde d'un acompte
+    )
+    (proposition,) = proposer(ligne("VIR FACTURE 2026-0004", "143.37"), creances, (),
+                              parametres_rapprochement)
+    assert proposition.creances == ("S2", "S3")
+
+
+def test_creances_cpam_jamais_regroupees_par_facture(parametres_rapprochement):
+    creances = (
+        CreanceOuverte("C1", TypeDebiteur.CPAM, D("53.02"), JOUR, numero_facture="2026-0040"),
+        CreanceOuverte("C2", TypeDebiteur.CPAM, D("53.02"), JOUR, numero_facture="2026-0040"),
+    )
+    propositions = proposer(ligne("VIR REF 2026-0040", "106.04"), creances, (), parametres_rapprochement)
+    assert propositions == ()  # sans motif CPAM, pas de combinaison non plus
+    # Une créance CPAM portant le même numéro n'entre pas dans la facture du payeur.
+    creances += (
+        creance_payeur("P1", "35.35", numero="2026-0040"),
+        creance_payeur("P2", "35.35", numero="2026-0040"),
+    )
+    (proposition,) = proposer(ligne("VIR REF 2026-0040", "70.70"), creances, (), parametres_rapprochement)
+    assert proposition.creances == ("P1", "P2")
+    assert proposer(ligne("VIR REF 2026-0040", "176.74"), creances, (), parametres_rapprochement) == ()
+
+
+def test_facture_entiere_et_combinaison_cpam_sans_doublon(parametres_rapprochement):
+    propositions = proposer(ligne("VIR CPAM FACTURE 2026-0004", "275.11"),
+                            FACTURE_MENSUELLE + CREANCES_CPAM, (), parametres_rapprochement)
+    assert [p.type for p in propositions][0] is TypeProposition.FACTURE_ENTIERE
+    assert len({p.creances for p in propositions}) == len(propositions)
+
+
+def test_facture_entiere_explication_sans_nom(parametres_rapprochement):
+    for libelle in ("VIR SEPA RESIDENTE TROIS", "VIR GLYCINES"):
+        (proposition,) = proposer(ligne(libelle, "275.11"), FACTURE_MENSUELLE, (), parametres_rapprochement)
+        texte = proposition.explication.casefold()
+        assert "residente" not in texte and "résidente" not in texte and "glycines" not in texte
+
+
+def test_nom_d_etablissement_en_correspondance_directe(parametres_rapprochement):
+    creances = (creance_etab("E1", "88.37", "", noms=GLYCINES),)
+    (proposition,) = proposer(ligne("VIR SITE FICTIF DES GLYCINES", "88.37"), creances, (),
+                              parametres_rapprochement)
+    assert proposition.type is TypeProposition.DIRECTE
+    assert "nom de l'établissement" in proposition.explication
+    assert proposer(ligne("VIR GLYCINESS", "88.37"), creances, (), parametres_rapprochement) == ()
+
+
+@pytest.mark.parametrize("noms", [["Glycines"], ("Glycines", None), "Glycines"])
+def test_noms_etablissement_invalides(noms):
+    with pytest.raises(TypeError):
+        CreanceOuverte("E", TypeDebiteur.ETABLISSEMENT, D("1"), JOUR, noms_etablissement=noms)
+
+
 # --- Remise de chèques -------------------------------------------------------------------
 
 

@@ -19,6 +19,7 @@ register = template.Library()
 
 LIBELLES_PROPOSITION = {
     "directe": "Correspondance directe",
+    "facture_entiere": "Facture entière",
     "cpam_groupee": "Virement CPAM groupé",
     "remise_cheques": "Remise de chèques",
 }

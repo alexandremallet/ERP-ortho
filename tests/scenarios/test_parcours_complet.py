@@ -743,12 +743,13 @@ def etape_8_relances_de_la_famille_qui_ne_paie_pas(m: Monde):
     assert partiel in rapprochement.lignes_a_expliquer()
     creance_f3 = Creance.objects.get(facture=f3, debiteur=Debiteur.PAYEUR)
     rapprochement.rapprocher_manuellement(partiel, [(creance_f3, D("30.00"))], m.u)
-    # ÉCART : la facture mensuelle porte une créance par acte ; aucune ne vaut 170,42 €,
-    # donc rien n'est proposé alors que le libellé cite le numéro et le montant exact
-    # (voir test_virement_d_une_facture_a_plusieurs_actes_trouve_sa_facture). Validation
-    # à la main de la facture entière.
-    assert rapprochement.propositions(glycines) == []
-    rapprochement.valider(glycines, list(Creance.objects.filter(facture=m.f_ehpad)), m.u)
+    # La facture mensuelle porte une créance par acte : le virement qui cite son numéro
+    # et son total est proposé pour la facture entière, validé d'un clic.
+    (proposition, *_) = rapprochement.propositions(glycines)
+    assert proposition.type == "facture_entiere" and proposition.factures == (m.f_ehpad,)
+    assert {c.pk for c in proposition.creances} == set(
+        Creance.objects.filter(facture=m.f_ehpad).values_list("pk", flat=True))
+    rapprochement.valider(glycines, proposition, m.u)
     m.f_ehpad.refresh_from_db()
     f3.refresh_from_db()
     assert m.f_ehpad.statut == StatutFacture.PAYEE
@@ -950,16 +951,6 @@ def test_jeu_fictif_importable_a_la_date_du_scenario():
     assert rapport.onglets[importation.PATIENTS].ecartes == 2
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "apps/paiements/rapprochement.py (_fait_creance, _affichables) et "
-    "regles/rapprochement.py (_propositions_directes, l. 172-200) : la correspondance "
-    "directe compare le montant de la ligne à UNE créance ; or l'application crée une "
-    "créance par acte (apps/facturation/creances.py). Une facture qui porte plusieurs "
-    "actes (facture mensuelle d'établissement, lot 6 ; facture d'un patient regroupant "
-    "plusieurs actes, ParametresFacturation.regroupement_jours > 0) n'est jamais proposée, "
-    "même quand le virement cite son numéro et son montant exact : la ligne tombe dans la "
-    "file « à expliquer » (brief §7 Rapprochement règle 1, §12 lot 4 « chaque virement "
-    "nominatif trouve sa facture »)."))
 def test_virement_d_une_facture_a_plusieurs_actes_trouve_sa_facture(horloge, utilisateur):
     bilan = _socle_minimal(horloge)
     site = Lieu.objects.create(nom_affichage="Site fictif du Rapprochement",

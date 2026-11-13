@@ -42,7 +42,11 @@ class LigneReleve:
 
 @dataclass(frozen=True)
 class CreanceOuverte:
-    """Créance encore ouverte ; ``date`` sert à l'ancienneté."""
+    """Créance encore ouverte ; ``date`` sert à l'ancienneté.
+
+    ``noms_etablissement`` : noms sous lesquels l'établissement débiteur peut figurer
+    dans le libellé d'un virement (entité facturée, lieu…) ; vide pour une autre créance.
+    """
 
     identifiant: Hashable
     debiteur: TypeDebiteur
@@ -51,6 +55,7 @@ class CreanceOuverte:
     nom_patient: str = ""
     nom_payeur: str = ""
     numero_facture: str = ""
+    noms_etablissement: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.debiteur, TypeDebiteur):
@@ -61,6 +66,10 @@ class CreanceOuverte:
         for nom in ("nom_patient", "nom_payeur", "numero_facture"):
             if not isinstance(getattr(self, nom), str):
                 raise TypeError(f"{nom} doit être un texte")
+        if not isinstance(self.noms_etablissement, tuple) or not all(
+            isinstance(n, str) for n in self.noms_etablissement
+        ):
+            raise TypeError("noms_etablissement doit être un tuple de textes")
 
 
 @dataclass(frozen=True)
@@ -102,9 +111,14 @@ class ParametresRapprochement:
 
 
 class TypeProposition(Enum):
-    """Les trois sortes de rapprochement proposé (§7 Rapprochement, règles 1 à 3)."""
+    """Les sortes de rapprochement proposé (§7 Rapprochement, règles 1 à 3).
+
+    ``FACTURE_ENTIERE`` : règle 1 appliquée à une facture qui porte plusieurs créances
+    (une par acte) : le payeur paie la facture, pas l'acte.
+    """
 
     DIRECTE = "directe"
+    FACTURE_ENTIERE = "facture_entiere"
     CPAM_GROUPEE = "cpam_groupee"
     REMISE_CHEQUES = "remise_cheques"
 
@@ -161,43 +175,109 @@ def _par_anciennete(creances: Iterable[CreanceOuverte]) -> list[CreanceOuverte]:
 
 
 # Ordre de préférence des critères d'une correspondance directe : le numéro de
-# facture est le plus sûr, le nom du payeur le moins.
+# facture est le plus sûr, le nom du payeur (ou de l'établissement débiteur) le moins.
 _CRITERES_DIRECTS = (
     ("numero_facture", "numéro de facture"),
     ("nom_patient", "nom du patient"),
     ("nom_payeur", "nom du payeur"),
+    ("noms_etablissement", "nom de l'établissement"),
 )
+
+# Débiteurs dont les créances se regroupent par facture ; les créances CPAM ont leur
+# propre règle (combinaison, §7 Rapprochement règle 2).
+_DEBITEURS_FACTURES = (TypeDebiteur.PAYEUR, TypeDebiteur.ETABLISSEMENT)
+
+
+def _critere_rempli(libelle_normalise: str, creance: CreanceOuverte, champ: str) -> bool:
+    valeur = getattr(creance, champ)
+    if champ == "numero_facture":
+        return _contient_numero(libelle_normalise, valeur)
+    if champ == "noms_etablissement":
+        return any(_contient_mots(libelle_normalise, nom) for nom in valeur)
+    return _contient_mots(libelle_normalise, valeur)
+
+
+def _meilleur_critere(
+    libelle_normalise: str, creances: Iterable[CreanceOuverte]
+) -> tuple[int, str] | None:
+    """Rang et intitulé du meilleur critère rempli par l'une des créances, ou None."""
+    creances = list(creances)
+    for rang, (champ, intitule) in enumerate(_CRITERES_DIRECTS):
+        if any(_critere_rempli(libelle_normalise, c, champ) for c in creances):
+            return rang, intitule
+    return None
 
 
 def _propositions_directes(
     ligne: LigneReleve, creances: list[CreanceOuverte]
-) -> list[Proposition]:
+) -> list[tuple[int, int, Proposition]]:
+    """Règle 1, une créance : (rang du critère, position de la créance, proposition)."""
     libelle = normaliser_libelle(ligne.libelle)
     trouvees: list[tuple[int, int, Proposition]] = []
     for position, creance in enumerate(creances):
         if creance.solde <= 0 or creance.solde != ligne.montant:
             continue
-        for rang, (champ, intitule) in enumerate(_CRITERES_DIRECTS):
-            valeur = getattr(creance, champ)
-            correspond = (
-                _contient_numero(libelle, valeur)
-                if champ == "numero_facture"
-                else _contient_mots(libelle, valeur)
-            )
-            if correspond:
-                explication = f"Même montant que la créance ; {intitule} dans le libellé"
-                trouvees.append(
-                    (
-                        rang,
-                        position,
-                        Proposition(
-                            TypeProposition.DIRECTE, (creance.identifiant,), None, explication
-                        ),
-                    )
+        critere = _meilleur_critere(libelle, (creance,))
+        if critere is not None:
+            rang, intitule = critere
+            explication = f"Même montant que la créance ; {intitule} dans le libellé"
+            trouvees.append(
+                (
+                    rang,
+                    position,
+                    Proposition(
+                        TypeProposition.DIRECTE, (creance.identifiant,), None, explication
+                    ),
                 )
-                break
-    trouvees.sort(key=lambda t: (t[0], t[1]))
-    return [proposition for _, _, proposition in trouvees]
+            )
+    return trouvees
+
+
+def _propositions_factures(
+    ligne: LigneReleve, creances: list[CreanceOuverte]
+) -> list[tuple[int, int, Proposition]]:
+    """Règle 1, une facture entière : toutes les créances ouvertes (payeur ou
+    établissement) d'un même numéro de facture, quand la somme de leurs soldes égale le
+    montant de la ligne et que le libellé cite le numéro, ou le nom du patient, du payeur
+    ou de l'établissement de l'une d'elles.
+
+    Une facture réduite à une seule créance ouverte relève de la correspondance directe.
+    Somme différente (paiement partiel) : rien, la répartition reste manuelle (règle 4).
+    Rend (rang du critère, position de la première créance, proposition).
+    """
+    libelle = normaliser_libelle(ligne.libelle)
+    groupes: dict[str, list[tuple[int, CreanceOuverte]]] = {}
+    for position, creance in enumerate(creances):
+        if (
+            creance.debiteur in _DEBITEURS_FACTURES
+            and creance.solde > 0
+            and creance.numero_facture.strip()
+        ):
+            groupes.setdefault(creance.numero_facture, []).append((position, creance))
+    trouvees: list[tuple[int, int, Proposition]] = []
+    for numero, membres in groupes.items():
+        if len(membres) < 2:
+            continue
+        if sum((c.solde for _, c in membres), ZERO) != ligne.montant:
+            continue
+        critere = _meilleur_critere(libelle, (c for _, c in membres))
+        if critere is None:
+            continue
+        rang, intitule = critere
+        explication = f"Même montant que la facture n° {numero} ; {intitule} dans le libellé"
+        trouvees.append(
+            (
+                rang,
+                membres[0][0],
+                Proposition(
+                    TypeProposition.FACTURE_ENTIERE,
+                    tuple(c.identifiant for _, c in membres),
+                    None,
+                    explication,
+                ),
+            )
+        )
+    return trouvees
 
 
 def _combinaison_la_plus_ancienne(
@@ -266,19 +346,28 @@ def proposer(
 ) -> tuple[Proposition, ...]:
     """Propositions de rapprochement d'une ligne du relevé, la meilleure d'abord (§7).
 
-    1. Correspondances directes : même montant et libellé citant le numéro de facture,
-       le nom du patient ou celui du payeur, en mots entiers.
+    1. Correspondances directes : même montant qu'une créance, ou que la somme des
+       créances d'une même facture (facture entière), et libellé citant le numéro de
+       facture, le nom du patient, celui du payeur ou de l'établissement, en mots
+       entiers. Classées par critère (numéro d'abord, puis noms), puis dans l'ordre des
+       créances reçues.
     2. Virement CPAM : combinaison de créances CPAM ouvertes de même somme.
     3. Remise de chèques : même montant que le total d'une remise ouverte.
-    Tuple vide : la ligne va dans la file « à expliquer » (règle 5). Un montant négatif
-    ou nul ne produit jamais de proposition.
+    Une même liste de créances n'est proposée qu'une fois. Tuple vide : la ligne va
+    dans la file « à expliquer » (règle 5). Un montant négatif ou nul ne produit
+    jamais de proposition.
     """
     creances = list(creances)
     remises = list(remises)
     if exiger_decimal(ligne.montant, "montant") <= 0:
         return ()
 
-    propositions = _propositions_directes(ligne, creances)
+    classees = _propositions_directes(ligne, creances) + _propositions_factures(ligne, creances)
+    classees.sort(key=lambda t: (t[0], t[1]))
+    propositions: list[Proposition] = []
+    for _, _, proposition in classees:
+        if all(p.creances != proposition.creances for p in propositions):
+            propositions.append(proposition)
 
     cpam = _proposition_cpam(ligne, creances, parametres)
     if cpam is not None and all(p.creances != cpam.creances for p in propositions):

@@ -14,7 +14,7 @@ from decimal import Decimal
 
 from django.db import transaction
 
-from apps.facturation.models import Creance, StatutFacture
+from apps.facturation.models import Creance, Debiteur, StatutFacture
 from apps.socle.journal import tracer
 from regles import rapprochement as regles
 
@@ -32,6 +32,7 @@ from .operations import EtatInvalide, MontantInvalide
 ZERO = Decimal("0.00")
 STATUTS_RAPPROCHABLES = (StatutLigne.A_RAPPROCHER, StatutLigne.A_EXPLIQUER)
 TYPE_DIRECTE = regles.TypeProposition.DIRECTE.value
+TYPE_FACTURE = regles.TypeProposition.FACTURE_ENTIERE.value
 TYPE_CPAM = regles.TypeProposition.CPAM_GROUPEE.value
 TYPE_REMISE = regles.TypeProposition.REMISE_CHEQUES.value
 
@@ -40,9 +41,12 @@ TYPE_REMISE = regles.TypeProposition.REMISE_CHEQUES.value
 class PropositionAffichable:
     """Proposition prête à afficher et à valider.
 
-    ``type`` : « directe », « cpam_groupee » ou « remise_cheques ». ``creances`` : objets
-    ``Creance`` dans l'ordre de la règle ; ``remise`` : ``RemiseCheques`` ou None.
-    ``explication`` ne cite aucun nom. ``total`` : somme rapprochée (= montant de la ligne).
+    ``type`` : « directe », « facture_entiere » (toutes les créances ouvertes d'une
+    facture qui porte plusieurs actes), « cpam_groupee » ou « remise_cheques ».
+    ``creances`` : objets ``Creance`` dans l'ordre de la règle ; ``remise`` :
+    ``RemiseCheques`` ou None. ``explication`` ne cite aucun nom (seulement, pour une
+    facture entière, son numéro). ``total`` : somme rapprochée (= montant de la ligne).
+    ``factures`` : factures émises concernées, sans doublon.
     """
 
     ligne: LigneReleve
@@ -52,6 +56,12 @@ class PropositionAffichable:
     explication: str
     total: Decimal
     factures: tuple = field(default=())
+
+    @property
+    def facture(self):
+        """La facture d'une proposition « facture entière » (ou de toute proposition qui
+        n'en concerne qu'une), sinon None."""
+        return self.factures[0] if len(self.factures) == 1 else None
 
     @property
     def identifiant(self) -> str:
@@ -71,6 +81,28 @@ def _numero_facture(creance: Creance) -> str:
     return facture.numero
 
 
+def _noms_etablissement(creance: Creance) -> tuple[str, ...]:
+    """Noms sous lesquels l'établissement débiteur peut signer son virement.
+
+    # DÉCISION PROVISOIRE : nom de l'entité facturée, puis nom d'affichage et nom simple
+    # du lieu (celui de la facture, sinon celui de la visite de l'acte), chacun cherché
+    # en mots entiers ; la règle exige en plus le même montant.
+    """
+    if creance.debiteur != Debiteur.ETABLISSEMENT:
+        return ()
+    facture = creance.facture if creance.facture_id else None
+    entite = facture.entite if facture is not None and facture.entite_id else None
+    lieu = facture.lieu if facture is not None and facture.lieu_id else None
+    if lieu is None and entite is not None:
+        lieu = entite.lieu
+    if lieu is None and creance.acte_id and creance.acte.visite_id:
+        lieu = creance.acte.visite.lieu
+    noms = [entite.nom if entite is not None else ""]
+    if lieu is not None:
+        noms += [lieu.nom_affichage, lieu.nom_simple]
+    return tuple(dict.fromkeys(n.strip() for n in noms if n and n.strip()))
+
+
 def _fait_creance(creance: Creance) -> regles.CreanceOuverte:
     # DÉCISION PROVISOIRE : on cherche dans le libellé le NOM de famille du patient et
     # celui du payeur (sans le prénom), l'ordre « nom prénom » des libellés bancaires
@@ -83,6 +115,7 @@ def _fait_creance(creance: Creance) -> regles.CreanceOuverte:
         nom_patient=creance.patient.nom if creance.patient_id else "",
         nom_payeur=creance.payeur.nom if creance.payeur_id else "",
         numero_facture=_numero_facture(creance),
+        noms_etablissement=_noms_etablissement(creance),
     )
 
 
@@ -101,7 +134,9 @@ def remises_ouvertes():
 
 
 def _faits() -> _Faits:
-    creances = {c.pk: c for c in soldes.creances_ouvertes() if Decimal(c.solde) > 0}
+    ouvertes = soldes.creances_ouvertes().select_related(
+        "facture__entite__lieu", "facture__lieu", "acte__visite__lieu")
+    creances = {c.pk: c for c in ouvertes if Decimal(c.solde) > 0}
     remises = {}
     faits_remises = []
     for remise in remises_ouvertes():
