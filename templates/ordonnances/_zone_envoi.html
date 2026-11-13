@@ -9,20 +9,20 @@
     {% else %}
       {% if envoi and envoi.statut == "echec" %}<p class="rappel rappel-alerte">Le précédent envoi a échoué : {{ envoi.erreur|default:"refus du service" }}.</p>{% endif %}
       {% if sans_canal %}
-        <p class="rappel rappel-attention">Aucun e-mail ni adresse Apicrypt connus pour ce médecin : appelez le secrétariat (fiche d'appel ci-dessus). Dès qu'une adresse est saisie, l'envoi est préparé ici, à confirmer.</p>
+        <p class="rappel rappel-attention">Aucune adresse connue pour ce médecin (ni e-mail, ni Apicrypt, ni MSSanté, ni adresse postale) : appelez le secrétariat (fiche d'appel ci-dessus). Dès qu'une adresse est saisie, l'envoi est préparé ici, à confirmer.</p>
         {% if not tache_appel_ouverte %}
           <form method="post" action="{% url 'ordonnances:preparer_envoi' demande.pk %}">{% csrf_token %}<button type="submit" class="bouton">Ajouter l'appel à la liste à faire</button></form>
         {% else %}
           <p class="aide">Tâche d'appel ouverte dans la liste à faire.</p>
         {% endif %}
       {% else %}
-        <p>Canal prévu : <strong>{{ canal_prevu }}</strong>. Le courrier est préparé tel qu'affiché ci-dessus, puis montré en aperçu avant tout envoi.</p>
+        <p>Moyen prévu : <strong>{{ canal_prevu }}</strong> (le premier moyen de la fiche du médecin pour lequel une adresse est connue). Le courrier est préparé tel qu'affiché ci-dessus, puis montré en aperçu avant tout envoi.</p>
         <form method="post" action="{% url 'ordonnances:preparer_envoi' demande.pk %}">{% csrf_token %}<button type="submit" class="bouton bouton-principal bouton-grand">Préparer l'envoi</button></form>
       {% endif %}
     {% endif %}
   {% else %}
     <p>{{ demande.get_statut_display }}{% if demande.envoyee_le %} — envoyée le {{ demande.envoyee_le|date:"d/m/Y" }}{% endif %}{% if demande.canal %} par {{ demande.get_canal_display }}{% endif %}{% if demande.relancee_le %}, relancée le {{ demande.relancee_le|date:"d/m/Y" }}{% endif %}{% if demande.reponse_le %}, réponse reçue le {{ demande.reponse_le|date:"d/m/Y" }}{% endif %}.</p>
-    {% if envoi %}{% if envoi.statut == "envoye" %}<p class="discret">Envoi {% if envoi.simule %}simulé{% elif envoi.detail == "manuel" %}fait depuis APImail{% else %}parti{% endif %} le {{ envoi.envoye_le|date:"d/m/Y H:i" }}.</p>{% endif %}{% endif %}
+    {% if envoi %}{% if envoi.statut == "envoye" %}<p class="discret">Envoi {% if envoi.simule %}simulé{% elif envoi.detail == "manuel" %}fait à la main depuis votre messagerie{% else %}parti{% endif %} le {{ envoi.envoye_le|date:"d/m/Y H:i" }}.</p>{% endif %}{% endif %}
   {% endif %}
 
   {% if relance and relance.statut != "annule" %}

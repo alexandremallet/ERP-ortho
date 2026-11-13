@@ -137,6 +137,9 @@ CORRESPONDANCES: dict[int, dict[tuple[str, str], str]] = {
                                           "petits_morceaux_mous")),
     },
 }
+# Version 2 (modèle de compte rendu, décision D50) : mêmes rubriques et mêmes codes de
+# choix que la version 1 ; seuls des libellés et la mise en page ont changé.
+CORRESPONDANCES[2] = dict(CORRESPONDANCES[1])
 
 
 def pictogrammes_des_donnees(donnees: dict, version: int) -> set[str]:

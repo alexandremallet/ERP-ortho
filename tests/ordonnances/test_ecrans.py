@@ -143,6 +143,8 @@ def test_toutes_les_pages_exigent_une_session(client, utilisateur, lieu, creer_p
         ("post", reverse("ordonnances:repondre_ald", args=[p])),
         ("get", reverse("ordonnances:parametres")),
         ("post", reverse("ordonnances:parametre", args=["relance_jours"])),
+        ("post", reverse("ordonnances:ordre_canaux")),
+        ("get", reverse("ordonnances:lettre", args=[d, 1])),
     ]
     assert len(adresses) == len(urls_ordonnances.urlpatterns)
     for methode, url in adresses:
@@ -598,7 +600,7 @@ def test_parametres_edition_relue_et_texte_invalide_refuse(connecte):  # noqa: F
     assert ParametresOrdonnances.charger().relance_jours == 12
     page = connecte.get(reverse("ordonnances:parametres")).content.decode()
     assert 'name="relance_jours" value="12"' in page
-    assert "à confirmer avec la CPAM" in page
+    assert "confirmer avec votre CPAM" in page
 
     ordre = connecte.post(reverse("ordonnances:parametre", args=["ordre_canaux"]),
                           {"ordre_canaux": "email,apicrypt"}, **HX)

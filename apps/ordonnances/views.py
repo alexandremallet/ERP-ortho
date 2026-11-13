@@ -37,7 +37,8 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 
 from apps.actes.models import Acte, CircuitFacturation
 from apps.documents import envois
-from apps.documents.models import CanalEnvoi, Envoi, StatutEnvoi
+from apps.documents.models import CanalEnvoi, Document, Envoi, StatutEnvoi
+from apps.documents.pdf import ErreurPDF
 from apps.documents.stockage import DocumentAltere, ouvrir
 from apps.referentiels import annuaire
 from apps.referentiels.models import Contact, Lieu, Patient, TypeContact
@@ -54,6 +55,7 @@ from . import forms as f
 from . import services
 from .apps import CHAMPS_PARAMETRES
 from .models import (
+    LIBELLES_CANAUX,
     STATUTS_OUVERTS,
     DemandeMedecin,
     Ordonnance,
@@ -72,7 +74,7 @@ MEDECINS_SANS_ADELI_AFFICHES = 50
 # Erreurs « métier » attendues des services de demandes : affichées, jamais en 500.
 ERREURS_DEMANDE = (
     demandes.DemandeInvalide, demandes.ParametresIncomplets, regles_demandes.ModeleInvalide,
-    regles_demandes.RienADemander, envois.ErreurEnvoi, DocumentAltere,
+    regles_demandes.RienADemander, envois.ErreurEnvoi, DocumentAltere, ErreurPDF,
 )
 
 
@@ -636,6 +638,8 @@ def lier_acte(request, pk):
 def _canal_libelle(valeur: str | None) -> str:
     if not valeur:
         return ""
+    if valeur in LIBELLES_CANAUX:
+        return LIBELLES_CANAUX[valeur]
     return CanalEnvoi(valeur).label if valeur in CanalEnvoi.values else valeur
 
 
@@ -707,10 +711,16 @@ def liste_demandes(request):
                                              adeli="")
                       .exclude(Exists(adeli_demandee)).order_by("nom", "prenom")
                       [:MEDECINS_SANS_ADELI_AFFICHES])
+    parametres = ParametresOrdonnances.charger()
     return render(request, "ordonnances/demandes.html", {
         "onglet": "demandes",
         "actions": actions,
         "attente_cpam": attente_cpam,
+        # Décision D20 : avec le réglage par défaut, ce cas n'existe plus ; la zone ne
+        # s'affiche que s'il reste des actes, ou si un réglage de date a été décoché.
+        "montrer_attente_cpam": bool(attente_cpam) or not (
+            parametres.regularisation_posterieure_acceptee
+            and parametres.ordonnance_du_jour_acceptee),
         "ouvertes": ouvertes,
         "closes": closes,
         "a_appeler": a_appeler,
@@ -841,7 +851,8 @@ def preparer_envoi(request, pk):
         return redirect(reverse("ordonnances:demande", args=[pk]) + "#envoi")
     _relier_taches()
     if envoi is None:
-        messages.info(request, "Aucun e-mail ni adresse Apicrypt : une tâche d'appel au "
+        messages.info(request, "Aucune adresse connue pour ce médecin (ni e-mail, ni Apicrypt, "
+                               "ni MSSanté, ni adresse postale) : une tâche d'appel au "
                                "secrétariat est ouverte. Saisissez l'adresse obtenue ci-dessous.")
     else:
         messages.success(request, "Envoi préparé : vérifiez l'aperçu puis confirmez. "
@@ -882,18 +893,19 @@ def confirmer_envoi(request, pk, envoi_pk):
     return redirect(retour)
 
 
-# DÉCISION PROVISOIRE : seul Apicrypt (envoyé depuis APImail, brief §9) se note à la main.
-CANAUX_ENVOI_MANUEL = (CanalEnvoi.APICRYPT,)
+# Apicrypt et MSSanté ne sont pas reliés à l'application (brief §9) : le message préparé
+# est envoyé depuis la messagerie de l'utilisatrice, puis noté d'un clic.
+CANAUX_ENVOI_MANUEL = demandes.CANAUX_ENVOI_MANUEL
 
 
 @require_POST
 def envoi_manuel(request, pk, envoi_pk):
-    """« Je l'ai envoyé depuis APImail » : envoi Apicrypt fait à la main, noté d'un clic."""
+    """« Je l'ai envoyé » : envoi Apicrypt ou MSSanté fait à la main, noté d'un clic."""
     objet = get_object_or_404(DemandeMedecin, pk=pk)
     envoi = _envoi_de(objet, envoi_pk)
     retour = reverse("ordonnances:demande", args=[pk]) + "#envoi"
     if envoi.canal not in CANAUX_ENVOI_MANUEL:
-        messages.error(request, "Seul un envoi Apicrypt se note envoyé à la main.")
+        messages.error(request, "Seul un envoi Apicrypt ou MSSanté se note envoyé à la main.")
         return redirect(retour)
     try:
         envois.enregistrer_envoi_manuel(envoi, request.user)
@@ -901,8 +913,21 @@ def envoi_manuel(request, pk, envoi_pk):
         messages.error(request, str(erreur))
         return redirect(retour)
     demandes.synchroniser_envois()
-    messages.success(request, "Envoi depuis APImail noté.")
+    source = "APImail" if envoi.canal == CanalEnvoi.APICRYPT else "votre messagerie MSSanté"
+    messages.success(request, f"Envoi depuis {source} noté.")
     return redirect(retour)
+
+
+@require_GET
+@xframe_options_sameorigin
+def lettre(request, pk, document_pk):
+    """Lettre imprimée (PDF) d'un courrier postal au médecin, servie après vérification
+    de son empreinte ; seulement une pièce d'un envoi de cette demande."""
+    objet = get_object_or_404(DemandeMedecin, pk=pk)
+    envois_ids = [e for e in (objet.envoi_id, objet.envoi_relance_id) if e]
+    document = get_object_or_404(
+        Document.objects.filter(envois__pk__in=envois_ids).distinct(), pk=document_pk)
+    return _servir(document, f"lettre-demande-{objet.pk}")
 
 
 @require_POST
@@ -1051,37 +1076,53 @@ def repondre_ald(request, point_pk):
 # --- Paramètres --------------------------------------------------------------------------
 
 AIDE_CPAM = "Décision à confirmer avec votre CPAM (brief §14)."
+# Décision D20, expliquée en deux phrases simples avec un exemple.
+AIDE_REGULARISATION = (
+    "Quand un médecin vous renvoie une ordonnance corrigée, il la date du jour où il "
+    "l'écrit, donc après le bilan. Coché (réglage conseillé), cette ordonnance est "
+    "acceptée et le bilan part normalement vers l'Assurance Maladie : par exemple, un "
+    "bilan fait le 2 mars avec une ordonnance corrigée datée du 16 mars est accepté."
+)
 GROUPES_PARAMETRES = (
-    ("Contrôle des ordonnances — décisions à confirmer avec la CPAM", (
+    ("Dates des ordonnances", (
+        ("regularisation_posterieure_acceptee", AIDE_REGULARISATION),
         ("ordonnance_du_jour_acceptee",
-         "Une ordonnance datée du jour même de l'acte est-elle acceptée ? (brief §7, contrôle "
-         "des ordonnances, règle 2). " + AIDE_CPAM),
-        ("regularisation_posterieure_acceptee",
-         "Ordonnance obtenue après l'acte : votre CPAM accepte-t-elle une régularisation a "
-         "posteriori, et sous quelle forme ? Décoché, l'acte reste en attente (brief §6.3). "
+         "Une ordonnance datée du jour même du bilan est-elle acceptée ? Coché : oui. "
          + AIDE_CPAM),
         ("ald_inconnue_suit_ordonnance",
-         "ALD inconnue dans la fiche : demander au médecin (décoché), ou reprendre ce que dit "
-         "l'ordonnance (coché) ? Question ouverte du brief §14."),
+         "La fiche du patient ne dit pas s'il a une ALD (maladie de longue durée prise en "
+         "charge à 100 %) : décoché, la question est posée au médecin ; coché, on suit ce "
+         "qu'indique l'ordonnance."),
     )),
     ("Délais d'attente du médecin", (
-        ("relance_jours", "Jours après l'envoi avant de proposer la relance du médecin "
-                          "(brief §6.3 Suivi, délai à confirmer §14)."),
-        ("bascule_jours", "Jours après l'envoi avant de proposer la facture totale au payeur. "
-                          "Doit dépasser le délai de relance."),
+        ("relance_jours", "Nombre de jours après l'envoi avant de proposer de relancer le "
+                          "médecin."),
+        ("bascule_jours", "Nombre de jours après l'envoi, sans réponse, avant de proposer "
+                          "de facturer la totalité à la famille. Doit dépasser le délai de "
+                          "relance."),
     )),
-    ("Canaux vers les médecins", (
-        ("ordre_canaux", "Apicrypt avant l'e-mail, comme proposé, ou l'inverse ? (brief §14). "
-                         "Le canal préféré de la fiche du médecin passe avant cet ordre."),
-        ("libelle_canal_apicrypt", ""),
+    ("Moyens de contact des médecins", (
+        ("ordre_canaux", "Ordre utilisé pour un médecin qui n'a pas son propre ordre sur sa "
+                         "fiche : le courrier part par le premier moyen dont l'adresse est "
+                         "connue."),
         ("libelle_canal_email", ""),
+        ("libelle_canal_apicrypt", ""),
+        ("libelle_canal_mssante", ""),
+        ("libelle_canal_courrier", ""),
         ("prefixe_objet_relance", ""),
     )),
     ("Libellé demandé au médecin", (
-        ("mode_libelle", "Intitulé de l'acte, libellé NGAP « Bilan orthophonique avec "
-                         "rééducation si nécessaire », ou les deux ? À valider avec la CPAM "
-                         "(brief §6.3, §14)."),
+        ("mode_libelle", "Intitulé de l'acte, libellé officiel « Bilan orthophonique avec "
+                         "rééducation si nécessaire », ou les deux ? À valider avec la CPAM."),
         ("libelle_ngap", ""),
+    )),
+    ("Courrier pour un patient vu chez lui", (
+        ("introduction_domicile_realises",
+         "Utilisé quand tous les patients du courrier vivent chez eux : pas de « à la "
+         "demande de ». Gardez {etablissement} : il est remplacé par le mot ci-dessous."),
+        ("introduction_domicile_a_venir", ""),
+        ("designation_domicile", "Par exemple « à domicile » : « J'ai réalisé à domicile "
+                                 "les bilans orthophoniques ci-dessous. »"),
     )),
 )
 _DEJA = {c for _, champs in GROUPES_PARAMETRES for c, _ in champs}
@@ -1123,8 +1164,48 @@ def _aide_parametre(parametres: ParametresOrdonnances, champ: str, recontroles=(
     return " ".join([aide] + morceaux).strip()
 
 
+def lignes_ordre_canaux(parametres: ParametresOrdonnances) -> list[dict]:
+    return [{"canal": canal, "libelle": LIBELLES_CANAUX[canal]}
+            for canal in demandes.ordre_par_defaut(parametres)]
+
+
+def rendre_ordre_canaux(parametres: ParametresOrdonnances, *, etat: str = "") -> str:
+    """Ordre par défaut des moyens de contact : boutons « Monter » / « Descendre »."""
+    return mark_safe(render_to_string("ordonnances/_ordre_canaux.html", {
+        "lignes": lignes_ordre_canaux(parametres),
+        "aide": AIDES_PARAMETRES.get("ordre_canaux", ""),
+        "etat": etat,
+    }))
+
+
+@require_POST
+def ordre_canaux(request):
+    """Monte ou descend d'un rang un moyen de contact dans l'ordre par défaut (D22).
+    L'ordre enregistré cite toujours les quatre moyens."""
+    objet = ParametresOrdonnances.charger()
+    ordre = demandes.ordre_par_defaut(objet)
+    canal, sens = request.POST.get("canal", ""), request.POST.get("sens", "")
+    if canal not in ordre or sens not in ("monter", "descendre"):
+        return HttpResponse(rendre_ordre_canaux(objet, etat="erreur"), status=422)
+    i = ordre.index(canal)
+    j = i - 1 if sens == "monter" else i + 1
+    if 0 <= j < len(ordre):
+        ordre[i], ordre[j] = ordre[j], ordre[i]
+        with transaction.atomic():
+            objet.ordre_canaux = ordre
+            objet.full_clean()
+            objet.save(update_fields=["ordre_canaux", "modifie_le"])
+            tracer("modification", objet, utilisateur=request.user, champ="ordre_canaux")
+        logger.info("parametre_ordonnances champ=ordre_canaux")
+    if request.headers.get("HX-Request"):
+        return HttpResponse(rendre_ordre_canaux(ParametresOrdonnances.charger(), etat="ok"))
+    return redirect(reverse("ordonnances:parametres") + "#ordre-canaux")
+
+
 def rendre_parametre(parametres: ParametresOrdonnances, champ: str, *, form=None,
                      etat: str = "", erreurs=(), recontroles=()) -> str:
+    if champ == "ordre_canaux" and form is None and not erreurs:
+        return rendre_ordre_canaux(parametres, etat=etat)
     form = form or f.formulaire_parametre(parametres, champ)
     lie = form[champ]
     id_bloc = f"param-ordonnances-bloc-{champ}"

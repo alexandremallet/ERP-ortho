@@ -214,8 +214,22 @@ def test_lier_acte_d_un_autre_patient_refuse(lieu, creer_patient, creer_acte, im
         services.lier_acte(ordonnance, creer_acte(creer_patient(lieu)))
 
 
-def test_ordonnance_datee_apres_l_acte_non_conforme(lieu, creer_patient, creer_acte,
-                                                   ordonnance_controlee):
+def test_ordonnance_datee_apres_l_acte_acceptee_par_defaut(lieu, creer_patient, creer_acte,
+                                                          ordonnance_controlee):
+    """Décision D20 : une ordonnance datée après le bilan est acceptée par défaut."""
+    patient = creer_patient(lieu)
+    acte = creer_acte(patient)
+    _, resultat = ordonnance_controlee(patient, actes=[acte], date_ordonnance=date(2026, 3, 10))
+    assert resultat.conforme and resultat.non_conformites == ()
+    assert _acte(acte).circuit == "D"
+    assert services.motifs_attente_cpam(_acte(acte)) == ()
+
+
+def test_ordonnance_datee_apres_l_acte_non_conforme_si_reglage_non(
+        lieu, creer_patient, creer_acte, ordonnance_controlee):
+    """Réglage remis à « non » : l'ancien comportement reste en place."""
+    ParametresOrdonnances.charger()
+    ParametresOrdonnances.objects.update(regularisation_posterieure_acceptee=False)
     patient = creer_patient(lieu)
     acte = creer_acte(patient)
     _, resultat = ordonnance_controlee(patient, actes=[acte], date_ordonnance=date(2026, 3, 10))
@@ -333,10 +347,12 @@ def test_parametres_par_defaut_et_validation():
     parametres = ParametresOrdonnances.charger()
     controle = parametres.vers_parametres_controle()
     assert controle.ordonnance_du_jour_acceptee is True
-    assert controle.regularisation_posterieure_acceptee is False
+    assert controle.regularisation_posterieure_acceptee is True  # décision D20
     assert controle.ald_inconnue_suit_ordonnance is False
     assert (parametres.relance_jours, parametres.bascule_jours) == (10, 30)
-    assert [c.value for c in parametres.vers_ordre_canaux()] == ["apicrypt", "email"]
+    # Décision D22 : e-mail, Apicrypt, MSSanté, puis courrier.
+    assert [c.value for c in parametres.vers_ordre_canaux()] == [
+        "email", "apicrypt", "mssante", "courrier"]
     parametres.vers_modele_courrier()  # le modèle par défaut est valide
     parametres.full_clean()
 

@@ -28,7 +28,7 @@
   {% endif %}
 
   <section class="groupe-champs bloc-bilan" id="bloc-entete">
-    <h2>En-tête</h2>
+    <h2>{{ blocs.0.libelle }}</h2>
     <dl class="entete-lecture">
       <div><dt>Patient</dt><dd>{{ patient.reference }}</dd></div>
       <div {% if not patient.date_naissance %}class="champ-vide-important"{% endif %}><dt>Date de naissance</dt><dd>{% if patient.date_naissance %}{{ patient.date_naissance|date:"d/m/Y" }}{% else %}À renseigner sur la fiche du patient{% endif %}</dd></div>
@@ -45,13 +45,14 @@
     <section class="groupe-champs bloc-bilan" id="bloc-{{ bloc.code }}">
       <h2>{{ bloc.libelle }}</h2>
       {% for item in bloc.rubriques %}
+        {% if bloc.titre_sous_groupe and item.r.sous_groupe %}{% ifchanged item.r.sous_groupe %}<p class="aide phrase-bloc">{{ bloc.titre_sous_groupe }} : <strong>{{ bloc.phrase }}</strong> :</p>{% endifchanged %}{% endif %}
         {% if item.commune %}{% champ bilan item.r.code %}{% else %}{% include "bilans/_rubrique.html" with c=item %}{% endif %}
       {% endfor %}
     </section>
   {% endif %}{% endfor %}
 
   <section class="groupe-champs bloc-bilan" id="bloc-pied">
-    <h2>Pied de page</h2>
+    <h2>Remise et signature</h2>
     {% champ bilan "copie_equipe_soignante" %}
     <dl class="entete-lecture">
       <div {% if not cabinet.mention_confidentialite %}class="champ-vide-important"{% endif %}><dt>Mention de confidentialité</dt><dd class="texte-libre">{{ cabinet.mention_confidentialite|default:"À renseigner dans les paramètres du cabinet" }}</dd></div>
@@ -84,8 +85,9 @@
       {% if not bilan.destinataire %}
         <p class="rappel rappel-alerte">Aucun médecin destinataire.</p>
       {% elif not canaux %}
-        <p class="rappel rappel-alerte">Le médecin n'a ni adresse Apicrypt ou MSSanté, ni adresse postale, ni e-mail. {% if url_medecin %}<a href="{{ url_medecin }}">Complétez sa fiche</a>.{% endif %}</p>
+        <p class="rappel rappel-alerte">Le médecin n'a ni e-mail, ni adresse Apicrypt ou MSSanté, ni adresse postale. {% if url_medecin %}<a href="{{ url_medecin }}">Complétez sa fiche</a>.{% endif %}</p>
       {% else %}
+        <p class="aide">Les moyens sont proposés dans l'ordre choisi sur la fiche du médecin{% if url_medecin %} (<a href="{{ url_medecin }}#ordre-canaux">modifier l'ordre</a>){% endif %} ; le premier est sélectionné.</p>
         {% include "bilans/_choix_canal.html" with contact=bilan.destinataire canaux=canaux %}
       {% endif %}
       {% if equipe %}
@@ -113,8 +115,8 @@
             <tr data-envoi="{{ e.pk }}">
               <td>{{ e.cree_le|date:"d/m/Y H:i" }}</td>
               <td>{{ e.destinataire|default:"—" }}</td>
-              <td>{{ e.get_canal_display }}{% if e.canal == "email" %} <span class="statut statut-alerte">non sécurisé</span>{% endif %}</td>
-              <td>{{ e.get_statut_display }}{% if e.envoye_le %} le {{ e.envoye_le|date:"d/m/Y H:i" }}{% endif %}{% if e.simule %} (simulation){% endif %}{% if e.detail == "manuel" %} depuis APImail{% endif %}</td>
+              <td>{{ e.get_canal_display }}</td>
+              <td>{{ e.get_statut_display }}{% if e.envoye_le %} le {{ e.envoye_le|date:"d/m/Y H:i" }}{% endif %}{% if e.simule %} (simulation){% endif %}{% if e.detail == "manuel" %} à la main depuis votre messagerie{% endif %}</td>
               <td><a class="bouton" href="{% url 'bilans:envoi' bilan.pk e.pk %}">Ouvrir</a></td>
             </tr>
           {% endfor %}

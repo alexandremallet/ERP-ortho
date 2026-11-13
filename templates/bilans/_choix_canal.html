@@ -1,22 +1,16 @@
 {% comment %}
-  Choix du canal pour un destinataire : canaux sécurisés d'abord, e-mail ordinaire en
-  dernier avec un avertissement et une case de confirmation supplémentaire (brief §10).
+  Choix du canal pour un destinataire, dans l'ordre de sa fiche (décision D23) : le
+  premier moyen joignable est sélectionné. Puis aperçu et confirmation, comme tout envoi.
 {% endcomment %}
 <form method="post" action="{% url 'bilans:preparer_envoi' bilan.pk %}" class="choix-canal" data-contact="{{ contact.pk }}">{% csrf_token %}
   <input type="hidden" name="destinataire" value="{{ contact.pk }}">
-  <div class="choix-boutons" role="radiogroup" aria-label="Canal d'envoi">
+  <div class="choix-boutons" role="radiogroup" aria-label="Moyen d'envoi">
     {% for k in canaux %}
-      <label class="bouton-choix{% if k.non_securise %} canal-non-securise{% endif %}{% if forloop.first %} retenu{% endif %}" data-canal="{{ k.canal }}">
+      <label class="bouton-choix{% if forloop.first %} retenu{% endif %}" data-canal="{{ k.canal }}">
         <input type="radio" name="canal" value="{{ k.canal }}" {% if forloop.first %}checked{% endif %}>
-        <span>{{ k.libelle }}{% if k.prefere %} (préféré){% endif %}{% if k.non_securise %} — non sécurisé{% endif %}<br><small>{{ k.adresse|truncatechars:60 }}</small></span>
+        <span>{{ k.libelle }}{% if k.prefere %} (premier choix){% endif %}<br><small>{{ k.adresse|truncatechars:60 }}</small></span>
       </label>
     {% endfor %}
   </div>
-  {% for k in canaux %}{% if k.non_securise %}
-    <div class="avertissement-email" role="note">
-      <p><strong>E-mail ordinaire :</strong> le compte rendu circulerait hors messagerie sécurisée de santé. Préférez Apicrypt, MSSanté ou le courrier.</p>
-      <label class="libelle-case"><input type="checkbox" name="email_non_securise" value="oui"><span>{{ libelle_email }}</span></label>
-    </div>
-  {% endif %}{% endfor %}
   <button type="submit" class="bouton bouton-principal">Préparer l'envoi (aperçu)</button>
 </form>

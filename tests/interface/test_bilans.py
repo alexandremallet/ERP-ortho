@@ -106,25 +106,20 @@ def test_finaliser_generer_la_fiche_et_choisir_le_canal(page, url):
     expect(page.locator("#fiche").get_by_role("link", name=re.compile("Imprimer la fiche"))
            ).to_be_visible()
 
-    # Choix du canal : l'e-mail ordinaire exige sa case d'avertissement.
+    # Choix du canal (décision D23) : l'ordre de la fiche du médecin, le premier moyen
+    # joignable déjà coché ; ni avertissement ni case supplémentaire pour l'e-mail.
+    from apps.bilans import services as services_bilans
     choix = page.locator("#envoi form.choix-canal").first
-    email = choix.locator("label.bouton-choix", has=page.locator("input[value=email]"))
-    expect(email).to_have_count(1)
-    expect(choix.locator(".avertissement-email")).to_be_visible()
-    email.tap()
-    expect(email.locator("input")).to_be_checked()
+    premier = services_bilans.canaux_possibles(bilan)[0].canal
+    expect(choix.locator(f"input[value={premier}]")).to_be_checked()
+    expect(choix.locator(".avertissement-email")).to_have_count(0)
     expect(choix.locator("input[name=canal]:checked")).to_have_count(1)
     with page.expect_navigation():
         choix.get_by_role("button", name="Préparer l'envoi (aperçu)").tap()
+    # Aperçu puis confirmation ordinaires : rien n'est parti.
     from apps.documents.models import Envoi
-    assert not Envoi.objects.filter(canal="email", statut="a_confirmer",
-                                    destinataire=bilan.destinataire).exists() or \
-        page.locator(".messages .message-error, .erreurs").count()
-    page.goto(url(f"/bilans/{bilan.pk}/#envoi"))
-    choix = page.locator("#envoi form.choix-canal").first
-    choix.locator("label.bouton-choix", has=page.locator("input[value=email]")).tap()
-    choix.locator(".avertissement-email label.libelle-case").tap()
-    with page.expect_navigation():
-        choix.get_by_role("button", name="Préparer l'envoi (aperçu)").tap()
+    assert Envoi.objects.filter(canal=premier, statut="a_confirmer",
+                                destinataire=bilan.destinataire).exists()
     expect(page.locator(".bandeau-simulation, .apercu-envoi").first).to_be_visible()
+    expect(page.get_by_text("non sécurisé")).to_have_count(0)
     expect(page.get_by_role("button", name=re.compile("Confirmer"))).to_be_visible()

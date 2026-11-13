@@ -93,17 +93,41 @@ CHAMPS_FORMULES = (
     "gabarit_les_deux",
 )
 
-# Canaux vers un médecin proposés aujourd'hui (brief §6.3 Envoi : Apicrypt, puis e-mail).
-# MSSanté (étude au lot 9) et courrier (PDF du courrier à produire) ne sont pas encore
-# proposés : # DÉCISION PROVISOIRE.
+# Introductions du courrier pour des bilans faits chez le patient (lieu « domicile ») :
+# personne ne les a demandés « à la demande de » quelqu'un. Les règles pures exigent le
+# champ {etablissement} dans l'introduction : il reçoit ``designation_domicile``.
+# DÉCISION PROVISOIRE (question posée à l'utilisateur, option b retenue en attendant).
+DEFAUTS_COURRIER_DOMICILE = {
+    "introduction_domicile_realises": (
+        "J'ai réalisé {etablissement} les bilans orthophoniques ci-dessous. Ces actes ont "
+        "déjà été effectués, dans l'intérêt immédiat et unique de chaque patient."
+    ),
+    "introduction_domicile_a_venir": (
+        "Je dois réaliser {etablissement} les bilans orthophoniques ci-dessous."
+    ),
+    "designation_domicile": "à domicile",
+}
+
+# Moyens de contact d'un médecin (décision D22) : les quatre valeurs acceptées, dans
+# l'ordre par défaut — e-mail, Apicrypt, MSSanté, puis courrier.
 CANAUX_ORDRE_POSSIBLES = (
-    regles_demandes.CanalMedecin.APICRYPT.value,
     regles_demandes.CanalMedecin.EMAIL.value,
+    regles_demandes.CanalMedecin.APICRYPT.value,
+    regles_demandes.CanalMedecin.MSSANTE.value,
+    regles_demandes.CanalMedecin.COURRIER.value,
 )
+# Ancien ordre par défaut (avant D22) : une base restée sur lui passe au nouveau.
+ANCIEN_ORDRE_CANAUX = ["apicrypt", "email"]
+
+LIBELLES_CANAUX = {
+    "email": "E-mail",
+    "apicrypt": "Apicrypt",
+    "mssante": "MSSanté",
+    "courrier": "Courrier postal",
+}
 
 
 def _ordre_canaux_defaut():
-    # DÉCISION PROVISOIRE : Apicrypt avant l'e-mail, comme proposé au §6.3 (question §14).
     return list(CANAUX_ORDRE_POSSIBLES)
 
 
@@ -131,9 +155,11 @@ class ParametresOrdonnances(SansSuppression):
     ordonnance_du_jour_acceptee = models.BooleanField(
         "une ordonnance datée du jour de l'acte le couvre", default=True,
     )  # DÉCISION PROVISOIRE : à confirmer avec la CPAM (§7 règle 2, §14)
+    # Décision D20 : une ordonnance corrigée datée après le bilan est acceptée. Décoché, le
+    # mécanisme « en attente de la décision de la CPAM » reprend (§6.3, §14).
     regularisation_posterieure_acceptee = models.BooleanField(
-        "la CPAM accepte une ordonnance datée après l'acte", default=False,
-    )  # DÉCISION PROVISOIRE : l'acte reste en attente (§6.3, §14)
+        "accepter une ordonnance datée après le bilan", default=True,
+    )
     ald_inconnue_suit_ordonnance = models.BooleanField(
         "ALD inconnue sur la fiche : reprendre ce que dit l'ordonnance", default=False,
     )  # DÉCISION PROVISOIRE : la question est posée au médecin (§14)
@@ -146,16 +172,23 @@ class ParametresOrdonnances(SansSuppression):
         "proposition de facture totale (jours après l'envoi)", default=30,
     )
 
-    # --- Canaux (§6.3 Envoi).
+    # --- Canaux (§6.3 Envoi, décision D22).
     ordre_canaux = models.JSONField(
-        "ordre des canaux vers les médecins", default=_ordre_canaux_defaut,
-        help_text="Liste parmi « apicrypt » et « email », dans l'ordre d'essai.",
+        "ordre des moyens de contact par défaut", default=_ordre_canaux_defaut,
+        help_text="Liste parmi « email », « apicrypt », « mssante » et « courrier », dans "
+                  "l'ordre d'essai. Chaque fiche médecin peut avoir son propre ordre.",
     )
     libelle_canal_apicrypt = models.CharField(
         "nom du canal Apicrypt dans le courrier", max_length=60, default="Apicrypt",
     )
     libelle_canal_email = models.CharField(
         "nom du canal e-mail dans le courrier", max_length=60, default="e-mail",
+    )
+    libelle_canal_mssante = models.CharField(
+        "nom du canal MSSanté dans le courrier", max_length=60, default="messagerie MSSanté",
+    )
+    libelle_canal_courrier = models.CharField(
+        "nom du canal courrier dans le courrier", max_length=60, default="courrier",
     )
     prefixe_objet_relance = models.CharField(
         "préfixe de l'objet d'une relance", max_length=60, default="Relance :",
@@ -211,6 +244,22 @@ class ParametresOrdonnances(SansSuppression):
     correction_libelle = _texte("correction_libelle", "correction : intitulé ({intitule})", 200)
     correction_a_domicile = _texte(
         "correction_a_domicile", "correction : mention « à domicile »", 200)
+    introduction_domicile_realises = models.TextField(
+        "introduction, bilans faits chez le patient ({etablissement})",
+        default=DEFAUTS_COURRIER_DOMICILE["introduction_domicile_realises"],
+    )
+    introduction_domicile_a_venir = models.TextField(
+        "introduction, bilans à faire chez le patient ({etablissement})",
+        default=DEFAUTS_COURRIER_DOMICILE["introduction_domicile_a_venir"],
+    )
+    designation_domicile = models.CharField(
+        "mot qui remplace {etablissement} pour un patient chez lui", max_length=100,
+        default=DEFAUTS_COURRIER_DOMICILE["designation_domicile"],
+    )
+    # Changements de paramètres du contrôle faits par une migration de données : le
+    # recontrôle des ordonnances se fait après la migration, avec le code à jour
+    # (``signals._apres_migration``). Liste de [champ, ancienne, nouvelle].
+    recontroles_a_faire = models.JSONField(default=list, blank=True, editable=False)
     format_date = models.CharField("format des dates citées", max_length=20, default="%d/%m/%Y")
     separateur_liste = models.CharField("séparateur de liste", max_length=10, default=", ")
     dernier_separateur = models.CharField("dernier séparateur", max_length=10, default=" et ")
@@ -259,10 +308,26 @@ class ParametresOrdonnances(SansSuppression):
             dernier_separateur=self.dernier_separateur,
         )
 
+    def vers_modele_courrier_domicile(self) -> regles_demandes.ModeleCourrier:
+        """Même modèle, introductions sans « à la demande de » (patients chez eux).
+
+        Les règles pures exigent {etablissement} dans l'introduction et un nom non vide :
+        ce nom est ``designation_domicile`` (« à domicile »). # DÉCISION PROVISOIRE
+        """
+        import dataclasses
+
+        return dataclasses.replace(
+            self.vers_modele_courrier(),
+            introduction_actes_realises=self.introduction_domicile_realises,
+            introduction_actes_a_venir=self.introduction_domicile_a_venir,
+        )
+
     def libelle_canal(self, canal: regles_demandes.CanalMedecin) -> str:
         return {
             regles_demandes.CanalMedecin.APICRYPT: self.libelle_canal_apicrypt,
             regles_demandes.CanalMedecin.EMAIL: self.libelle_canal_email,
+            regles_demandes.CanalMedecin.MSSANTE: self.libelle_canal_mssante,
+            regles_demandes.CanalMedecin.COURRIER: self.libelle_canal_courrier,
         }.get(canal, canal.value)
 
     def clean(self):
@@ -278,6 +343,8 @@ class ParametresOrdonnances(SansSuppression):
             erreurs["ordre_canaux"] = (
                 "Liste non vide, sans doublon, parmi : " + ", ".join(CANAUX_ORDRE_POSSIBLES) + "."
             )
+        if not (self.designation_domicile or "").strip():
+            erreurs["designation_domicile"] = "Ce texte ne peut pas être vide."
         try:
             self.vers_delais()
         except (TypeError, ValueError) as erreur:
@@ -286,6 +353,12 @@ class ParametresOrdonnances(SansSuppression):
             self.vers_modele_courrier()
         except (regles_demandes.ModeleInvalide, ValueError, TypeError) as erreur:
             erreurs.setdefault("__all__", []).append(f"Modèle de courrier invalide : {erreur}")
+        else:
+            try:
+                self.vers_modele_courrier_domicile()
+            except (regles_demandes.ModeleInvalide, ValueError, TypeError) as erreur:
+                erreurs.setdefault("__all__", []).append(
+                    f"Texte pour les patients chez eux invalide : {erreur}")
         if erreurs:
             raise ValidationError(erreurs)
 

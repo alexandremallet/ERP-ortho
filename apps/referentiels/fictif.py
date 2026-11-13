@@ -236,8 +236,12 @@ def generer(graine: int = 1) -> JeuFictif:
     m3 = ajouter_contact("M3", TypeContact.MEDECIN, civilite="Dr", adeli="990" + g.chiffres(6),
                          canal_prefere=Canal.APICRYPT, **adresse())
     contacts[-1].champs["adresse_apicrypt"] = g.email("apicrypt", contacts[-1].champs["nom"])
+    # M4 : injoignable par écrit — ni e-mail, ni Apicrypt, ni MSSanté, ni adresse postale
+    # (décision D22 : le courrier est aussi un moyen de contact). Il ne reste que l'appel.
+    telephone_m4 = g.telephone()
+    adresse()  # tirage conservé : la suite du jeu fictif reste la même
     m4 = ajouter_contact("M4", TypeContact.MEDECIN, civilite="Dr",
-                         telephone_secretariat=g.telephone(), **adresse())  # injoignable par écrit
+                         telephone_secretariat=telephone_m4)
     m5 = ajouter_contact("M5", TypeContact.MEDECIN, civilite="Dr", rpps="99" + g.chiffres(9),
                          adeli="990" + g.chiffres(6), canal_prefere=Canal.EMAIL, **adresse())
     contacts[-1].champs["email"] = g.email("dr", contacts[-1].champs["nom"])

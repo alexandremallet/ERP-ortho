@@ -64,6 +64,16 @@ class Rubrique:
     precisions: bool = False
     # Rubriques communes de l'en-tête : obligatoires pour finaliser le compte rendu.
     obligatoire: bool = False
+    # --- Mise en page (version 2, modèle de compte rendu de l'orthophoniste) : ni stockées
+    # ni validées, elles ne changent pas le sens des données.
+    # Praxies évaluées d'une zone de la motricité bucco-faciale (texte fixe affiché).
+    praxies: tuple[str, ...] = ()
+    # Observations au repas : ligne du tableau (« Mise en bouche ») et colonne de l'état
+    # (« solides » ou « liquides »).
+    ligne: str = ""
+    colonne: str = ""
+    # Stratégies d'adaptation : rubriques regroupées sous la phrase d'introduction du bloc.
+    sous_groupe: str = ""
 
     def __post_init__(self):
         if self.type not in TYPES:
@@ -112,6 +122,10 @@ class Bloc:
     code: str
     libelle: str
     rubriques: tuple[Rubrique, ...]
+    # Version 2 : intitulé et phrase du sous-groupe (stratégies d'adaptation : « Adaptation
+    # des textures/de l’hydratation » — « Si accord médical, je propose… »).
+    titre_sous_groupe: str = ""
+    phrase: str = ""
 
 
 @dataclass(frozen=True)
@@ -401,8 +415,260 @@ SCHEMA_V1 = Schema(
     ),
 )
 
-SCHEMAS: dict[int, Schema] = {1: SCHEMA_V1}
-VERSION_COURANTE = 1
+# --- Version 2 : modèle de compte rendu fourni par l'utilisateur (décision D50) ------------
+#
+# Mêmes codes de rubrique et de choix que la version 1 (rien n'est renommé ni retiré : un
+# bilan saisi en version 1 se relit tel quel, et la fiche-patient s'appuie sur ces codes) ;
+# libellés recopiés du modèle (`templates/bilans/crbo.docx`, hors git), praxies évaluées
+# de chaque zone, découpage du tableau des observations au repas (lignes, colonnes
+# SOLIDES / LIQUIDES), intitulés du diagnostic et phrase des stratégies d'adaptation.
+
+ETAT_REPAS_V2 = ETAT_REPAS
+
+DIFFICULTES_MISE_EN_BOUCHE_V2 = _c(
+    ("membre_superieur", "Difficultés motrices d’un membre supérieur"),
+    ("ouverture_fermeture", "Difficultés d’ouverture / fermeture de bouche"),
+    ("grosses_quantites", "Trop grosses quantités en bouche"),
+)
+
+DIFFICULTES_DEGLUTITION_V2 = _c(
+    ("garde_en_bouche", "Le patient garde en bouche"),
+    ("effort_avaler", "Le patient fait un effort pour avaler"),
+    ("deglutitions_multiples", "Déglutitions multiples"),
+    ("elevation_laryngee", "Elévation laryngée : absente / réduite / ralentie"),
+    ("toux", "Toux : directe / secondaire"),
+    ("hemmage_voix_mouillee", "Hemmage / Voix mouillée"),
+    ("stases_buccales", "Stases buccales après déglutition"),
+    ("incontinence_labiale", "Incontinence labiale"),
+    ("reflux_nasal", "Reflux nasal"),
+    ("retard_declenchement", "Retard de déclenchement pharyngé"),
+)
+
+PRAXIES_LEVRES = ("Pincement", "arrondir", "protrusion (baiser)", "étirement (sourire)",
+                  "siffler", "/papapa/")
+PRAXIES_MANDIBULE = ("Ouverture", "fermeture", "mouvements diduction",
+                     "mouvements mastication")
+PRAXIES_LANGUE = ("Tirer", "vers le haut", "vers le bas", "droite", "gauche", "reculer",
+                  "balayage palais", "claquer", "lécher lèvres")
+PRAXIES_JOUES = ("Gonfler", "creuser")
+
+ADAPTATION = "adaptation"
+
+SCHEMA_V2 = Schema(
+    version=2,
+    titre=TITRE_DEGLUTITION,
+    blocs=(
+        Bloc("entete", "Informations & Contexte", (
+            Rubrique("patient", "Patient", COMMUN, obligatoire=True),
+            Rubrique("naissance", "Naissance", COMMUN, obligatoire=True),
+            Rubrique("type_bilan", "Type de bilan", COMMUN, obligatoire=True),
+            Rubrique("date_bilan", "Date du bilan", COMMUN, obligatoire=True),
+            Rubrique("cotation", "Facturation", COMMUN, obligatoire=True),
+            Rubrique("indications", "Indications", COMMUN, obligatoire=True),
+            Rubrique("destinataire", "Destinataire", COMMUN, obligatoire=True),
+        )),
+        Bloc("observations_generales", "Observations générales et clinique", (
+            Rubrique("observations_generales", "Observations générales", COMMUN),
+            Rubrique("installation", "Installation", CHOIX_UNIQUE, _c(
+                ("allonge", "Allongé"),
+                ("assis_lit", "Assis au lit"),
+                ("assis_fauteuil", "Assis au fauteuil"),
+                ("assis_chaise", "Assis sur chaise"),
+            )),
+            Rubrique("posture", "Posture", CHOIX_MULTIPLES, _c(
+                ("droite", "Droite"),
+                ("penchee", "Penchée"),
+                ("extension", "En extension"),
+                ("flexion", "Flexion"),
+                ("voutee", "Voûtée"),
+            )),
+            Rubrique("type_alimentation", "Type d’alimentation", TEXTE),
+            Rubrique("mode_alimentation", "Mode d’alimentation", CHOIX_MULTIPLES, _c(
+                ("orale", "Orale"),
+                ("per_os", "Per-os"),
+                ("sng", "SNG"),
+                ("gastrostomie_jejunostomie", "Gastrostomie / Jéjunostomie"),
+            )),
+            Rubrique("respiration", "Respiration", CHOIX_UNIQUE, _c(
+                ("normale", "Normale"),
+                ("encombrements", "Encombrements"),
+            )),
+            Rubrique("vigilance", "Vigilance", CHOIX_UNIQUE, _c(
+                ("normale", "Normale"),
+                ("somnolence", "Somnolence"),
+            )),
+            Rubrique("paralysie_faciale", "Paralysie faciale", CHOIX_MULTIPLES, _c(
+                ("droite", "Droite"),
+                ("gauche", "Gauche"),
+                ("totale", "Totale"),
+                ("tiers_inferieur", "⅓ inférieur"),
+                ("non_observee", "Non observé"),
+            )),
+            Rubrique("dissociation_auto_volontaire", "Dissociation auto-volontaire",
+                     CHOIX_UNIQUE, _c(
+                         ("presence", "Présence"),
+                         ("non_observee", "Non observée"),
+                     )),
+            Rubrique("canule", "Canule", CHOIX_UNIQUE, _c(
+                ("presence", "Présence"),
+                ("absence", "Absence"),
+            )),
+            Rubrique("toux_volontaire", "Toux volontaire", CHOIX_UNIQUE, _c(
+                ("efficace", "Efficace"),
+                ("non_efficace", "Non efficace"),
+                ("non_obtenue", "Non obtenue"),
+            )),
+            Rubrique("toux_reflexe", "Toux réflexe", CHOIX_UNIQUE, _c(
+                ("presence", "Présence"),
+                ("non_observee", "Non observée"),
+                ("diminuee", "Diminuée"),
+            )),
+            Rubrique("dentition", "Dentition", CHOIX_MULTIPLES, _c(
+                ("correcte", "Correcte"),
+                ("edentement", "Edentement"),
+                ("absente", "Absente"),
+                ("appareil_haut_bas", "App Dentaire haut+bas"),
+            )),
+        )),
+        Bloc("motricite_bucco_faciale", "Motricité bucco-faciale", (
+            Rubrique("motricite_levres", "Lèvres", CHOIX_MULTIPLES, PERTURBATIONS,
+                     praxies=PRAXIES_LEVRES),
+            Rubrique("motricite_mandibule", "Mandibule", CHOIX_MULTIPLES, PERTURBATIONS,
+                     praxies=PRAXIES_MANDIBULE),
+            Rubrique("motricite_langue", "Langue", CHOIX_MULTIPLES, PERTURBATIONS,
+                     praxies=PRAXIES_LANGUE),
+            Rubrique("motricite_joues", "Joues", CHOIX_MULTIPLES, PERTURBATIONS,
+                     praxies=PRAXIES_JOUES),
+        )),
+        Bloc("commentaires_specifiques", "Commentaires spécifiques", (
+            Rubrique("commentaire_specifique", "Commentaire", TEXTE),
+        )),
+        # Tableau du modèle : une ligne par observation, l'état (correcte ou altérée)
+        # en colonne SOLIDES puis LIQUIDES, les difficultés en dernière colonne.
+        Bloc("observations_repas", "Observations au repas", (
+            Rubrique("mise_en_bouche_solides", "Mise en bouche — solides", CHOIX_AUTRE,
+                     DIFFICULTES_MISE_EN_BOUCHE_V2, etat=ETAT_REPAS_V2,
+                     ligne="Mise en bouche", colonne="solides"),
+            Rubrique("mise_en_bouche_liquides", "Mise en bouche — liquides", CHOIX_AUTRE,
+                     DIFFICULTES_MISE_EN_BOUCHE_V2, etat=ETAT_REPAS_V2,
+                     ligne="Mise en bouche", colonne="liquides"),
+            Rubrique("mastication", "Mastication", CHOIX_AUTRE, _c(
+                ("ralentie", "Ralentie"),
+                ("asymetrique", "Asymétrique"),
+                ("peu_efficace", "Inefficace / peu efficace / efficacité altérée"),
+                ("absente", "Absente"),
+            ), etat=ETAT_REPAS_V2, ligne="Mastication", colonne="solides"),
+            Rubrique("deglutition_solides", "Déglutition — solides", CHOIX_MULTIPLES,
+                     DIFFICULTES_DEGLUTITION_V2, etat=ETAT_REPAS_V2,
+                     ligne="Déglutition", colonne="solides"),
+            Rubrique("deglutition_liquides", "Déglutition — liquides", CHOIX_MULTIPLES,
+                     DIFFICULTES_DEGLUTITION_V2, etat=ETAT_REPAS_V2,
+                     ligne="Déglutition", colonne="liquides"),
+        )),
+        Bloc("diagnostic", "Diagnostic Orthophonique", (
+            # DÉCISION PROVISOIRE : le modèle montre « Sévérité de la dysphagie : Légère »
+            # sans lister l'échelle ; les trois niveaux de la version 1 sont gardés.
+            Rubrique("severite_dysphagie", "Sévérité de la dysphagie", CHOIX_UNIQUE, _c(
+                ("legere", "Légère"),
+                ("moderee", "Modérée"),
+                ("severe", "Sévère"),
+            )),
+            Rubrique("defauts_retenus", "Défauts retenus", CHOIX_MULTIPLES, _c(
+                ("transport_larynge", "Défaut de transport laryngé (ascension laryngée)"),
+                ("vidange_buccale", "Défaut de vidange buccale"),
+                ("protection_voies_aeriennes", "Défaut de protection des voies aériennes"),
+                ("mastication", "Défaut de mastication"),
+                ("mecanisme_expulsion", "Défaut de mécanisme d’expulsion"),
+                ("motricite_bucco_faciale", "Défaut de motricité bucco-faciale impactant"),
+                ("declenchement_pharynge", "Retard de déclenchement pharyngé"),
+                ("mise_en_bouche", "Défaut de mise en bouche"),
+                ("installation_posture", "Défaut d’installation / posture"),
+                ("pathologie_risque", "Pathologie à risques de fausses routes"),
+                ("troubles_cognitifs", "Troubles cognitifs"),
+                ("antecedents", "Antécédents de fausses routes / pneumopathies"),
+            ), precisions=True),
+        )),
+        # Ordre du modèle : texture, hydratation, pain, médicaments, aliments à éviter sous
+        # « Adaptation des textures/de l’hydratation », puis postures, manœuvres, autres
+        # stratégies. Potages et autres boissons (absents du modèle, nécessaires à la
+        # fiche-patient) restent dans le sous-groupe, après les rubriques du modèle.
+        Bloc("strategies", "Stratégies d’adaptation", (
+            Rubrique("texture", "Texture", CHOIX_UNIQUE, _c(
+                ("texture_normale", "Texture normale"),
+                ("texture_hachee", "Texture hachée"),
+                ("texture_mixee", "Texture mixée"),
+            ), sous_groupe=ADAPTATION),
+            Rubrique("hydratation", "Hydratation", CHOIX_MULTIPLES, _c(
+                ("eau_plate", "Eau plate"),
+                ("eau_gazeuse", "Eau gazeuse"),
+                ("eau_gelifiee", "Eau gélifiée"),
+                ("liquides_epaissis", "Tout liquide à épaissir"),
+            ), sous_groupe=ADAPTATION),
+            Rubrique("pain", "Pain", CHOIX_MULTIPLES, _c(
+                ("pain_normal", "Normal ou baguette"),
+                ("pain_de_mie", "Pain de mie"),
+                ("pas_de_pain", "Pas de pain"),
+                ("pain_petits_morceaux", "Coupé en petits morceaux"),
+            ), sous_groupe=ADAPTATION),
+            Rubrique("medicaments", "Médicaments", CHOIX_MULTIPLES, _c(
+                ("medicaments_ecrases", "Écrasés ou pilés"),
+                ("medicaments_entiers", "Entiers"),
+                ("medicaments_secables", "Sécables ou coupés"),
+                ("medicaments_un_par_un", "Un par un dans la compote à la petite cuillère"),
+            ), sous_groupe=ADAPTATION),
+            Rubrique("aliments_a_eviter", "Aliments à éviter", CHOIX_MULTIPLES, _c(
+                ("dispersibles", "Dispersibles sans sauce nappante"),
+                ("doubles_textures", "Doubles textures"),
+                ("friables", "Aliments friables"),
+            ), sous_groupe=ADAPTATION),
+            Rubrique("potages", "Potages", CHOIX_MULTIPLES, _c(
+                ("potage_normal", "Normal"),
+                ("potage_epaissi", "Épaissi"),
+                ("potage_verre_paille", "Au verre à paille avec couvercle"),
+            ), sous_groupe=ADAPTATION),
+            Rubrique("autres_boissons", "Autres boissons", CHOIX_MULTIPLES, _c(
+                ("paille_coudee", "Paille coudée"),
+                ("verre_couvercle_paille", "Verre avec couvercle et paille coudée intégrée"),
+                ("verre_echancrure", "Verre à échancrure nasale"),
+                ("verre_canard", "Verre canard"),
+            ), sous_groupe=ADAPTATION),
+            Rubrique("postures", "Postures", CHOIX_MULTIPLES, _c(
+                ("tete_flechie", "Tête fléchie"),
+                ("dos_droit", "Dos droit à 90°"),
+                ("tetiere", "Têtière et tête droite"),
+            )),
+            Rubrique("manoeuvres", "Manœuvres", CHOIX_MULTIPLES, _c(
+                ("tousser_apres_boire", "Faire tousser volontairement après avoir bu"),
+                ("hygiene_buccale", "Hygiène intra-buccale quotidienne stricte"),
+                ("frazier", "Frazier Water Protocol"),
+            )),
+            Rubrique("autres_strategies", "Autres stratégies", CHOIX_MULTIPLES, _c(
+                ("petite_cuillere", "Petite cuillère"),
+                ("couverts_ergonomiques", "Couverts ergonomiques"),
+                ("tour_assiette", "Tour d'assiette"),
+                ("en_autonomie", "En autonomie"),
+                ("sous_surveillance", "Sous surveillance"),
+                ("demi_tasse_cafe", "Demi-tasse de café ou autre boisson appréciée"),
+                ("petits_morceaux_mous", "Petits morceaux mous"),
+            )),
+        ), titre_sous_groupe="Adaptation des textures/de l’hydratation",
+           phrase="Si accord médical, je propose les adaptations suivantes"),
+        # Données communes (brief §6.9) : absentes du modèle, placées dans la case grise
+        # à droite du diagnostic quand elles sont remplies.
+        Bloc("conclusion", "Conclusion", (
+            Rubrique("conclusion", "Conclusion", COMMUN),
+            Rubrique("projet_therapeutique", "Projet thérapeutique", COMMUN),
+        )),
+        Bloc("pied", "Remise et signature", (
+            Rubrique("remise_equipe", "Remise à l’équipe soignante", PIED),
+            Rubrique("confidentialite", "Mention de confidentialité", PIED),
+            Rubrique("signature", "Signature", PIED),
+        )),
+    ),
+)
+
+SCHEMAS: dict[int, Schema] = {1: SCHEMA_V1, 2: SCHEMA_V2}
+VERSION_COURANTE = 2
 
 
 class VersionInconnue(KeyError):

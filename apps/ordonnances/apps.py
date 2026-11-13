@@ -16,6 +16,8 @@ CHAMPS_PARAMETRES = (
     "gabarit_les_deux", "correction_signature", "correction_date",
     "correction_prescripteur", "correction_patient", "correction_libelle",
     "correction_a_domicile", "format_date",
+    "libelle_canal_mssante", "libelle_canal_courrier",
+    "introduction_domicile_realises", "introduction_domicile_a_venir", "designation_domicile",
 )
 IMPORTANTS_PARAMETRES = ("relance_jours", "bascule_jours", "ordre_canaux", "mode_libelle")
 

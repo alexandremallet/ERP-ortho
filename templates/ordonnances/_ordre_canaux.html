@@ -1,0 +1,26 @@
+{% comment %}Ordre par défaut des moyens de contact des médecins (décision D22) : boutons
+  « Monter » / « Descendre », enregistrés à chaque clic (HTMX ; sans script, la page se
+  recharge). Même présentation que l'ordre propre d'une fiche médecin.{% endcomment %}
+<div class="champ{% if etat == 'erreur' %} champ-erreur{% elif etat == 'ok' %} champ-ok{% endif %}" id="ordre-canaux">
+  <p class="libelle">Ordre des moyens de contact par défaut</p>
+  {% if aide %}<p class="aide">{{ aide }}</p>{% endif %}
+  <ol class="ordre-canaux">
+    {% for l in lignes %}
+      <li class="ordre-canal" data-canal="{{ l.canal }}">
+        <span class="ordre-canal-rang" aria-hidden="true">{{ forloop.counter }}</span>
+        <span class="ordre-canal-texte"><strong>{{ l.libelle }}</strong></span>
+        <span class="ordre-canal-actions">
+          <form method="post" action="{% url 'ordonnances:ordre_canaux' %}" hx-post="{% url 'ordonnances:ordre_canaux' %}" hx-target="#ordre-canaux" hx-swap="outerHTML">{% csrf_token %}
+            <input type="hidden" name="canal" value="{{ l.canal }}"><input type="hidden" name="sens" value="monter">
+            <button type="submit" class="bouton" aria-label="Monter {{ l.libelle }}"{% if forloop.first %} disabled{% endif %}>▲ Monter</button>
+          </form>
+          <form method="post" action="{% url 'ordonnances:ordre_canaux' %}" hx-post="{% url 'ordonnances:ordre_canaux' %}" hx-target="#ordre-canaux" hx-swap="outerHTML">{% csrf_token %}
+            <input type="hidden" name="canal" value="{{ l.canal }}"><input type="hidden" name="sens" value="descendre">
+            <button type="submit" class="bouton" aria-label="Descendre {{ l.libelle }}"{% if forloop.last %} disabled{% endif %}>▼ Descendre</button>
+          </form>
+        </span>
+      </li>
+    {% endfor %}
+  </ol>
+  <span class="etat" aria-live="polite">{% if etat == 'ok' %}Enregistré ✓{% elif etat == 'erreur' %}Non enregistré : choix inconnu{% endif %}</span>
+</div>

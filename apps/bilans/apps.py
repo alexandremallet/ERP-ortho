@@ -9,7 +9,7 @@ CHAMPS_COMMUNS = (
 IMPORTANTS_COMMUNS = ("titre", "indications", "destinataire")
 CHAMPS_PARAMETRES = (
     "texte_remise_equipe", "texte_sans_remise", "objet_envoi", "corps_envoi",
-    "objet_envoi_non_securise", "corps_envoi_non_securise",
+    "objet_envoi_non_securise", "corps_envoi_non_securise", "qualite_professionnelle",
 )
 
 

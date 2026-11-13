@@ -58,14 +58,16 @@ TYPES_ACTE_BILAN = (TypeActe.BILAN_INITIAL, TypeActe.BILAN_RENOUVELLEMENT)
 TYPES_EQUIPE_SOIGNANTE = (TypeContact.IDEC, TypeContact.INFIRMIERE)
 ENVOIS_EN_COURS = (StatutEnvoi.A_CONFIRMER, StatutEnvoi.CONFIRME, StatutEnvoi.EN_ATTENTE_RESEAU)
 
-# Canaux sécurisés vers un médecin (brief §10), dans l'ordre proposé par défaut.
-CANAUX_SECURISES = (CanalEnvoi.APICRYPT, CanalEnvoi.MSSANTE, CanalEnvoi.COURRIER_SIMPLE)
+# Moyen de contact d'une fiche (ordre propre au médecin, décision D22) → canal d'envoi.
 CANAL_DU_PREFERE = {
     Canal.APICRYPT: CanalEnvoi.APICRYPT,
     Canal.MSSANTE: CanalEnvoi.MSSANTE,
     Canal.COURRIER: CanalEnvoi.COURRIER_SIMPLE,
     Canal.EMAIL: CanalEnvoi.EMAIL,
 }
+# Apicrypt et MSSanté ne sont pas reliés à l'application (brief §9) : le message préparé
+# part depuis la messagerie de l'utilisatrice, qui le note ensuite envoyé d'un clic.
+CANAUX_ENVOI_MANUEL = (CanalEnvoi.APICRYPT, CanalEnvoi.MSSANTE)
 
 
 # --- Erreurs ---------------------------------------------------------------------------------
@@ -105,7 +107,8 @@ class EnvoiImpossible(ErreurBilan):
 
 
 class EmailNonSecuriseNonConfirme(EnvoiImpossible):
-    """L'e-mail ordinaire exige la confirmation supplémentaire (brief §10)."""
+    """Conservée pour compatibilité : n'est plus levée (décision D23, le compte rendu suit
+    l'ordre de contact du médecin, sans confirmation supplémentaire pour l'e-mail)."""
 
 
 # --- Clés et libellés de tâches (aucun nom de patient) ------------------------------------
@@ -537,10 +540,11 @@ class CanalPossible:
     libelle: str
     adresse: str
     securise: bool
-    prefere: bool
+    prefere: bool  # premier moyen joignable dans l'ordre du médecin
 
     @property
     def non_securise(self) -> bool:
+        # Information seulement (décision D23 : plus d'avertissement ni de confirmation).
         return not self.securise
 
 
@@ -556,20 +560,28 @@ def contacts_equipe(bilan: Bilan) -> list[Contact]:
                 .order_by("nom", "prenom"))
 
 
+def ordre_par_defaut() -> list[str]:
+    """Ordre par défaut des moyens de contact : celui des demandes aux médecins
+    (paramètres des ordonnances ; e-mail, Apicrypt, MSSanté, courrier)."""
+    from apps.ordonnances.demandes import ordre_par_defaut as ordre_ordonnances
+
+    return ordre_ordonnances()
+
+
 def canaux_possibles(bilan: Bilan, destinataire: Contact | None = None) -> list[CanalPossible]:
     """Canaux joignables pour ce destinataire (le médecin du bilan par défaut), dans
-    l'ordre : canal préféré s'il est sécurisé, Apicrypt, MSSanté, courrier, puis l'e-mail
-    ordinaire, marqué non sécurisé (brief §10)."""
+    l'ordre de sa fiche (décision D23 : ``Contact.canaux_ordonnes``, complété par l'ordre
+    par défaut). Le premier est proposé d'office. Aucun avertissement ni confirmation
+    supplémentaire pour l'e-mail : l'aperçu et la confirmation de tout envoi restent."""
     contact = destinataire or Bilan.objects.select_related("destinataire").get(
         pk=bilan.pk).destinataire
     if contact is None:
         return []
-    prefere = CANAL_DU_PREFERE.get(contact.canal_prefere)
-    ordre = list(CANAUX_SECURISES)
-    if prefere in CANAUX_SECURISES:
-        ordre.remove(prefere)
-        ordre.insert(0, prefere)
-    ordre.append(CanalEnvoi.EMAIL)
+    ordre = []
+    for valeur in contact.canaux_ordonnes(ordre_par_defaut()):
+        canal = CANAL_DU_PREFERE.get(valeur)
+        if canal is not None and canal not in ordre:
+            ordre.append(canal)
     possibles = []
     for canal in ordre:
         try:
@@ -578,7 +590,7 @@ def canaux_possibles(bilan: Bilan, destinataire: Contact | None = None) -> list[
             continue
         possibles.append(CanalPossible(
             canal=canal, libelle=CanalEnvoi(canal).label, adresse=adresse,
-            securise=canal != CanalEnvoi.EMAIL, prefere=canal == prefere,
+            securise=canal != CanalEnvoi.EMAIL, prefere=not possibles,
         ))
     return possibles
 
@@ -602,9 +614,8 @@ def _message(bilan: Bilan, canal: str) -> tuple[str, str]:
         "signature": cabinet.signature_comptes_rendus
         or " ".join(p for p in (cabinet.prenom, cabinet.nom) if p),
     }
-    if canal == CanalEnvoi.EMAIL:
-        return (_texte(parametres.objet_envoi_non_securise, valeurs),
-                _texte(parametres.corps_envoi_non_securise, valeurs))
+    # Décision D23 : le même message pour tous les canaux, e-mail compris (il nomme le
+    # patient). Les anciens textes « e-mail ordinaire » restent en base, inutilisés.
     return _texte(parametres.objet_envoi, valeurs), _texte(parametres.corps_envoi, valeurs)
 
 
@@ -625,6 +636,7 @@ def preparer_envoi(bilan: Bilan, canal: str, *, destinataire: Contact | None = N
 
     Chaque destinataire (médecin, puis chaque membre de l'équipe soignante choisi) a son
     propre envoi, confirmé séparément. Un envoi en cours identique est rendu tel quel.
+    ``email_non_securise_confirme`` : accepté et ignoré (décision D23).
     """
     bilan = Bilan.objects.select_related("acte__patient", "destinataire", "document").get(
         pk=bilan.pk)
@@ -637,10 +649,6 @@ def preparer_envoi(bilan: Bilan, canal: str, *, destinataire: Contact | None = N
     possibles = {c.canal: c for c in canaux_possibles(bilan, contact)}
     if canal not in possibles:
         raise EnvoiImpossible("Ce canal n'est pas disponible pour ce destinataire.")
-    if canal == CanalEnvoi.EMAIL and not email_non_securise_confirme:
-        raise EmailNonSecuriseNonConfirme(
-            "L'e-mail ordinaire circule hors messagerie sécurisée : cochez la confirmation "
-            "« j'envoie ce compte rendu par e-mail non sécurisé ».")
     with transaction.atomic():
         en_cours = envois_de(bilan).filter(statut__in=ENVOIS_EN_COURS, canal=canal,
                                            destinataire=contact, pieces=bilan.document).first()
@@ -650,8 +658,7 @@ def preparer_envoi(bilan: Bilan, canal: str, *, destinataire: Contact | None = N
         envoi = service_envois.preparer(canal=canal, destinataire=contact, objet=objet,
                                         corps=corps, pieces=[bilan.document], objet_lie=bilan)
         tracer("crbo_envoi_prepare", bilan, envoi=envoi.pk, canal=canal,
-               destinataire=contact.pk, non_securise=canal == CanalEnvoi.EMAIL,
-               equipe=contact.pk != bilan.destinataire_id)
+               destinataire=contact.pk, equipe=contact.pk != bilan.destinataire_id)
     return envoi
 
 
@@ -702,19 +709,14 @@ def rattraper_envois(bilan: Bilan) -> Bilan:
 
 def envoyer(bilan: Bilan, envoi: Envoi, utilisateur, *,
             email_non_securise_confirme: bool = False) -> Envoi:
-    """« Confirmer et envoyer » : seule action qui fait partir le compte rendu.
+    """« Confirmer et envoyer » : seule action qui fait partir le compte rendu, après
+    l'aperçu (brief §1). ``email_non_securise_confirme`` : accepté et ignoré (D23).
 
-    Lève EnvoiNonConfirme (via apps.documents) si rien n'est confirmé, et
-    EmailNonSecuriseNonConfirme pour un e-mail ordinaire sans la confirmation
-    supplémentaire, redemandée au moment de partir.
+    Lève EnvoiNonConfirme (via apps.documents) si rien n'est confirmé.
     """
     _exiger_utilisateur(utilisateur)
     bilan = Bilan.objects.get(pk=bilan.pk)
     envoi = _envoi_du_bilan(bilan, envoi)
-    if envoi.canal == CanalEnvoi.EMAIL and not email_non_securise_confirme \
-            and envoi.statut == StatutEnvoi.A_CONFIRMER:
-        raise EmailNonSecuriseNonConfirme(
-            "Cochez « j'envoie ce compte rendu par e-mail non sécurisé » pour confirmer.")
     if envoi.statut == StatutEnvoi.A_CONFIRMER and (
             bilan.document_id is None or not envoi.pieces.filter(pk=bilan.document_id).exists()):
         raise EnvoiImpossible("Le compte rendu a été rouvert : préparez de nouveau l'envoi.")
@@ -725,12 +727,13 @@ def envoyer(bilan: Bilan, envoi: Envoi, utilisateur, *,
 
 
 def noter_envoi_manuel(bilan: Bilan, envoi: Envoi, utilisateur) -> Envoi:
-    """Envoi Apicrypt fait à la main depuis APImail, noté d'un clic (brief §9)."""
+    """Envoi Apicrypt (depuis APImail) ou MSSanté (depuis la messagerie MSSanté) fait à
+    la main, noté d'un clic (brief §9)."""
     _exiger_utilisateur(utilisateur)
     bilan = Bilan.objects.get(pk=bilan.pk)
     envoi = _envoi_du_bilan(bilan, envoi)
-    if envoi.canal != CanalEnvoi.APICRYPT:
-        raise EnvoiImpossible("Seul un envoi Apicrypt se note fait depuis APImail.")
+    if envoi.canal not in CANAUX_ENVOI_MANUEL:
+        raise EnvoiImpossible("Seul un envoi Apicrypt ou MSSanté se note fait à la main.")
     envoi = service_envois.enregistrer_envoi_manuel(envoi, utilisateur)
     _apres_envoi(bilan, envoi, utilisateur)
     return envoi

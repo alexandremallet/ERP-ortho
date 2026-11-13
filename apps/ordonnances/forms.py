@@ -225,28 +225,25 @@ def formulaire_case(ordonnance: Ordonnance, champ: str, data=None) -> forms.Mode
 
 # --- Paramètres ------------------------------------------------------------------------
 
-ORDRES_CANAUX = {
-    "apicrypt,email": "Apicrypt, puis e-mail",
-    "email,apicrypt": "E-mail, puis Apicrypt",
-    "apicrypt": "Apicrypt seulement",
-    "email": "E-mail seulement",
-}
-assert all(set(c.split(",")) <= set(CANAUX_ORDRE_POSSIBLES) for c in ORDRES_CANAUX)
-
-
 def valeur_ordre_canaux(ordre) -> str:
     return ",".join(ordre or ())
 
 
-class OrdreCanauxField(forms.ChoiceField):
-    def __init__(self, **kwargs):
-        super().__init__(choices=list(ORDRES_CANAUX.items()), **kwargs)
+class OrdreCanauxField(forms.CharField):
+    """Ordre des moyens de contact : « email,apicrypt,mssante,courrier » (sans doublon,
+    parmi les quatre moyens). À l'écran, l'ordre se règle par « Monter » / « Descendre »
+    (vue ``ordre_canaux``) ; ce champ sert à l'édition d'un seul coup."""
 
     def prepare_value(self, value):
         return valeur_ordre_canaux(value) if isinstance(value, (list, tuple)) else value
 
     def clean(self, value):
-        return super().clean(value).split(",")
+        texte = super().clean(value) or ""
+        ordre = [c.strip() for c in texte.split(",") if c.strip()]
+        if not ordre or len(set(ordre)) != len(ordre)                 or any(c not in CANAUX_ORDRE_POSSIBLES for c in ordre):
+            raise forms.ValidationError(
+                "Liste sans doublon parmi : " + ", ".join(CANAUX_ORDRE_POSSIBLES) + ".")
+        return ordre
 
 
 def formulaire_parametre(parametres: ParametresOrdonnances, champ: str, data=None):

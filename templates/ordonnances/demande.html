@@ -20,13 +20,24 @@
         {% if not fiche_appel.numero %}{% if fiche_appel.numeros_annuaire %}{% for site, numero in fiche_appel.numeros_annuaire %}<a class="bouton bouton-appel numero-appel numero-annuaire" href="tel:{{ numero|tel }}">{{ site }} {{ numero }} (Annuaire Santé)</a> {% endfor %}{% else %}<span class="a-renseigner">Aucun numéro connu : complétez la fiche du médecin.</span>{% endif %}{% endif %}
       </p>
       {% if fiche_appel.patients %}<p>Patients concernés : <strong>{{ fiche_appel.patients|join:", " }}</strong></p>{% endif %}
-      <p class="aide">À remplir pendant l'appel : chaque champ s'enregistre seul sur la fiche du médecin. Une adresse saisie prépare l'envoi ci-dessous, qui reste à confirmer.</p>
+      <p class="aide">À remplir pendant l'appel : chaque champ s'enregistre seul sur la fiche du médecin. Une seule adresse suffit (e-mail, Apicrypt, MSSanté ou adresse postale) : elle prépare l'envoi ci-dessous, qui reste à confirmer.</p>
       <div class="grille-champs">
         {% champ_ref medecin "email" %}
         {% champ_ref medecin "adresse_apicrypt" %}
+        {% champ_ref medecin "adresse_mssante" %}
         {% champ_ref medecin "adeli" %}
         {% champ_ref medecin "notes" libelle="Note de l'appel" %}
       </div>
+      <details class="adresse-postale-appel">
+        <summary>Adresse postale du cabinet du médecin (pour un envoi par courrier)</summary>
+        <div class="grille-champs">
+          {% champ_ref medecin "adresse_numero" %}
+          {% champ_ref medecin "adresse_rue" %}
+          {% champ_ref medecin "adresse_complement" %}
+          {% champ_ref medecin "code_postal" %}
+          {% champ_ref medecin "ville" %}
+        </div>
+      </details>
       {% include "ordonnances/_annuaire.html" with p=fiche_appel.annuaire retour=request.get_full_path %}
     </section>
   {% endif %}
@@ -43,7 +54,7 @@
       <p class="vide">Aucun courrier à composer.</p>
     {% endif %}
     {% if pieces %}
-      <h3>Pièces jointes : ordonnance actuelle de chaque patient</h3>
+      <h3>{% if envoi.canal == "courrier_simple" %}Annexes de la lettre{% else %}Pièces jointes{% endif %} : ordonnance actuelle de chaque patient</h3>
       <ul class="liste-simple">{% for o in pieces %}<li><a class="lien-ligne" href="{% url 'ordonnances:fiche' o.pk %}">Ordonnance n°{{ o.pk }} — {{ o.patient.reference }}</a></li>{% endfor %}</ul>
     {% endif %}
   </section>

@@ -213,30 +213,28 @@ def test_rouvrir_depuis_l_ecran(connecte, brouillon, utilisateur, generateur):  
 
 
 def test_envoi_par_l_ecran(connecte, brouillon, utilisateur, generateur):  # noqa: F811
+    """Décision D23 : l'ordre de la fiche du médecin (par défaut e-mail, Apicrypt,
+    MSSanté, courrier), le premier coché ; ni avertissement ni case supplémentaire ;
+    aperçu puis « Confirmer et envoyer », comme pour tout envoi."""
     bilan = services.finaliser(brouillon, utilisateur, generer_pdf=generateur)
     page = connecte.get(reverse("bilans:bilan", args=[bilan.pk])).content.decode()
-    ordre = [page.index(f'data-canal="{c}"') for c in ("apicrypt", "mssante",
-                                                       "courrier_simple", "email")]
+    ordre = [page.index(f'data-canal="{c}"') for c in ("email", "apicrypt", "mssante",
+                                                       "courrier_simple")]
     assert ordre == sorted(ordre)
-    assert "J'envoie ce compte rendu par e-mail non sécurisé" in page.replace("&#x27;", "'")
-    # E-mail sans la case : refusé, rien n'est préparé.
+    assert 'value="email" checked' in page
+    assert "non sécurisé" not in page and "email_non_securise" not in page
     url = reverse("bilans:preparer_envoi", args=[bilan.pk])
     connecte.post(url, {"canal": "email", "destinataire": bilan.destinataire_id})
-    assert not Envoi.objects.exists()
-    connecte.post(url, {"canal": "email", "destinataire": bilan.destinataire_id,
-                        "email_non_securise": "oui"})
     envoi = Envoi.objects.get()
+    assert envoi.statut == StatutEnvoi.A_CONFIRMER  # aperçu seulement : rien n'est parti
     apercu = connecte.get(reverse("bilans:envoi", args=[bilan.pk, envoi.pk])).content.decode()
-    assert "E-mail non sécurisé" in apercu and "Confirmer et envoyer" in apercu
-    assert envoi.statut == StatutEnvoi.A_CONFIRMER
-    confirmer = reverse("bilans:confirmer_envoi", args=[bilan.pk, envoi.pk])
-    connecte.post(confirmer, {})  # case non cochée sur l'aperçu
-    assert Envoi.objects.get(pk=envoi.pk).statut == StatutEnvoi.A_CONFIRMER
-    connecte.post(confirmer, {"email_non_securise": "oui"})
+    assert "Confirmer et envoyer" in apercu and "non sécurisé" not in apercu
+    assert bilan.acte.patient.reference in apercu  # l'objet nomme le patient
+    connecte.post(reverse("bilans:confirmer_envoi", args=[bilan.pk, envoi.pk]), {})
     assert Envoi.objects.get(pk=envoi.pk).statut == StatutEnvoi.ENVOYE
     assert Bilan.objects.get(pk=bilan.pk).statut == StatutBilan.ENVOYE
     page = connecte.get(reverse("bilans:bilan", args=[bilan.pk])).content.decode()
-    assert f'data-envoi="{envoi.pk}"' in page and "non sécurisé" in page
+    assert f'data-envoi="{envoi.pk}"' in page and "non sécurisé" not in page
 
 
 def test_envoi_apicrypt_par_l_ecran(connecte, brouillon, utilisateur, generateur):  # noqa: F811
@@ -287,3 +285,41 @@ def test_historique_dans_la_fiche_patient(connecte, brouillon):  # noqa: F811
 
 def test_migrations_a_jour():
     call_command("makemigrations", "bilans", "--check", "--dry-run", verbosity=0)
+
+
+# --- Décision D50 : mise en page du modèle -----------------------------------------------
+
+
+def test_d50_polices_du_modele_integrees_et_autorisees_dans_l_apercu(connecte, brouillon,  # noqa: F811
+                                                                     settings, tmp_path):
+    """Seules les polices sont lues dans le modèle (ici un modèle FICTIF, police factice) ;
+    l'aperçu les autorise (font-src data:), le reste de la politique est inchangé."""
+    import zipfile
+
+    from apps.bilans import rendu
+
+    modele = tmp_path / "modele-fictif.docx"
+    with zipfile.ZipFile(modele, "w") as archive:
+        archive.writestr("word/fonts/Comfortaa-regular.ttf", b"\x00\x01\x00\x00police-factice")
+        archive.writestr("word/document.xml", "<w:document>texte fictif</w:document>")
+    settings.BILANS_MODELE_CRBO = modele
+    rendu._polices.cache_clear()
+    reponse = connecte.get(reverse("bilans:apercu", args=[brouillon.pk]))
+    page = reponse.content.decode()
+    assert "@font-face" in page and "data:font/ttf;base64," in page
+    assert "texte fictif" not in page
+    politique = reponse["Content-Security-Policy"]
+    assert "font-src 'self' data:" in politique and "script-src" in politique
+    # Modèle absent : aucune police intégrée, le compte rendu se rend quand même.
+    settings.BILANS_MODELE_CRBO = tmp_path / "absent.docx"
+    assert "@font-face" not in connecte.get(
+        reverse("bilans:apercu", args=[brouillon.pk])).content.decode()
+
+
+def test_d50_formulaire_avec_praxies_et_phrase_du_modele(connecte, brouillon):  # noqa: F811
+    page = connecte.get(reverse("bilans:bilan", args=[brouillon.pk])).content.decode()
+    assert "Praxies évaluées" in page and "/papapa/" in page
+    assert "Si accord médical, je propose les adaptations suivantes" in page
+    assert "Informations &amp; Contexte" in page
+    assert page.index('id="rubrique-installation"') < page.index('id="rubrique-motricite_levres"') \
+        < page.index('id="rubrique-mastication"') < page.index('id="rubrique-texture"')

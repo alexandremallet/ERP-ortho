@@ -8,16 +8,13 @@
     <h2>Pied de page</h2>
     {% champ parametres "texte_remise_equipe" %}
     {% champ parametres "texte_sans_remise" %}
+    {% champ parametres "qualite_professionnelle" aide="Écrit sous votre nom dans l'en-tête, la signature et le bas de page du compte rendu. Par exemple : « Orthophoniste conventionnée »." %}
     <p class="aide">Mention de confidentialité et signature : {% if url_parametres_cabinet %}<a href="{{ url_parametres_cabinet }}">paramètres du cabinet</a>{% else %}paramètres du cabinet{% endif %}.</p>
   </section>
   <section class="groupe-champs">
     <h2>Message d'envoi au médecin</h2>
-    <p class="aide">Variables : {date_bilan}, {patient}, {naissance}, {signature}. Le message ne contient jamais de donnée clinique : celle-ci est dans le PDF joint.</p>
+    <p class="aide">Le même message accompagne le compte rendu, quel que soit le moyen d'envoi (e-mail, Apicrypt, MSSanté). Mots remplacés automatiquement : {date_bilan} (date du bilan), {patient} (NOM Prénom), {naissance} (date de naissance), {signature}. Le message ne contient jamais de résultat du bilan : celui-ci est dans le PDF joint.</p>
     {% champ parametres "objet_envoi" %}
     {% champ parametres "corps_envoi" %}
-    <h3>E-mail ordinaire (non sécurisé)</h3>
-    <p class="aide">Ni l'objet ni le texte ne devraient nommer le patient.</p>
-    {% champ parametres "objet_envoi_non_securise" %}
-    {% champ parametres "corps_envoi_non_securise" %}
   </section>
 {% endblock %}

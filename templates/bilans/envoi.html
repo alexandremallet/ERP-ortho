@@ -5,9 +5,6 @@
   <h1>Envoi du compte rendu — {{ bilan.acte.patient.reference }}</h1>
   <p><a class="bouton" href="{% url 'bilans:bilan' bilan.pk %}#envois">Retour au bilan</a></p>
 
-  {% if non_securise %}
-    <p class="rappel rappel-alerte" role="alert"><strong>E-mail non sécurisé.</strong> Ce compte rendu contient des données de santé : par e-mail ordinaire, il circule hors messagerie sécurisée (Apicrypt, MSSanté). L'objet et le texte ne nomment pas le patient ; son identité ne figure que dans le PDF joint.</p>
-  {% endif %}
   {% if a.simulation %}
     <p class="bandeau-simulation" role="status"><strong>SIMULATION</strong> — rien ne quittera le poste : le message est déposé dans la boîte d'envoi simulée.</p>
   {% endif %}
@@ -26,16 +23,13 @@
 
   {% if a_confirmer %}
     <form method="post" action="{% url 'bilans:confirmer_envoi' bilan.pk envoi.pk %}" class="actions-envoi">{% csrf_token %}
-      {% if non_securise %}
-        <label class="libelle-case"><input type="checkbox" name="email_non_securise" value="oui" required><span>{{ libelle_email }}</span></label>
-      {% endif %}
       <button type="submit" class="bouton bouton-principal bouton-grand">Confirmer et envoyer</button>
     </form>
-    {% if envoi.canal == "apicrypt" %}
+    {% if envoi.canal == "apicrypt" or envoi.canal == "mssante" %}
       <div class="envoi-apimail">
-        <p class="aide">Apicrypt n'est pas encore relié à l'application : copiez l'adresse, l'objet et le texte dans APImail, joignez le PDF, envoyez, puis notez l'envoi.</p>
+        <p class="aide">{% if envoi.canal == "apicrypt" %}Apicrypt n'est pas encore relié à l'application : copiez l'adresse, l'objet et le texte dans APImail, joignez le PDF, envoyez, puis notez l'envoi ici.{% else %}MSSanté n'est pas encore relié à l'application : copiez l'adresse, l'objet et le texte dans votre messagerie sécurisée MSSanté (par exemple Mailiz), joignez le PDF, envoyez, puis notez l'envoi ici.{% endif %}</p>
         <form method="post" action="{% url 'bilans:envoi_manuel' bilan.pk envoi.pk %}">{% csrf_token %}
-          <button type="submit" class="bouton bouton-grand">Je l'ai envoyé depuis APImail</button>
+          <button type="submit" class="bouton bouton-grand">{% if envoi.canal == "apicrypt" %}Je l'ai envoyé depuis APImail{% else %}Je l'ai envoyé depuis ma messagerie MSSanté{% endif %}</button>
         </form>
       </div>
     {% endif %}
@@ -45,7 +39,7 @@
       <span class="aide">Confirmé{% if envoi.confirme_le %} le {{ envoi.confirme_le|date:"d/m/Y H:i" }}{% endif %}, pas encore parti{% if envoi.statut == "en_attente_reseau" %} : en attente du réseau{% endif %}.</span>
     </form>
   {% elif envoi.statut == "envoye" %}
-    <p class="envoye">Envoyé le {{ envoi.envoye_le|date:"d/m/Y H:i" }}{% if envoi.simule %} (simulation){% endif %}{% if envoi.detail == "manuel" %} depuis APImail{% endif %}.</p>
+    <p class="envoye">Envoyé le {{ envoi.envoye_le|date:"d/m/Y H:i" }}{% if envoi.simule %} (simulation){% endif %}{% if envoi.detail == "manuel" %} à la main depuis votre messagerie{% endif %}.</p>
   {% elif envoi.statut == "echec" %}
     <p class="rappel rappel-alerte">Échec de l'envoi : {{ envoi.erreur|default:"refus du service" }}.</p>
   {% elif envoi.statut == "annule" %}

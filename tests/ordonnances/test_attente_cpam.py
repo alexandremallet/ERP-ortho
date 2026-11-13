@@ -1,4 +1,9 @@
-"""Ordonnance de régularisation reçue mais pas encore recevable : l'acte garde une issue
+"""Ordonnance de régularisation reçue mais pas encore recevable : l'acte garde une issue.
+
+Depuis la décision D20, une ordonnance corrigée datée après le bilan est acceptée par
+défaut : ce cas n'apparaît plus. Ces tests figent l'ancien comportement, toujours en
+place pour qui repasse le réglage à « non » (fixture ``reglage_non``, automatique).
+
 (brief §6.3 « Date de la nouvelle ordonnance », « Point de vigilance sur la date »,
 « Suivi », « Réception » ; §7 phrase sous le tableau des circuits, contrôle des
 ordonnances règle 2 ; §14 première question). Données fictives, envois en simulation."""
@@ -52,6 +57,15 @@ def _changer(champ, valeur):
     return parametres
 
 
+@pytest.fixture(autouse=True)
+def reglage_non(db):
+    """Réglage « accepter une ordonnance datée après le bilan » remis à « non » avant
+    toute ordonnance (mise à jour directe : rien à recontrôler)."""
+    ParametresOrdonnances.charger()
+    ParametresOrdonnances.objects.filter(pk=ParametresOrdonnances.PK_UNIQUE).update(
+        regularisation_posterieure_acceptee=False)
+
+
 @pytest.fixture
 def regularisations(horloge, creer_lieu, creer_patient, creer_acte, ordonnance_controlee,
                     medecin, utilisateur):  # noqa: F811
@@ -86,7 +100,7 @@ def regularisations(horloge, creer_lieu, creer_patient, creer_acte, ordonnance_c
     return _faire
 
 
-# --- (a) Réglage par défaut : en attente de la CPAM, avec une issue ---------------------------
+# --- (a) Réglage remis à « non » : en attente de la CPAM, avec une issue ---------------------------
 
 
 def test_regularisation_en_attente_de_la_cpam_proposition_jamais_automatique(

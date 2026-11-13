@@ -9,7 +9,7 @@ from django.forms.models import model_to_dict
 from django.urls import reverse
 
 from apps.actes.models import Acte
-from apps.documents.models import Envoi
+from apps.documents.models import Envoi, StatutEnvoi
 from apps.ordonnances import demandes
 from apps.ordonnances.models import DemandeMedecin, StatutDemande
 from apps.referentiels import annuaire
@@ -132,8 +132,12 @@ def test_tache_d_appel_toujours_ouverte_meme_si_l_annuaire_connait_le_medecin(
     assert model_to_dict(medecin) == avant  # rien n'est écrit d'office
 
 
-def test_adresse_mssante_reprise_ne_declenche_aucun_envoi(creer_medecin, importer_annuaire,
-                                                          en_attente, utilisateur):
+def test_adresse_mssante_reprise_prepare_l_envoi_sans_rien_envoyer(creer_medecin,
+                                                                   importer_annuaire,
+                                                                   en_attente, utilisateur):
+    """Décision D22 : MSSanté est un moyen de contact. L'adresse reprise de l'annuaire
+    prépare l'envoi « à confirmer » (rien ne part) ; l'utilisatrice l'enverra depuis sa
+    messagerie MSSanté puis le notera envoyé."""
     medecin = creer_medecin()
     importer_annuaire([_ligne(medecin)], [ligne_mssante(rpps=RPPS, adresse="dr@mssante.invalid")])
     _, demande = _demande_sans_canal(medecin, en_attente)
@@ -142,9 +146,11 @@ def test_adresse_mssante_reprise_ne_declenche_aucun_envoi(creer_medecin, importe
     medecin.refresh_from_db()
     assert medecin.adresse_mssante == "dr@mssante.invalid"
     demande.refresh_from_db()
-    assert demande.statut == StatutDemande.A_ENVOYER and demande.envoi is None
-    assert not Envoi.objects.exists()
-    assert Tache.objects.get(cle=demandes.cle_appel(medecin.pk)).ouverte
+    assert demande.statut == StatutDemande.A_ENVOYER
+    assert demande.envoi is not None and demande.envoi.canal == "mssante"
+    assert demande.envoi.statut == StatutEnvoi.A_CONFIRMER
+    assert not Envoi.objects.exclude(statut=StatutEnvoi.A_CONFIRMER).exists()
+    assert not Tache.objects.get(cle=demandes.cle_appel(medecin.pk)).ouverte
     entree = Journal.objects.get(action="annuaire_reprise")
     assert entree.utilisateur_id == utilisateur.pk and entree.detail["champ"] == "adresse_mssante"
     assert "dr@mssante.invalid" not in json.dumps(entree.detail)

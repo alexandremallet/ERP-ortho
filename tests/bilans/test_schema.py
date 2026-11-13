@@ -120,13 +120,14 @@ CHOIX_ANNEXE_B = {
 
 
 def test_rubriques_du_schema_egales_a_l_annexe_b():
-    schema = sch.schema()
+    """Version 1 : annexe B du brief (toujours lisible pour les bilans déjà saisis)."""
+    schema = sch.schema(1)
     obtenu = [(b.libelle, r.libelle) for b in schema.blocs for r in b.rubriques]
     assert obtenu == ANNEXE_B
 
 
 def test_choix_identiques_a_l_annexe_b():
-    schema = sch.schema()
+    schema = sch.schema(1)
     a_choix = {r.code for r in schema.rubriques if r.a_choix}
     assert a_choix == set(CHOIX_ANNEXE_B)
     for code, libelles in CHOIX_ANNEXE_B.items():
@@ -236,20 +237,106 @@ def test_sauvegarde_partielle(bilan, utilisateur):
 
 
 def test_version_gardee_par_le_bilan(bilan, utilisateur, monkeypatch):
-    """Un bilan saisi en v1 reste lu et validé en v1 quand une v2 apparaît."""
+    """Un bilan saisi dans une version reste lu et validé dans cette version quand une
+    version suivante apparaît."""
     services.enregistrer_rubrique(bilan, "installation", {"choix": "allonge"}, utilisateur)
-    v1 = sch.SCHEMA_V1
-    blocs_v2 = tuple(
+    courante = sch.schema()
+    suivante = sch.Schema(version=courante.version + 1, titre=courante.titre, blocs=tuple(
         sch.Bloc(b.code, b.libelle, tuple(r for r in b.rubriques if r.code != "installation"))
-        for b in v1.blocs
-    )
-    v2 = sch.Schema(version=2, titre=v1.titre, blocs=blocs_v2)
-    monkeypatch.setitem(sch.SCHEMAS, 2, v2)
-    monkeypatch.setattr(sch, "VERSION_COURANTE", 2)
+        for b in courante.blocs
+    ))
+    monkeypatch.setitem(sch.SCHEMAS, suivante.version, suivante)
+    monkeypatch.setattr(sch, "VERSION_COURANTE", suivante.version)
     deglutition = BilanDeglutition.objects.get(bilan=bilan)
-    assert deglutition.version_schema == 1
-    assert deglutition.schema is v1
-    deglutition.save()  # toujours valide en v1
+    assert deglutition.version_schema == courante.version
+    assert deglutition.schema is courante
+    deglutition.save()  # toujours valide dans sa version
     services.enregistrer_rubrique(bilan, "installation", {"choix": "assis_lit"}, utilisateur)
-    assert sch.valider({"installation": {"choix": "assis_lit"}}, 2) == [
+    assert sch.valider({"installation": {"choix": "assis_lit"}}, suivante.version) == [
         "rubrique inconnue : installation"]
+
+
+# --- Version 2 : modèle de compte rendu de l'orthophoniste (décision D50) ------------------
+
+# Libellés recopiés du modèle (templates/bilans/crbo.docx) — aucune coordonnée réelle.
+CHOIX_DU_MODELE = {
+    "mode_alimentation": ("Orale", "Per-os", "SNG", "Gastrostomie / Jéjunostomie"),
+    "paralysie_faciale": ("Droite", "Gauche", "Totale", "⅓ inférieur", "Non observé"),
+    "dentition": ("Correcte", "Edentement", "Absente", "App Dentaire haut+bas"),
+    "mise_en_bouche_solides": ("Difficultés motrices d’un membre supérieur",
+                               "Difficultés d’ouverture / fermeture de bouche",
+                               "Trop grosses quantités en bouche"),
+    "mastication": ("Ralentie", "Asymétrique", "Inefficace / peu efficace / efficacité altérée",
+                    "Absente"),
+    "deglutition_liquides": (
+        "Le patient garde en bouche", "Le patient fait un effort pour avaler",
+        "Déglutitions multiples", "Elévation laryngée : absente / réduite / ralentie",
+        "Toux : directe / secondaire", "Hemmage / Voix mouillée",
+        "Stases buccales après déglutition", "Incontinence labiale", "Reflux nasal",
+        "Retard de déclenchement pharyngé"),
+    "defauts_retenus": (
+        "Défaut de transport laryngé (ascension laryngée)", "Défaut de vidange buccale",
+        "Défaut de protection des voies aériennes", "Défaut de mastication",
+        "Défaut de mécanisme d’expulsion", "Défaut de motricité bucco-faciale impactant",
+        "Retard de déclenchement pharyngé", "Défaut de mise en bouche",
+        "Défaut d’installation / posture", "Pathologie à risques de fausses routes",
+        "Troubles cognitifs", "Antécédents de fausses routes / pneumopathies"),
+}
+PRAXIES_DU_MODELE = {
+    "motricite_levres": ("Pincement", "arrondir", "protrusion (baiser)", "étirement (sourire)",
+                         "siffler", "/papapa/"),
+    "motricite_mandibule": ("Ouverture", "fermeture", "mouvements diduction",
+                            "mouvements mastication"),
+    "motricite_langue": ("Tirer", "vers le haut", "vers le bas", "droite", "gauche", "reculer",
+                         "balayage palais", "claquer", "lécher lèvres"),
+    "motricite_joues": ("Gonfler", "creuser"),
+}
+BLOCS_DU_MODELE = ["Informations & Contexte", "Observations générales et clinique",
+                   "Motricité bucco-faciale", "Commentaires spécifiques",
+                   "Observations au repas", "Diagnostic Orthophonique",
+                   "Stratégies d’adaptation", "Conclusion", "Remise et signature"]
+
+
+def test_v2_version_courante_et_libelles_du_modele():
+    v2 = sch.schema()
+    assert v2.version == 2 and sch.VERSION_COURANTE == 2
+    assert [b.libelle for b in v2.blocs] == BLOCS_DU_MODELE
+    for code, libelles in CHOIX_DU_MODELE.items():
+        assert tuple(c.libelle for c in v2.rubrique(code).choix) == libelles, code
+    for code, praxies in PRAXIES_DU_MODELE.items():
+        assert v2.rubrique(code).praxies == praxies, code
+    strategies = v2.bloc_de("texture")
+    assert strategies.phrase == "Si accord médical, je propose les adaptations suivantes"
+    assert strategies.titre_sous_groupe == "Adaptation des textures/de l’hydratation"
+    assert [r.code for r in strategies.rubriques if r.sous_groupe][:5] == [
+        "texture", "hydratation", "pain", "medicaments", "aliments_a_eviter"]
+    assert [(r.ligne, r.colonne) for r in v2.bloc_de("mastication").rubriques] == [
+        ("Mise en bouche", "solides"), ("Mise en bouche", "liquides"),
+        ("Mastication", "solides"), ("Déglutition", "solides"), ("Déglutition", "liquides")]
+
+
+def test_v2_garde_tous_les_codes_de_la_v1():
+    """Aucun code de rubrique ni de choix de la version 1 ne disparaît ni ne change de
+    type : une saisie valide en version 1 l'est en version 2."""
+    from .conftest import valeur_complete
+
+    v1, v2 = sch.schema(1), sch.schema(2)
+    # Mêmes codes ; seul l'ordre des stratégies suit le modèle (aliments à éviter avant
+    # potages et autres boissons).
+    assert sorted(r.code for r in v1.rubriques) == sorted(r.code for r in v2.rubriques)
+    for r1 in v1.rubriques:
+        r2 = v2.rubrique(r1.code)
+        assert (r2.type, r2.codes_choix, r2.codes_etat, r2.precisions) == (
+            r1.type, r1.codes_choix, r1.codes_etat, r1.precisions), r1.code
+    donnees = {r.code: valeur_complete(r) for r in v1.rubriques_stockees}
+    assert sch.valider(donnees, 1) == [] and sch.valider(donnees, 2) == []
+
+
+def test_v1_reste_lisible_avec_ses_libelles():
+    v1 = sch.schema(1)
+    assert v1.version == 1
+    assert v1.rubrique("mode_alimentation").libelle_choix("per_os") == "Per os"
+    assert sch.lignes_valeur(v1.rubrique("paralysie_faciale"),
+                             {"choix": ["tiers_inferieur"]}) == ["Tiers inférieur"]
+    assert sch.lignes_valeur(sch.schema(2).rubrique("paralysie_faciale"),
+                             {"choix": ["tiers_inferieur"]}) == ["⅓ inférieur"]

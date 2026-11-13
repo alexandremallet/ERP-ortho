@@ -178,23 +178,27 @@ class RevisionBilan(SansSuppression):
 
 # Textes par défaut : modèles de message, pas des données du cabinet. Variables :
 # {date_bilan}, {patient} (« NOM Prénom »), {naissance}, {signature}.
+# Décision D23 : ce message part par tous les canaux, e-mail compris.
 OBJET_SECURISE = "Compte rendu de bilan orthophonique — {patient}"
 CORPS_SECURISE = (
     "Docteur,\n\nVeuillez trouver ci-joint le compte rendu du bilan orthophonique de "
     "{patient}, né(e) le {naissance}, réalisé le {date_bilan}.\n\n"
     "Avec mes remerciements,\n\n{signature}"
 )
-# DÉCISION PROVISOIRE : par e-mail ordinaire, ni l'objet ni le corps ne nomment le
-# patient : son identité ne figure que dans le PDF joint.
+# Anciens textes de l'e-mail ordinaire : conservés en base, inutilisés depuis D23.
 OBJET_NON_SECURISE = "Compte rendu de bilan orthophonique du {date_bilan}"
 CORPS_NON_SECURISE = (
     "Docteur,\n\nVeuillez trouver ci-joint le compte rendu du bilan orthophonique réalisé "
     "le {date_bilan}.\n\nAvec mes remerciements,\n\n{signature}"
 )
-# DÉCISION PROVISOIRE : texte de la rubrique « remise à l'équipe soignante » (annexe B,
-# pied de page) ; le modèle de l'orthophoniste n'est pas fourni.
-TEXTE_REMISE_EQUIPE = "Un exemplaire de ce compte rendu est remis à l'équipe soignante."
+# Texte de remise à l'équipe soignante repris du modèle de compte rendu (décision D50) ;
+# il ne contient aucune donnée personnelle.
+TEXTE_REMISE_EQUIPE = ("Remis à l’équipe soignante pour servir et faire valoir ce que de droit "
+                       "(copie au médecin prescripteur).")
 TEXTE_SANS_REMISE = "Pas de copie remise à l'équipe soignante."
+# Qualité inscrite sous le nom, dans l'en-tête, la signature et le pied de page du compte
+# rendu (modèle de l'orthophoniste) ; nom et coordonnées viennent des paramètres du cabinet.
+QUALITE_PROFESSIONNELLE = "Orthophoniste conventionnée"
 
 
 class ParametresBilans(models.Model):
@@ -206,13 +210,17 @@ class ParametresBilans(models.Model):
                                            default=TEXTE_REMISE_EQUIPE)
     texte_sans_remise = models.TextField("texte sans copie à l'équipe soignante",
                                          default=TEXTE_SANS_REMISE)
-    objet_envoi = models.CharField("objet du message sécurisé", max_length=200,
+    objet_envoi = models.CharField("objet du message au médecin", max_length=200,
                                    default=OBJET_SECURISE)
-    corps_envoi = models.TextField("corps du message sécurisé", default=CORPS_SECURISE)
+    corps_envoi = models.TextField("texte du message au médecin", default=CORPS_SECURISE)
     objet_envoi_non_securise = models.CharField("objet de l'e-mail ordinaire", max_length=200,
                                                 default=OBJET_NON_SECURISE)
     corps_envoi_non_securise = models.TextField("corps de l'e-mail ordinaire",
                                                 default=CORPS_NON_SECURISE)
+    qualite_professionnelle = models.CharField(
+        "qualité sous le nom (en-tête, signature, pied de page)", max_length=120,
+        default=QUALITE_PROFESSIONNELLE,
+    )
 
     class Meta:
         verbose_name = "paramètres des comptes rendus"

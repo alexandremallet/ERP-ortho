@@ -196,12 +196,25 @@ def _exiger_cases(ordonnance: Ordonnance) -> None:
         )
 
 
+def mention_a_domicile_exigee(acte: Acte) -> bool:
+    """La mention « à domicile » est à demander pour cet acte (§7 contrôle, règle 4).
+
+    Vrai seulement pour l'acte qui porte le déplacement de sa visite OU le portera dès
+    que son attente sera levée (``Visite.acte_porteur_prevu``, choisi sans tenir compte du
+    circuit E), quand aucun acte de la visite n'a la mention. Depuis la décision D10, un
+    acte en attente ne porte jamais le déplacement (``acte.porte_deplacement`` faux) :
+    lire ce champ-là ne demanderait jamais la mention pour un acte en attente.
+    """
+    visite = acte.visite
+    return bool(visite.acte_porteur_prevu_id == acte.pk
+                and visite.mention_a_domicile_a_demander)
+
+
 def faits_de(ordonnance: Ordonnance, acte: Acte | None = None) -> regles_ordonnances.FaitsOrdonnance:
     """Faits du contrôle de l'ordonnance pour un acte (ou sans acte : reçue avant la visite).
 
-    ``mention_a_domicile_exigee`` : vrai seulement pour l'acte qui porte le déplacement de
-    sa visite quand aucun acte de la visite n'a la mention (§7 règle 4), tel que calculé
-    par ``apps.actes.services.recalculer_visite`` (``Visite.mention_a_domicile_a_demander``).
+    ``mention_a_domicile_exigee`` : voir ``mention_a_domicile_exigee`` (porteur prévu du
+    déplacement, calculé par ``apps.actes.services.recalculer_visite``).
     """
     _exiger_cases(ordonnance)
     from apps.referentiels.models import Patient
@@ -212,7 +225,7 @@ def faits_de(ordonnance: Ordonnance, acte: Acte | None = None) -> regles_ordonna
     if acte is not None:
         acte = Acte.objects.select_related("visite").get(pk=acte.pk)
         date_acte = acte.date
-        exigee = bool(acte.porte_deplacement and acte.visite.mention_a_domicile_a_demander)
+        exigee = mention_a_domicile_exigee(acte)
     return regles_ordonnances.FaitsOrdonnance(
         signature_presente=bool(ordonnance.signature_presente),
         date_ordonnance=ordonnance.date_ordonnance,
@@ -230,7 +243,8 @@ def faits_de(ordonnance: Ordonnance, acte: Acte | None = None) -> regles_ordonna
 def _etat_deplacement(visite_id: int) -> tuple:
     return tuple(
         Visite.objects.filter(pk=visite_id)
-        .values_list("acte_porteur_id", "mention_a_domicile_a_demander").get()
+        .values_list("acte_porteur_id", "acte_porteur_prevu_id",
+                     "mention_a_domicile_a_demander").get()
     )
 
 

@@ -1,5 +1,9 @@
-"""Envoi du CRBO (brief §6.9, §10 : Apicrypt ou MSSanté, sinon courrier ; e-mail ordinaire
-en dernier, avec confirmation supplémentaire) — simulation seulement, données fictives."""
+"""Envoi du CRBO (brief §6.9) — simulation seulement, données fictives.
+
+Décision D23 : le compte rendu suit l'ordre des moyens de contact de la fiche du médecin
+(par défaut e-mail, Apicrypt, MSSanté, courrier — D22), sans avertissement ni case de
+confirmation supplémentaire pour l'e-mail ; l'aperçu et la confirmation de tout envoi
+restent (brief §1)."""
 import pytest
 
 from apps.actes.models import BasePriseEnCharge
@@ -22,20 +26,36 @@ def _canaux(bilan, contact=None):
     return [c.canal for c in services.canaux_possibles(bilan, contact)]
 
 
-def test_ordre_des_canaux(finalise, creer_contact):
-    assert _canaux(finalise) == ["apicrypt", "mssante", "courrier_simple", "email"]
+def test_d23_ordre_par_defaut_des_canaux(finalise, creer_contact):
+    """Par défaut : e-mail, Apicrypt, MSSanté, courrier ; le premier est proposé."""
+    assert _canaux(finalise) == ["email", "apicrypt", "mssante", "courrier_simple"]
     possibles = services.canaux_possibles(finalise)
-    assert [c.non_securise for c in possibles] == [False, False, False, True]
-    # Canal préféré sécurisé : en tête.
-    pref = creer_contact(apicrypt=True, mssante=True, email=True, adresse=True,
-                         prefere=Canal.MSSANTE)
-    assert _canaux(finalise, pref) == ["mssante", "apicrypt", "courrier_simple", "email"]
-    pref = creer_contact(apicrypt=True, email=True, adresse=True, prefere=Canal.COURRIER)
-    assert _canaux(finalise, pref) == ["courrier_simple", "apicrypt", "email"]
-    # Préféré non sécurisé (e-mail) : il reste en dernier.
-    pref = creer_contact(apicrypt=True, email=True, prefere=Canal.EMAIL)
-    assert _canaux(finalise, pref) == ["apicrypt", "email"]
+    assert [c.prefere for c in possibles] == [True, False, False, False]
     assert _canaux(finalise, creer_contact()) == []
+
+
+def test_d23_ordre_propre_a_la_fiche_du_medecin(finalise, creer_contact):
+    medecin = finalise.destinataire
+    medecin.ordre_canaux = ["courrier", "mssante", "email", "apicrypt"]
+    medecin.save()
+    assert _canaux(finalise) == ["courrier_simple", "mssante", "email", "apicrypt"]
+    # Seuls les moyens dont l'adresse est connue sont proposés, dans cet ordre.
+    sans_courrier = creer_contact(apicrypt=True, email=True)
+    sans_courrier.ordre_canaux = ["courrier", "apicrypt", "email", "mssante"]
+    sans_courrier.save()
+    assert _canaux(finalise, sans_courrier) == ["apicrypt", "email"]
+    # Ancien « canal préféré » sans ordre propre : il passe en tête.
+    pref = creer_contact(apicrypt=True, email=True, prefere=Canal.APICRYPT)
+    assert _canaux(finalise, pref) == ["apicrypt", "email"]
+
+
+def test_d23_ordre_par_defaut_modifiable_dans_les_parametres(finalise):
+    from apps.ordonnances.models import ParametresOrdonnances
+
+    parametres = ParametresOrdonnances.charger()
+    parametres.ordre_canaux = ["mssante", "courrier", "apicrypt", "email"]
+    parametres.save()
+    assert _canaux(finalise) == ["mssante", "courrier_simple", "apicrypt", "email"]
 
 
 def test_rien_ne_part_sans_confirmation(finalise, boite_envoi):
@@ -65,20 +85,26 @@ def test_envoi_confirme_part_et_clot_la_tache(finalise, utilisateur, boite_envoi
     assert {"crbo_envoi_prepare", "crbo_envoye", "bilan_statut"} <= set(actions)
 
 
-def test_email_ordinaire_exige_la_confirmation_supplementaire(finalise, utilisateur):
-    with pytest.raises(services.EmailNonSecuriseNonConfirme):
-        services.preparer_envoi(finalise, CanalEnvoi.EMAIL)
-    assert not Envoi.objects.exists()
-    envoi = services.preparer_envoi(finalise, CanalEnvoi.EMAIL, email_non_securise_confirme=True)
-    # L'objet et le corps de l'e-mail ordinaire ne nomment pas le patient.
-    patient = finalise.acte.patient
-    assert patient.nom not in envoi.objet and patient.nom not in envoi.corps
-    with pytest.raises(services.EmailNonSecuriseNonConfirme):
-        services.envoyer(finalise, envoi, utilisateur)
-    assert Envoi.objects.get(pk=envoi.pk).statut == StatutEnvoi.A_CONFIRMER
-    envoi = services.envoyer(finalise, envoi, utilisateur, email_non_securise_confirme=True)
+def test_d23_email_sans_confirmation_supplementaire(finalise, utilisateur, boite_envoi):
+    """Plus de case « e-mail non sécurisé » ; l'aperçu (envoi « à confirmer ») et la
+    confirmation ordinaires restent."""
+    envoi = services.preparer_envoi(finalise, CanalEnvoi.EMAIL)
+    assert envoi.statut == StatutEnvoi.A_CONFIRMER  # rien n'est parti : aperçu d'abord
+    assert not boite_envoi.exists() or not any(boite_envoi.iterdir())
+    with pytest.raises(service_envois.EnvoiNonConfirme):
+        service_envois.expedier(envoi)
+    # L'objet et le corps nomment le patient, comme pour les autres canaux.
+    assert finalise.acte.patient.reference in envoi.objet
+    assert finalise.acte.patient.reference in envoi.corps
+    envoi = services.envoyer(finalise, envoi, utilisateur)
     assert envoi.statut == StatutEnvoi.ENVOYE
-    assert Journal.objects.get(action="crbo_envoi_prepare").detail["non_securise"] is True
+    assert "non_securise" not in Journal.objects.get(action="crbo_envoi_prepare").detail
+
+
+def test_d23_argument_de_confirmation_accepte_et_ignore(finalise, utilisateur):
+    envoi = services.preparer_envoi(finalise, CanalEnvoi.EMAIL, email_non_securise_confirme=False)
+    envoi = services.envoyer(finalise, envoi, utilisateur, email_non_securise_confirme=False)
+    assert envoi.statut == StatutEnvoi.ENVOYE
 
 
 def test_message_securise_cite_le_patient(finalise):
@@ -123,8 +149,7 @@ def test_copie_equipe_soignante_en_envois_distincts(bilan, utilisateur, faux_pdf
                                              destinataire=infirmiere)
     assert len({au_medecin.pk, a_l_idec.pk, a_l_infirmiere.pk}) == 3
     with pytest.raises(services.EnvoiImpossible):
-        services.preparer_envoi(bilan, CanalEnvoi.EMAIL, destinataire=autre_lieu,
-                                email_non_securise_confirme=True)
+        services.preparer_envoi(bilan, CanalEnvoi.EMAIL, destinataire=autre_lieu)
     # Chacun se confirme séparément : la copie partie ne fait pas « envoyé » le bilan.
     services.envoyer(bilan, a_l_idec, utilisateur)
     bilan.refresh_from_db()
@@ -159,7 +184,14 @@ def test_envoi_manuel_apicrypt(finalise, utilisateur):
     assert finalise.statut == StatutBilan.ENVOYE
     with pytest.raises(services.EnvoiImpossible):
         services.noter_envoi_manuel(finalise, services.preparer_envoi(
-            finalise, CanalEnvoi.MSSANTE), utilisateur)
+            finalise, CanalEnvoi.EMAIL), utilisateur)
+
+
+def test_envoi_manuel_mssante(finalise, utilisateur, boite_envoi):
+    envoi = services.noter_envoi_manuel(
+        finalise, services.preparer_envoi(finalise, CanalEnvoi.MSSANTE), utilisateur)
+    assert envoi.statut == StatutEnvoi.ENVOYE and envoi.detail == "manuel"
+    assert not boite_envoi.exists() or not any(boite_envoi.iterdir())
 
 
 def test_rouvrir_annule_les_envois_en_cours(finalise, utilisateur, faux_pdf):

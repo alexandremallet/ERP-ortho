@@ -2,13 +2,16 @@
 {% if a.simulation %}
   <p class="bandeau-simulation" role="status"><strong>SIMULATION</strong> — rien ne quittera le poste : le message est déposé dans la boîte d'envoi simulée.</p>
 {% endif %}
+{% if a.canal == "courrier_simple" %}
+  <p class="aide">Envoi par la poste (service Pingen) : la lettre ci-dessous, avec les ordonnances actuelles en annexe, est imprimée et postée à l'adresse indiquée.</p>
+{% endif %}
 <div class="apercu-envoi" aria-label="Aperçu de l'envoi">
   <dl class="message-entete">
     <div><dt>Canal</dt><dd>{{ a.canal_libelle }}</dd></div>
     <div><dt>Destinataire</dt><dd>{{ a.destinataire|default:"—" }}</dd></div>
     <div><dt>Adresse</dt><dd class="adresse-envoi" id="adresse-{{ a.id }}">{{ a.adresse }}</dd></div>
     <div><dt>Objet</dt><dd class="objet-message" id="objet-{{ a.id }}">{{ a.objet }}</dd></div>
-    <div><dt>Pièces jointes</dt><dd>{% for p in a.pieces %}{{ p.nom }} <span class="discret">({{ p.taille|filesizeformat }})</span>{% if not forloop.last %}<br>{% endif %}{% empty %}aucune{% endfor %}</dd></div>
+    <div><dt>{% if a.canal == "courrier_simple" %}Lettre imprimée{% else %}Pièces jointes{% endif %}</dt><dd>{% for p in a.pieces %}{% if a.canal == "courrier_simple" %}<a href="{% url 'ordonnances:lettre' demande.pk p.id %}" target="_blank" rel="noopener">{{ p.nom }}</a>{% else %}{{ p.nom }}{% endif %} <span class="discret">({{ p.taille|filesizeformat }})</span>{% if not forloop.last %}<br>{% endif %}{% empty %}aucune{% endfor %}</dd></div>
   </dl>
   <pre class="corps-message" id="corps-{{ a.id }}">{{ a.corps }}</pre>
 </div>
@@ -18,9 +21,9 @@
       {% csrf_token %}
       <button type="submit" class="bouton bouton-principal bouton-grand">Confirmer et envoyer</button>
     </form>
-    {% if envoi.canal == "apicrypt" %}
+    {% if envoi.canal == "apicrypt" or envoi.canal == "mssante" %}
       <div class="envoi-apimail">
-        <p class="aide">Apicrypt n'est pas encore relié à l'application : copiez l'adresse, l'objet et le texte dans APImail, joignez les ordonnances, envoyez, puis notez l'envoi.</p>
+        <p class="aide">{% if envoi.canal == "apicrypt" %}Apicrypt n'est pas encore relié à l'application : copiez l'adresse, l'objet et le texte dans APImail, joignez les ordonnances, envoyez, puis notez l'envoi ici.{% else %}MSSanté n'est pas encore relié à l'application : copiez l'adresse, l'objet et le texte dans votre messagerie sécurisée MSSanté (par exemple Mailiz), joignez les ordonnances, envoyez, puis notez l'envoi ici.{% endif %}</p>
         <div class="actions-ligne">
           <button type="button" class="bouton" data-copier="#adresse-{{ a.id }}">Copier l'adresse</button>
           <button type="button" class="bouton" data-copier="#objet-{{ a.id }}">Copier l'objet</button>
@@ -28,7 +31,7 @@
         </div>
         <form method="post" action="{% url 'ordonnances:envoi_manuel' demande.pk envoi.pk %}">
           {% csrf_token %}
-          <button type="submit" class="bouton bouton-grand">Je l'ai envoyé depuis APImail</button>
+          <button type="submit" class="bouton bouton-grand">{% if envoi.canal == "apicrypt" %}Je l'ai envoyé depuis APImail{% else %}Je l'ai envoyé depuis ma messagerie MSSanté{% endif %}</button>
         </form>
       </div>
     {% endif %}
@@ -40,7 +43,7 @@
     <span class="aide">Confirmé{% if envoi.confirme_le %} le {{ envoi.confirme_le|date:"d/m/Y H:i" }}{% endif %}, pas encore parti{% if envoi.statut == "en_attente_reseau" %} : en attente du réseau{% endif %}.</span>
   </form>
 {% elif envoi.statut == "envoye" %}
-  <p class="envoye">Envoyé le {{ envoi.envoye_le|date:"d/m/Y H:i" }}{% if envoi.simule %} (simulation){% endif %}{% if envoi.detail == "manuel" %} depuis APImail{% endif %}.</p>
+  <p class="envoye">Envoyé le {{ envoi.envoye_le|date:"d/m/Y H:i" }}{% if envoi.simule %} (simulation){% endif %}{% if envoi.detail == "manuel" %} à la main depuis votre messagerie{% endif %}.</p>
 {% elif envoi.statut == "echec" %}
   <p class="rappel rappel-alerte">Échec de l'envoi : {{ envoi.erreur|default:"refus du service" }}.</p>
 {% endif %}

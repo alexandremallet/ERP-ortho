@@ -10,6 +10,7 @@
       hx-post="{% url 'bilans:rubrique' c.bilan.pk r.code %}" hx-trigger="change" hx-target="this" hx-swap="outerHTML" hx-sync="this:replace"{% endif %}>
   <fieldset {% if not c.modifiable %}disabled{% endif %}>
     <legend class="libelle">{{ r.libelle }}</legend>
+    {% if r.praxies %}<p class="aide praxies">Praxies évaluées : <em>{{ r.praxies|join:" / " }}</em></p>{% endif %}
     {% if r.type == "texte" %}
       <textarea name="texte" rows="2" aria-label="{{ r.libelle }}">{{ c.texte }}</textarea>
     {% else %}

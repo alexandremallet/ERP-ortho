@@ -7,7 +7,7 @@
   (HTMX, confirmation visuelle) ; les données communes s'éditent en ligne par le socle
   (sauvegarde à la perte de focus). Aucun bouton « modifier ».
 - Finalisation avec confirmation explicite, réouverture motivée, envoi avec aperçu et
-  confirmation (e-mail ordinaire : avertissement et case supplémentaire), fiche-patient.
+  confirmation, dans l'ordre de contact du médecin (décision D23), fiche-patient.
 - PDF servis après contrôle de présence et d'empreinte.
 
 Aucune vue de suppression. Journaux techniques : identifiants seulement.
@@ -46,7 +46,6 @@ logger = logging.getLogger("ortho.bilans")
 
 LIBELLE_FINALISER = ("Je confirme : le compte rendu est complet. Une fois finalisé, il est "
                      "figé ; une correction passera par une nouvelle révision.")
-LIBELLE_EMAIL_NON_SECURISE = "J'envoie ce compte rendu par e-mail non sécurisé"
 ENVOYES_AFFICHES = 50
 
 
@@ -195,7 +194,8 @@ def _blocs_formulaire(bilan: Bilan) -> list[dict]:
                 rubriques.append(contexte_rubrique(bilan, rubrique))
             else:
                 rubriques.append({"r": rubrique, "commune": True})
-        blocs.append({"code": bloc.code, "libelle": bloc.libelle, "rubriques": rubriques})
+        blocs.append({"code": bloc.code, "libelle": bloc.libelle, "rubriques": rubriques,
+                      "titre_sous_groupe": bloc.titre_sous_groupe, "phrase": bloc.phrase})
     return blocs
 
 
@@ -249,7 +249,6 @@ def bilan(request, pk):
         "nb_pictogrammes": len(services.fiche_mod.pictogrammes_retenus(bilan)),
         "cabinet": ParametresCabinet.charger(),
         "libelle_finaliser": LIBELLE_FINALISER,
-        "libelle_email": LIBELLE_EMAIL_NON_SECURISE,
         "url_patient": _url_ou_vide("referentiels:patient", acte.patient_id),
         "url_acte": _url_ou_vide("actes:acte", acte.pk),
         "url_medecin": _url_ou_vide("referentiels:contact", bilan.destinataire_id)
@@ -365,6 +364,12 @@ def apercu(request, pk):
     bilan = _bilan(pk)
     reponse = HttpResponse(rendu.html_crbo(bilan, apercu=bilan.est_brouillon))
     reponse["Cache-Control"] = "no-store, private"
+    # Les polices du modèle de compte rendu sont intégrées au document (« data: ») : la
+    # politique de sécurité ordinaire les refuserait. Seule différence : font-src.
+    from apps.socle.securite import politique_html
+
+    reponse["Content-Security-Policy"] = politique_html(request).replace(
+        "font-src 'self'", "font-src 'self' data:")
     return reponse
 
 
@@ -494,9 +499,8 @@ def preparer_envoi(request, pk):
             messages.error(request, "Destinataire inconnu.")
             return redirect(_url_bilan(bilan, "envoi"))
     try:
-        envoi = services.preparer_envoi(
-            bilan, request.POST.get("canal", ""), destinataire=contact,
-            email_non_securise_confirme=request.POST.get("email_non_securise") == "oui")
+        envoi = services.preparer_envoi(bilan, request.POST.get("canal", ""),
+                                        destinataire=contact)
     except (services.ErreurBilan, service_envois.ErreurEnvoi, DocumentAltere,
             ValueError) as erreur:
         messages.error(request, f"Envoi impossible : {erreur}")
@@ -518,11 +522,9 @@ def envoi(request, pk, envoi_pk):
         "bilan": bilan,
         "envoi": envoi,
         "a": service_envois.apercu(envoi),
-        "non_securise": envoi.canal == CanalEnvoi.EMAIL,
         "a_confirmer": envoi.statut == StatutEnvoi.A_CONFIRMER,
         "relancable": envoi.statut in (StatutEnvoi.CONFIRME, StatutEnvoi.EN_ATTENTE_RESEAU),
         "annulable": envoi.statut in services.ENVOIS_EN_COURS,
-        "libelle_email": LIBELLE_EMAIL_NON_SECURISE,
         "onglet": "liste",
     })
 
@@ -532,9 +534,7 @@ def confirmer_envoi(request, pk, envoi_pk):
     """« Confirmer et envoyer » : seule action qui fait partir le compte rendu."""
     bilan, envoi = _envoi_de(pk, envoi_pk)
     try:
-        envoi = services.envoyer(
-            bilan, envoi, request.user,
-            email_non_securise_confirme=request.POST.get("email_non_securise") == "oui")
+        envoi = services.envoyer(bilan, envoi, request.user)
     except ConnecteurReelIndisponible:
         messages.error(request, "Le service d'envoi réel n'est pas configuré : rien n'est "
                                 "parti. L'envoi reste confirmé et pourra être réessayé.")
@@ -561,7 +561,8 @@ def envoi_manuel(request, pk, envoi_pk):
     except (services.ErreurBilan, service_envois.ErreurEnvoi, ValueError) as erreur:
         messages.error(request, f"Impossible de noter l'envoi : {erreur}")
         return redirect("bilans:envoi", pk=bilan.pk, envoi_pk=envoi.pk)
-    messages.success(request, "Envoi depuis APImail noté.")
+    source = "APImail" if envoi.canal == CanalEnvoi.APICRYPT else "votre messagerie MSSanté"
+    messages.success(request, f"Envoi depuis {source} noté.")
     return redirect(_url_bilan(bilan, "envois"))
 
 

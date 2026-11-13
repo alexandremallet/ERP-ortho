@@ -43,6 +43,13 @@ def _envoyer(demande, utilisateur):
     return DemandeMedecin.objects.get(pk=demande.pk)
 
 
+def _reglage_non():
+    """Réglage « accepter une ordonnance datée après le bilan » remis à « non » (D20 :
+    oui par défaut), avant toute ordonnance : l'ancien comportement reste testé."""
+    ParametresOrdonnances.charger()
+    ParametresOrdonnances.objects.update(regularisation_posterieure_acceptee=False)
+
+
 def _boite_vide(donnees):
     boite = donnees / "simulation" / "boite_envoi"
     return not boite.exists() or not any(boite.iterdir())
@@ -82,7 +89,12 @@ def test_trois_patients_un_seul_courrier(lieu, creer_patient, creer_acte, creer_
     ordonnance_controlee(p_ald, actes=[a_ald], prescripteur=medecin, zone_ald="hors_ald",
                          mention_a_domicile=False)
     assert {_acte(a).circuit for a in (a_domicile, a_signature, a_ald)} == {"E"}
-    assert _acte(a_domicile).porte_deplacement
+    # Décision D10 : un acte en attente ne porte pas (encore) le déplacement ; c'est lui
+    # qui le portera dès que son attente sera levée.
+    visite = _acte(a_domicile).visite
+    assert not _acte(a_domicile).porte_deplacement
+    assert visite.acte_porteur_prevu_id == a_domicile.pk
+    assert visite.mention_a_domicile_a_demander
 
     touchees = demandes.preparer_demandes()
     assert len(touchees) == 1
@@ -175,9 +187,12 @@ def test_sans_email_ni_apicrypt_tache_d_appel_puis_envoi_apres_saisie(
     assert not _boite_vide(donnees)  # parti en simulation
 
 
-def test_canal_apicrypt_avant_email_par_defaut(creer_medecin):
+def test_email_avant_apicrypt_par_defaut(creer_medecin):
+    """Décision D22 : par défaut, e-mail, Apicrypt, MSSanté, puis courrier."""
     medecin = creer_medecin(email="a@exemple.invalid", apicrypt="a@apicrypt.invalid")
-    assert demandes.canal_pour(medecin) is CanalMedecin.APICRYPT
+    assert demandes.canal_pour(medecin) is CanalMedecin.EMAIL
+    assert demandes.ordre_du_medecin(medecin) == (
+        CanalMedecin.EMAIL, CanalMedecin.APICRYPT, CanalMedecin.MSSANTE, CanalMedecin.COURRIER)
 
 
 def test_canal_prefere_respecte(creer_medecin):
@@ -191,11 +206,17 @@ def test_canal_prefere_respecte(creer_medecin):
 
 def test_ordre_des_canaux_modifiable(creer_medecin, en_attente):
     parametres = ParametresOrdonnances.charger()
-    parametres.ordre_canaux = ["email", "apicrypt"]
+    parametres.ordre_canaux = ["apicrypt", "email", "mssante", "courrier"]
     parametres.full_clean()
     parametres.save()
     medecin = creer_medecin(email="a@exemple.invalid", apicrypt="a@apicrypt.invalid",
                             adeli="123456789")
+    assert demandes.canal_pour(medecin) is CanalMedecin.APICRYPT
+    # Un ordre incomplet est complété par les moyens manquants (ordre de la décision D22).
+    parametres.ordre_canaux = ["email", "apicrypt"]
+    parametres.full_clean()
+    parametres.save()
+    assert demandes.ordre_par_defaut() == ["email", "apicrypt", "mssante", "courrier"]
     assert demandes.canal_pour(medecin) is CanalMedecin.EMAIL
     en_attente(medecin)
     envoi = demandes.preparer_envoi(demandes.preparer_demandes()[0])
@@ -347,6 +368,7 @@ def test_ordonnance_non_controlee_pas_de_demande(lieu, creer_patient, creer_acte
 
 def test_seul_defaut_de_date_relative_rien_a_demander(lieu, creer_patient, creer_acte, medecin,
                                                      ordonnance_controlee):
+    _reglage_non()
     patient = creer_patient(lieu)
     acte = creer_acte(patient, prescripteur=medecin)
     ordonnance_controlee(patient, actes=[acte], prescripteur=medecin,
@@ -461,7 +483,9 @@ def test_ordonnance_corrigee_conforme_resout_le_point(medecin, en_attente, utili
         {k: v for k, v in avant.items() if k != "modifie_le"}
 
 
-def test_ordonnance_corrigee_datee_apres_l_acte_reste_en_attente(medecin, en_attente, utilisateur):
+def test_ordonnance_corrigee_datee_apres_l_acte_reste_en_attente_si_reglage_non(
+        medecin, en_attente, utilisateur):
+    _reglage_non()
     acte, _ = en_attente(medecin)
     demande = _envoyer(demandes.preparer_demandes()[0], utilisateur)
     point = demande.points.get()

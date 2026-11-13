@@ -1,5 +1,9 @@
 """Compte rendu de bilan (CRBO) : contenu, finalisation, révision, cotation, renouvellement
-(brief §6.9, §12 lot 7 « le PDF reprend toutes les rubriques de l'annexe B ») — fictif."""
+(brief §6.9, §12 lot 7 « le PDF reprend toutes les rubriques de l'annexe B ») — fictif.
+
+Depuis la décision D50, le compte rendu reproduit la mise en page du modèle de
+l'orthophoniste : chaque rubrique à choix liste TOUS ses choix, une case cochée devant
+ceux retenus (repères ``data-rubrique``, ``data-choix``, ``data-retenu``)."""
 import html as html_mod
 import re
 
@@ -19,80 +23,230 @@ from .conftest import valeur_complete
 
 pytestmark = pytest.mark.django_db
 
-SCHEMA = sch.schema(1)
+SCHEMA = sch.schema()
+REPAS = {r.code for r in SCHEMA.bloc_de("mastication").rubriques}
+
+# Intitulés du modèle de compte rendu (templates/bilans/crbo.docx), recopiés à la main,
+# dans l'ordre du document ; AUCUNE coordonnée ni nom réel (ceux-ci viennent des
+# paramètres du cabinet). Le titre est en capitales, comme dans le modèle.
+INTITULES_DU_MODELE = [
+    "BILAN DES FONCTIONS ORO-MYO-FACIALES ET DE L'ORALITÉ / DÉGLUTITION",
+    "Informations & Contexte", "Patient", "Naissance", "Type de bilan", "Date du bilan",
+    "Facturation", "Indications :",
+    "Observations générales et clinique",
+    "Installation", "Allongé", "Assis au lit", "Assis au fauteuil", "Assis sur chaise",
+    "Posture", "Droite", "Penchée", "En extension", "Flexion", "Voûtée",
+    "Type d’alimentation",
+    "Mode d’alimentation", "Orale", "Per-os", "SNG", "Gastrostomie / Jéjunostomie",
+    "Respiration", "Normale", "Encombrements",
+    "Vigilance", "Somnolence",
+    "Paralysie faciale", "Gauche", "Totale", "⅓ inférieur", "Non observé",
+    "Dissociation auto-volontaire", "Présence", "Non observée",
+    "Canule", "Absence",
+    "Toux volontaire", "Efficace", "Non efficace", "Non obtenue",
+    "Toux réflexe", "Diminuée",
+    "Dentition", "Correcte", "Edentement", "Absente", "App Dentaire haut+bas",
+    "Motricité bucco-faciale", "Zone", "Praxies évaluées", "Perturbations",
+    "Lèvres", "Pincement / arrondir / protrusion (baiser) / étirement (sourire) / siffler / /papapa/",
+    "Mandibule", "Ouverture / fermeture / mouvements diduction / mouvements mastication",
+    "Langue", "Tirer / vers le haut / vers le bas / droite / gauche / reculer / balayage palais "
+              "/ claquer / lécher lèvres",
+    "Joues", "Gonfler / creuser",
+    "Tonicité", "Amplitude", "Précision", "Vitesse",
+    "Commentaires spécifiques",
+    "Observations au repas", "SOLIDES", "LIQUIDES",
+    "Mise en bouche", "Altérée", "Difficultés motrices d’un membre supérieur",
+    "Difficultés d’ouverture / fermeture de bouche", "Trop grosses quantités en bouche",
+    "Autre :",
+    "Mastication", "Ralentie", "Asymétrique", "Inefficace / peu efficace / efficacité altérée",
+    "Autres :",
+    "Déglutition", "Le patient garde en bouche", "Le patient fait un effort pour avaler",
+    "Déglutitions multiples", "Elévation laryngée : absente / réduite / ralentie",
+    "Toux : directe / secondaire", "Hemmage / Voix mouillée",
+    "Stases buccales après déglutition", "Incontinence labiale", "Reflux nasal",
+    "Retard de déclenchement pharyngé",
+    "Diagnostic Orthophonique", "Sévérité de la dysphagie :",
+    "Défaut de transport laryngé (ascension laryngée)", "Défaut de vidange buccale",
+    "Défaut de protection des voies aériennes", "Défaut de mastication",
+    "Défaut de mécanisme d’expulsion", "Défaut de motricité bucco-faciale impactant",
+    "Défaut de mise en bouche", "Défaut d’installation / posture",
+    "Pathologie à risques de fausses routes", "Troubles cognitifs",
+    "Antécédents de fausses routes / pneumopathies",
+    "Stratégies d’adaptation", "Adaptation des textures/de l’hydratation :",
+    "Si accord médical, je propose les adaptations suivantes",
+    "Texture :", "Hydratation :", "Pain :", "Médicaments :", "Aliments à éviter :",
+    "Postures :", "Manœuvres :", "Autres stratégies :",
+    "Remis à l’équipe soignante pour servir et faire valoir ce que de droit (copie au "
+    "médecin prescripteur).",
+    "Orthophoniste conventionnée", "ADELI :", "Téléphone :", "Email :",
+]
 
 
-def _dd(html: str, code: str) -> str:
-    """Contenu de la valeur d'une rubrique dans le CRBO (dd du corps, td de l'en-tête,
-    div du pied)."""
-    for motif in (rf'<dd data-valeur="{code}">(.*?)</dd>',
-                  rf'<tr data-rubrique="{code}">\s*<th>.*?</th>\s*<td>(.*?)</td>',
-                  rf'data-rubrique="{code}">(.*?)</div>'):
-        trouve = re.search(motif, html, re.S)
-        if trouve:
-            return html_mod.unescape(trouve.group(1))
-    raise AssertionError(f"rubrique {code} absente du CRBO")
+def _texte(html: str) -> str:
+    """Texte lisible : balises retirées, entités décodées."""
+    return html_mod.unescape(re.sub(r"<[^>]+>", "", html))
 
 
-def _libelles_attendus(rubrique, valeur) -> list[str]:
-    if rubrique.type == sch.TEXTE:
-        return [valeur]
-    attendus = [rubrique.libelle_choix(c) for c in sch.choix_retenus(rubrique, valeur)]
-    if valeur.get("etat"):
-        attendus.append(rubrique.libelle_etat(valeur["etat"]))
-    for cle in ("autre", "commentaire"):
-        if valeur.get(cle):
-            attendus.append(valeur[cle])
-    attendus += list((valeur.get("precisions") or {}).values())
-    return attendus
+def _segment(html: str, code: str) -> str:
+    """Morceau du CRBO propre à une rubrique : de son repère ``data-rubrique`` au repère
+    suivant."""
+    debut = html.index(f'data-rubrique="{code}"')
+    fins = [i for i in (html.find("data-rubrique=", debut + 15),
+                        html.find("data-difficultes=", debut)) if i != -1]
+    return html[debut: min(fins) if fins else len(html)]
 
 
-@pytest.mark.parametrize("rubrique", SCHEMA.rubriques, ids=lambda r: r.code)
-def test_critere_lot7_chaque_rubrique_du_schema_dans_le_crbo(rubrique, bilan, remplir):
-    """Test généré depuis le schéma : libellé ET valeur choisie de chaque rubrique."""
+def _difficultes(html: str, code: str) -> str:
+    """Colonne des difficultés de la ligne du tableau des repas qui contient la rubrique."""
+    for trouve in re.finditer(r'data-difficultes="([^"]*)">(.*?)</td>', html, re.S):
+        if code in trouve.group(1).split():
+            return trouve.group(2)
+    raise AssertionError(f"ligne des repas absente pour {code}")
+
+
+def _valeur(html: str, code: str) -> str:
+    trouve = re.search(rf'data-valeur="{code}"[^>]*>(.*?)</(?:span|div|td)>', html, re.S)
+    if not trouve:
+        raise AssertionError(f"valeur de {code} absente du CRBO")
+    return html_mod.unescape(trouve.group(1))
+
+
+def _retenus(morceau: str) -> set[str]:
+    return set(re.findall(r'data-choix="([^"]+)" data-retenu="oui"', morceau))
+
+
+def _listes(morceau: str) -> set[str]:
+    return set(re.findall(r'data-choix="([^"]+)" data-retenu="(?:oui|non)"', morceau))
+
+
+@pytest.fixture
+def complet(bilan, remplir, cabinet):
+    """Bilan entièrement rempli, copie à l'équipe soignante, cabinet fictif complet."""
+    cabinet.numero_adeli = "000000000"
+    cabinet.email = "cabinet.fictif@exemple.invalid"
+    cabinet.save()
     bilan.observations_generales = "Observations générales fictives"
     bilan.conclusion = "Conclusion fictive"
     bilan.projet_therapeutique = "Projet thérapeutique fictif"
     bilan.copie_equipe_soignante = True
     bilan.save()
-    valeurs = remplir(bilan)
+    return bilan, remplir(bilan)
+
+
+@pytest.mark.parametrize("rubrique", SCHEMA.rubriques, ids=lambda r: r.code)
+def test_critere_lot7_chaque_rubrique_du_schema_dans_le_crbo(rubrique, complet):
+    """Test généré depuis le schéma : libellé, TOUS les choix listés, cases cochées
+    exactement devant les choix retenus, textes saisis présents."""
+    bilan, valeurs = complet
     html = rendu.html_crbo(bilan)
-    assert html_mod.escape(rubrique.libelle) in html
-    contenu = _dd(html, rubrique.code)
-    assert rendu.NON_RENSEIGNE not in contenu, rubrique.code
-    if rubrique.stockee:
-        for attendu in _libelles_attendus(rubrique, valeurs[rubrique.code]):
-            assert attendu in contenu, (rubrique.code, attendu)
+    texte = _texte(html)
+    assert rubrique.libelle in texte, rubrique.code
+    morceau = _segment(html, rubrique.code)
+    if not rubrique.stockee:
+        assert _valeur(html, rubrique.code).strip(), rubrique.code
+        return
+    valeur = valeurs[rubrique.code]
+    if rubrique.type == sch.TEXTE:
+        assert valeur in _texte(morceau)
+        return
+    retenus = set(sch.choix_retenus(rubrique, valeur))
+    if rubrique.code in REPAS:
+        # État (correcte / altérée) dans la colonne SOLIDES ou LIQUIDES ; difficultés
+        # dans la dernière colonne de la ligne.
+        assert _retenus(morceau) == {valeur["etat"]}
+        assert _listes(morceau) == set(rubrique.codes_etat)
+        colonne = _difficultes(html, rubrique.code)
+        assert retenus <= _retenus(colonne)
+        assert set(rubrique.codes_choix) <= _listes(colonne)
+    else:
+        assert _retenus(morceau) == retenus, rubrique.code
+        assert _listes(morceau) == set(rubrique.codes_choix), rubrique.code
+    for cle in ("autre", "commentaire"):
+        if valeur.get(cle):
+            assert valeur[cle] in texte, (rubrique.code, cle)
+    for precision in (valeur.get("precisions") or {}).values():
+        assert precision in _texte(morceau)
+
+
+def test_d50_intitules_du_modele_dans_le_crbo(complet):
+    bilan, _ = complet
+    texte = _texte(rendu.html_crbo(bilan))
+    manquants = [i for i in INTITULES_DU_MODELE if i not in texte]
+    assert manquants == []
+    # Ordre des blocs du modèle.
+    positions = [texte.index(i) for i in (
+        "Informations & Contexte", "Observations générales et clinique",
+        "Motricité bucco-faciale", "Commentaires spécifiques", "Observations au repas",
+        "Diagnostic Orthophonique", "Stratégies d’adaptation", "Remis à l’équipe soignante")]
+    assert positions == sorted(positions)
+
+
+def test_d50_coordonnees_du_cabinet_viennent_des_parametres(complet, cabinet):
+    bilan, _ = complet
+    texte = _texte(rendu.html_crbo(bilan))
+    assert "Camille ORTHOFICTIVE" in texte  # bandeau et pied de page
+    assert "ADELI : 000000000" in texte
+    assert "Téléphone : 01 00 00 00 00" in texte
+    assert "Email : cabinet.fictif@exemple.invalid" in texte
+    assert cabinet.mention_confidentialite in texte
+    assert cabinet.signature_comptes_rendus in texte
+    assert "http://" not in texte and "https://" not in texte
 
 
 def test_valeurs_communes_dans_le_crbo(bilan, medecin, cabinet):
     bilan.conclusion = "Conclusion fictive"
     bilan.save()
-    html = html_mod.unescape(rendu.html_crbo(bilan))
+    html = rendu.html_crbo(bilan)
     patient = bilan.acte.patient
-    assert patient.reference in _dd(html, "patient")
-    assert f"{patient.date_naissance:%d/%m/%Y}" in _dd(html, "naissance")
-    assert "Bilan initial" in _dd(html, "type_bilan")
-    assert "01/03/2026" in _dd(html, "date_bilan")
-    assert "AMO 33,99" in _dd(html, "cotation")
-    assert medecin.nom.upper() in _dd(html, "destinataire")
-    assert "Conclusion fictive" in _dd(html, "conclusion")
-    assert cabinet.mention_confidentialite in _dd(html, "confidentialite")
-    assert cabinet.signature_comptes_rendus in _dd(html, "signature")
-    assert sch.TITRE_DEGLUTITION in html
-    assert "http://" not in html and "https://" not in html
+    assert patient.reference in _valeur(html, "patient")
+    assert f"{patient.date_naissance:%d/%m/%Y}" in _valeur(html, "naissance")
+    assert "Bilan initial" in _valeur(html, "type_bilan")
+    assert "01/03/2026" in _valeur(html, "date_bilan")
+    assert "AMO 33,99" in _valeur(html, "cotation")
+    assert medecin.nom.upper() in _valeur(html, "destinataire")
+    assert "Conclusion fictive" in _valeur(html, "conclusion")
+    assert cabinet.mention_confidentialite in _valeur(html, "confidentialite")
+    assert cabinet.signature_comptes_rendus in _valeur(html, "signature")
+    assert "Ville-Essai".upper() in _texte(html)  # bloc destinataire : adresse du médecin
+    assert sch.TITRE_DEGLUTITION.upper() in _texte(html)
 
 
 def test_aucune_rubrique_omise_dans_un_bilan_vide(bilan):
     html = rendu.html_crbo(bilan)
     for rubrique in SCHEMA.rubriques:
-        assert _dd(html, rubrique.code) is not None
-        if rubrique.stockee or rubrique.code in ("observations_generales", "conclusion",
-                                                 "projet_therapeutique"):
-            assert rendu.NON_RENSEIGNE in _dd(html, rubrique.code), rubrique.code
+        if rubrique.code in ("observations_generales", "conclusion", "projet_therapeutique"):
+            continue  # données communes : affichées quand elles sont remplies
+        assert f'data-rubrique="{rubrique.code}"' in html, rubrique.code
+        if rubrique.stockee:
+            assert f'data-valeur="{rubrique.code}" data-renseignee="non"' in html, rubrique.code
+    assert 'data-retenu="oui"' not in html  # aucune case cochée
     assert html.index('data-rubrique="installation"') < html.index('data-rubrique="motricite_levres"') \
         < html.index('data-rubrique="mastication"') < html.index('data-rubrique="texture"') \
-        < html.index('data-rubrique="conclusion"') < html.index('data-rubrique="signature"')
+        < html.index('data-rubrique="signature"')
+
+
+def test_ancienne_version_du_schema_toujours_lue_et_rendue(bilan, utilisateur):
+    """Un bilan saisi avec la version 1 garde sa version et se rend avec ses libellés."""
+    deglutition = bilan.deglutition
+    deglutition.version_schema = 1
+    deglutition.donnees = {}
+    deglutition.save()
+    services.enregistrer_rubrique(bilan, "mode_alimentation",
+                                  {"choix": ["gastrostomie_jejunostomie"]}, utilisateur)
+    services.enregistrer_rubrique(bilan, "mise_en_bouche_liquides",
+                                  {"etat": "alteree", "choix": ["grosses_quantites"]},
+                                  utilisateur)
+    bilan = Bilan.objects.get(pk=bilan.pk)
+    assert bilan.deglutition.version_schema == 1
+    html = rendu.html_crbo(bilan)
+    texte = _texte(html)
+    assert 'data-version-schema="1"' in html
+    assert "Gastrostomie ou jéjunostomie" in texte  # libellé de la version 1
+    assert _retenus(_segment(html, "mode_alimentation")) == {"gastrostomie_jejunostomie"}
+    assert _retenus(_segment(html, "mise_en_bouche_liquides")) == {"alteree"}
+    assert "grosses_quantites" in _retenus(_difficultes(html, "mise_en_bouche_liquides"))
+    assert "Trop grosses quantités (liquides)" in texte
+    assert "Praxies évaluées" in texte  # même mise en page, praxies vides en version 1
 
 
 # --- Création ------------------------------------------------------------------------------

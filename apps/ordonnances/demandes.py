@@ -19,20 +19,27 @@ est proposée (``actions_dues``), et le changement du paramètre le débloque
 """
 from __future__ import annotations
 
+import base64
 import logging
 import sqlite3
+import tempfile
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Count, Exists, OuterRef, Q
+from django.template.loader import render_to_string
 from django.utils import timezone
+from django.utils.module_loading import import_string
 
 from apps.actes import services as services_actes
 from apps.actes.models import Acte, BasePriseEnCharge, CircuitFacturation, Realisation
 from apps.documents import envois
-from apps.documents.models import Envoi, StatutEnvoi
-from apps.documents.stockage import DocumentAltere
+from apps.documents.models import CanalEnvoi, Envoi, StatutEnvoi, TypeDocument
+from apps.documents.pdf import ErreurPDF
+from apps.documents.stockage import DocumentAltere, ouvrir, ranger
 from apps.referentiels import annuaire
 from apps.referentiels.models import ALD, Contact, Patient, TypeLieu
 from apps.socle import horloge, taches
@@ -44,6 +51,7 @@ from regles.ordonnances import NonConformite
 
 from . import services
 from .models import (
+    CANAUX_ORDRE_POSSIBLES,
     DemandeMedecin,
     Ordonnance,
     ParametresOrdonnances,
@@ -58,6 +66,19 @@ from .models import (
 logger = logging.getLogger("ortho.ordonnances")
 
 SIGNAL_DOMICILE = "etablissement_domicile"
+
+# Moyen de contact d'un médecin → canal d'envoi (apps.documents). Le courrier postal part
+# en courrier simple, le courrier composé étant imprimé en PDF.
+CANAL_ENVOI = {
+    CanalMedecin.EMAIL: CanalEnvoi.EMAIL,
+    CanalMedecin.APICRYPT: CanalEnvoi.APICRYPT,
+    CanalMedecin.MSSANTE: CanalEnvoi.MSSANTE,
+    CanalMedecin.COURRIER: CanalEnvoi.COURRIER_SIMPLE,
+}
+# Aucune intégration Apicrypt ni MSSanté aujourd'hui (brief §9) : l'application prépare
+# le message, l'utilisatrice l'envoie depuis sa messagerie puis le note d'un clic.
+CANAUX_ENVOI_MANUEL = (CanalEnvoi.APICRYPT, CanalEnvoi.MSSANTE)
+GABARIT_COURRIER_PDF = "ordonnances/pdf/courrier.html"
 
 _ENVOI_EN_COURS = (StatutEnvoi.A_CONFIRMER, StatutEnvoi.CONFIRME, StatutEnvoi.EN_ATTENTE_RESEAU,
                    StatutEnvoi.ENVOYE)
@@ -182,27 +203,51 @@ def _medecin_sans_acte(ordonnance: Ordonnance) -> Contact | None:
     return ordonnance.prescripteur or patient.prescripteur_habituel or patient.medecin_traitant
 
 
-def canal_pour(medecin: Contact, parametres: ParametresOrdonnances | None = None) -> CanalMedecin | None:
-    """Canal du courrier (§6.3 Envoi) par ``regles.demandes_medecin.choisir_canal`` :
-    canal préféré de la fiche s'il est joignable, sinon l'ordre des paramètres.
-
-    # DÉCISION PROVISOIRE : seuls Apicrypt et l'e-mail sont proposés (MSSanté : lot 9 ;
-    # courrier : PDF du courrier à produire) ; un canal préféré « courrier », « MSSanté »
-    # ou « téléphone » retombe sur l'ordre des paramètres.
-    """
+def ordre_par_defaut(parametres: ParametresOrdonnances | None = None) -> list[str]:
+    """Ordre par défaut des moyens de contact (paramètres), complété des moyens qu'il ne
+    cite pas, dans l'ordre de la décision D22 (e-mail, Apicrypt, MSSanté, courrier)."""
     parametres = parametres or ParametresOrdonnances.charger()
+    ordre = [c for c in (parametres.ordre_canaux or []) if c in CANAUX_ORDRE_POSSIBLES]
+    return ordre + [c for c in CANAUX_ORDRE_POSSIBLES if c not in ordre]
+
+
+def adresses_disponibles(medecin: Contact) -> frozenset[CanalMedecin]:
+    """Moyens de contact pour lesquels la fiche du médecin a une adresse : e-mail,
+    Apicrypt, MSSanté, adresse postale complète (rue, code postal, ville)."""
     disponibles = set()
-    if (medecin.adresse_apicrypt or "").strip():
-        disponibles.add(CanalMedecin.APICRYPT)
     if (medecin.email or "").strip():
         disponibles.add(CanalMedecin.EMAIL)
+    if (medecin.adresse_apicrypt or "").strip():
+        disponibles.add(CanalMedecin.APICRYPT)
+    if (medecin.adresse_mssante or "").strip():
+        disponibles.add(CanalMedecin.MSSANTE)
+    if envois.adresse_postale_du_contact(medecin) is not None:
+        disponibles.add(CanalMedecin.COURRIER)
+    return frozenset(disponibles)
+
+
+def ordre_du_medecin(medecin: Contact, parametres: ParametresOrdonnances | None = None
+                     ) -> tuple[CanalMedecin, ...]:
+    """Ordre de préférence propre à la fiche du médecin (décision D22), complété par
+    l'ordre par défaut des paramètres. Le téléphone n'est pas un moyen d'envoi."""
     valeurs = {c.value for c in CanalMedecin}
-    prefere = CanalMedecin(medecin.canal_prefere) if medecin.canal_prefere in valeurs else None
+    ordre = medecin.canaux_ordonnes(ordre_par_defaut(parametres))
+    return tuple(CanalMedecin(c) for c in ordre if c in valeurs)
+
+
+def canal_pour(medecin: Contact, parametres: ParametresOrdonnances | None = None) -> CanalMedecin | None:
+    """Moyen d'envoi du courrier (§6.3 Envoi, décision D22) : le premier moyen de l'ordre
+    du médecin pour lequel sa fiche a une adresse (``regles.demandes_medecin.choisir_canal``).
+    None : aucune adresse ; une tâche d'appel au secrétariat est ouverte."""
     return regles_demandes.choisir_canal(
-        canal_prefere=prefere,
-        adresses_disponibles=frozenset(disponibles),
-        ordre_par_defaut=parametres.vers_ordre_canaux(),
+        canal_prefere=None,
+        adresses_disponibles=adresses_disponibles(medecin),
+        ordre_par_defaut=ordre_du_medecin(medecin, parametres),
     )
+
+
+def joignable(medecin: Contact) -> bool:
+    return canal_pour(medecin) is not None
 
 
 def proposition_annuaire(medecin: Contact) -> annuaire.PropositionAnnuaire:
@@ -261,10 +306,10 @@ def _faits_du_point(acte: Acte):
     ordonnance n'est pas encore contrôlée pour lui (rien à demander avant le contrôle)."""
     ordonnance = services.ordonnance_courante(acte)
     if ordonnance is None:
-        # Ordonnance absente : la mention « à domicile » n'est demandée que pour l'acte
-        # porteur d'une visite où aucun acte ne l'a (§7 règle 4, calculé par la visite).
+        # Ordonnance absente : la mention « à domicile » n'est demandée que pour l'acte qui
+        # porte ou portera le déplacement d'une visite où aucun acte ne l'a (§7 règle 4).
         nc = ()
-        if acte.porte_deplacement and acte.visite.mention_a_domicile_a_demander:
+        if services.mention_a_domicile_exigee(acte):
             nc = (NonConformite.MENTION_A_DOMICILE_ABSENTE,)
         return None, nc, False
     if ordonnance.verdict == Verdict.A_CONTROLER:
@@ -476,7 +521,16 @@ def _point_patient_de(point: PointDemande) -> PointPatient:
 
 def composer_avec_signalements(demande: DemandeMedecin, canal: str | None = None
                                ) -> tuple[Courrier, tuple[str, ...]]:
-    """Courrier de la demande et signalements (``SIGNAL_DOMICILE``)."""
+    """Courrier de la demande et signalements (``SIGNAL_DOMICILE`` : au moins un patient
+    vu chez lui).
+
+    Patients vus chez eux (lieu « domicile ») : personne n'a demandé ces bilans « à la
+    demande de » quelqu'un. # DÉCISION PROVISOIRE (question posée à l'utilisateur, option
+    b retenue en attendant) : si TOUS les patients du courrier sont chez eux,
+    l'introduction devient « J'ai réalisé à domicile les bilans… » (paramètres
+    ``introduction_domicile_*``) ; si le courrier mêle domiciles et établissements, seuls
+    les établissements sont cités après « À la demande de… ».
+    """
     demande = _recharger(demande)
     parametres = ParametresOrdonnances.charger()
     points = list(
@@ -490,21 +544,28 @@ def composer_avec_signalements(demande: DemandeMedecin, canal: str | None = None
     for point in points:
         lieu = point.acte.visite.lieu if point.acte_id is not None else point.patient.lieu_de_vie
         if lieu.type == TypeLieu.DOMICILE:
-            # DÉCISION PROVISOIRE (question posée) : pour un domicile, le nom d'affichage
-            # du lieu est cité tel quel après « À la demande de… ».
             signalements.append(SIGNAL_DOMICILE)
-        etablissements.append(lieu.nom_affichage)
+        else:
+            etablissements.append(lieu.nom_affichage)
+    modele = parametres.vers_modele_courrier()
+    if points and not etablissements:
+        # Les règles pures exigent un « établissement » non vide dans l'introduction :
+        # il reçoit « à domicile » (paramètre), dans des introductions sans « à la
+        # demande de ».
+        modele = parametres.vers_modele_courrier_domicile()
+        etablissements = [parametres.designation_domicile]
     valeur = canal or demande.canal
     if valeur:
         canal_reponse = CanalMedecin(valeur)
     else:
-        canal_reponse = canal_pour(demande.medecin, parametres) or parametres.vers_ordre_canaux()[0]
+        canal_reponse = canal_pour(demande.medecin, parametres) or ordre_du_medecin(
+            demande.medecin, parametres)[0]
     courrier = regles_demandes.composer_courrier(
         etablissements=tuple(etablissements),
         points=tuple(_point_patient_de(p) for p in points),
         adeli_manquant=bool(demande.demande_adeli),
         canal_reponse=parametres.libelle_canal(canal_reponse),
-        modele=parametres.vers_modele_courrier(),
+        modele=modele,
         signature=_signature(),
     )
     return courrier, tuple(dict.fromkeys(signalements))
@@ -526,13 +587,106 @@ def _pieces(demande: DemandeMedecin) -> list:
     return pieces
 
 
+# --- Courrier postal : la lettre en PDF ---------------------------------------------------
+
+
+def generateur_pdf():
+    """Générateur des PDF : réglage ``ORDONNANCES_GENERATEUR_PDF`` (appelable ou chemin
+    pointé, pour les tests), sinon le navigateur du poste sans interface."""
+    valeur = getattr(settings, "ORDONNANCES_GENERATEUR_PDF", None)
+    if isinstance(valeur, str):
+        return import_string(valeur)
+    if valeur is not None:
+        return valeur
+    from apps.documents.pdf import html_vers_pdf
+
+    return html_vers_pdf
+
+
+def _annexes(demande: DemandeMedecin) -> tuple[list[dict], list[str]]:
+    """Scans des ordonnances actuelles à joindre à la lettre : les images (PNG, JPEG,
+    WebP) s'impriment en annexe, une page chacune ; un scan en PDF ne peut pas être
+    inséré dans la lettre par le navigateur : il est seulement cité (# DÉCISION
+    PROVISOIRE : pas de bibliothèque d'assemblage de PDF installée)."""
+    from .forms import type_de_fichier
+
+    annexes, non_jointes = [], []
+    vus = set()
+    for point in (demande.points.filter(actif=True, ordonnance__isnull=False)
+                  .select_related("ordonnance__document", "patient").order_by("pk")):
+        document = point.ordonnance.document
+        if document.pk in vus:
+            continue
+        vus.add(document.pk)
+        contenu = ouvrir(document).read_bytes()  # DocumentAltere si le fichier a changé
+        trouve = type_de_fichier(contenu[:16])
+        if trouve is None or not trouve[1].startswith("image/"):
+            non_jointes.append(point.patient.reference)
+            continue
+        annexes.append({
+            "patient": point.patient.reference,
+            "image": f"data:{trouve[1]};base64,{base64.b64encode(contenu).decode('ascii')}",
+        })
+    return annexes, non_jointes
+
+
+def _contexte_lettre(demande: DemandeMedecin, courrier: Courrier) -> dict:
+    cabinet = ParametresCabinet.charger()
+    ville = " ".join(p for p in (cabinet.code_postal, cabinet.ville) if p)
+    adresse = envois.adresse_postale_du_contact(demande.medecin)
+    annexes, non_jointes = _annexes(demande)
+    return {
+        "expediteur": {
+            "identite": " ".join(p for p in (cabinet.civilite, cabinet.prenom, cabinet.nom) if p),
+            "lignes": [l for l in (cabinet.adresse_ligne1, cabinet.adresse_ligne2, ville) if l],
+            "telephone": cabinet.telephone,
+            "email": cabinet.email,
+            "adeli": cabinet.numero_adeli,
+        },
+        "destinataire": {
+            "nom": adresse.destinataire if adresse else str(demande.medecin),
+            "lignes": [*adresse.lignes, f"{adresse.code_postal} {adresse.ville}"] if adresse else [],
+        },
+        "date": horloge.aujourdhui(),
+        "ville": cabinet.ville,
+        "objet": courrier.objet,
+        "paragraphes": [p for p in courrier.corps.split("\n\n") if p.strip()],
+        "annexes": annexes,
+        "non_jointes": non_jointes,
+    }
+
+
+def html_lettre(demande: DemandeMedecin, courrier: Courrier) -> str:
+    """Lettre A4 sobre : en-tête du cabinet, bloc destinataire, objet, texte composé par
+    les règles (``composer_courrier``), puis les scans des ordonnances en annexe."""
+    return render_to_string(GABARIT_COURRIER_PDF, _contexte_lettre(demande, courrier))
+
+
+def produire_lettre_pdf(demande: DemandeMedecin, courrier: Courrier, *, generer_pdf=None):
+    """Imprime la lettre en PDF et la range (type « courrier ») : c'est la pièce unique
+    du courrier postal. Lève ErreurPDF si le navigateur échoue."""
+    generer_pdf = generer_pdf or generateur_pdf()
+    html = html_lettre(demande, courrier)
+    with tempfile.TemporaryDirectory(prefix="ortho-courrier-") as dossier:
+        chemin = Path(dossier) / "courrier.pdf"
+        generer_pdf(html, chemin)
+        if not chemin.is_file():
+            raise ErreurPDF("Le générateur n'a produit aucun fichier.")
+        with open(chemin, "rb") as fichier:
+            if fichier.read(5) != b"%PDF-":
+                raise ErreurPDF("Le fichier produit n'est pas un PDF.")
+        # Aucun nom de patient dans le nom du fichier : numéro de la demande seulement.
+        return ranger(chemin, type=TypeDocument.COURRIER,
+                      nom=f"demande-medecin-{demande.pk}-{horloge.aujourdhui():%Y-%m-%d}.pdf")
+
+
 # --- Envoi --------------------------------------------------------------------------------
 
 
 def _ouvrir_tache_appel(demande: DemandeMedecin, utilisateur=None) -> Tache:
     medecin = demande.medecin
     n = demande.points.filter(actif=True).count()
-    motif = "obtenir son e-mail ou son adresse Apicrypt"
+    motif = "obtenir une adresse (e-mail, Apicrypt, MSSanté ou adresse postale)"
     tache = taches.ouvrir(
         Tache.Type.APPEL,
         f"Appeler le secrétariat du Dr {medecin} : {motif} ({n} acte(s) en attente)",
@@ -549,9 +703,11 @@ def _ouvrir_tache_appel(demande: DemandeMedecin, utilisateur=None) -> Tache:
 def preparer_envoi(demande: DemandeMedecin, utilisateur=None) -> Envoi | None:
     """Prépare l'envoi « à confirmer » du courrier : rien ne part (brief §1).
 
-    Canal par ``choisir_canal`` ; objet et corps figés sur la demande ; pièces jointes :
-    le scan de chaque ordonnance concernée. Sans e-mail ni Apicrypt : aucun envoi, une
-    tâche d'appel au secrétariat (§6.3 Envoi, §6.11) ; rend None.
+    Moyen d'envoi : le premier de l'ordre du médecin pour lequel il a une adresse
+    (``canal_pour``, décision D22) ; objet et corps figés sur la demande. Pièces : le
+    scan de chaque ordonnance concernée ; par courrier postal, une seule pièce, la lettre
+    en PDF (scans en annexe). Sans aucune adresse : aucun envoi, une tâche d'appel au
+    secrétariat (§6.3 Envoi, §6.11) ; rend None.
     """
     demande = _recharger(demande)
     if demande.statut != StatutDemande.A_ENVOYER:
@@ -566,10 +722,14 @@ def preparer_envoi(demande: DemandeMedecin, utilisateur=None) -> Envoi | None:
         _ouvrir_tache_appel(demande, utilisateur)
         return None
     courrier = composer(demande, canal.value)
+    if canal is CanalMedecin.COURRIER:
+        pieces = [produire_lettre_pdf(demande, courrier)]
+    else:
+        pieces = _pieces(demande)
     with transaction.atomic():
         envoi = envois.preparer(
-            canal=canal.value, destinataire=medecin, objet=courrier.objet,
-            corps=courrier.corps, pieces=_pieces(demande), objet_lie=demande,
+            canal=CANAL_ENVOI[canal], destinataire=medecin, objet=courrier.objet,
+            corps=courrier.corps, pieces=pieces, objet_lie=demande,
         )
         demande.canal = canal.value
         demande.objet = courrier.objet
@@ -589,9 +749,10 @@ def contact_modifie(contact: Contact) -> None:
 
     - Numéro ADELI saisi : il est retiré des demandes non envoyées (courrier refait s'il
       était préparé) ; une demande partie qui ne demandait plus que lui est répondue.
-    - Médecin devenu joignable alors qu'une demande « à envoyer » l'attend avec une
-      tâche d'appel ouverte : l'envoi est préparé (« à confirmer », rien ne part), la
-      tâche d'appel est close, une tâche « envoi à valider » est ouverte.
+    - Médecin devenu joignable (e-mail, Apicrypt, MSSanté ou adresse postale) alors
+      qu'une demande « à envoyer » l'attend avec une tâche d'appel ouverte : l'envoi est
+      préparé (« à confirmer », rien ne part), la tâche d'appel est close, une tâche
+      « envoi à valider » est ouverte.
     """
     if contact is None or contact.pk is None:
         return
@@ -602,7 +763,7 @@ def contact_modifie(contact: Contact) -> None:
     if contact.adeli:
         for demande in ouvertes.filter(demande_adeli=True):
             _traiter(_retirer_adeli, demande)
-    if contact.joignable_comme_medecin:
+    if joignable(contact):
         for demande in ouvertes.filter(statut=StatutDemande.A_ENVOYER,
                                        tache_appel__statut=Tache.Statut.A_FAIRE):
             _traiter(_envoi_apres_appel, demande)
@@ -615,7 +776,8 @@ def _traiter(fonction, demande: DemandeMedecin) -> None:
         with transaction.atomic():
             fonction(_recharger(demande))
     except (envois.ErreurEnvoi, DocumentAltere, ParametresIncomplets, DemandeInvalide,
-            regles_demandes.ModeleInvalide, regles_demandes.RienADemander) as erreur:
+            regles_demandes.ModeleInvalide, regles_demandes.RienADemander, ErreurPDF,
+            OSError) as erreur:
         logger.warning("demande_medecin id=%s traitement=%s echec=%s", demande.pk,
                        fonction.__name__, type(erreur).__name__)
 
@@ -719,7 +881,8 @@ def _preparer_relance(demande: DemandeMedecin) -> tuple[Envoi | None, Tache | No
         try:
             with transaction.atomic():
                 envoi = envois.preparer(
-                    canal=demande.canal, destinataire=demande.medecin, objet=objet,
+                    canal=CANAL_ENVOI[CanalMedecin(demande.canal)],
+                    destinataire=demande.medecin, objet=objet,
                     corps=demande.corps, pieces=pieces, objet_lie=demande,
                 )
                 demande.envoi_relance = envoi
@@ -1060,9 +1223,10 @@ def fiche_appel(demande: DemandeMedecin) -> dict:
         "medecin": medecin.pk,
         "medecin_nom": str(medecin),
         "numero": numero,
-        "motif": "obtenir l'e-mail ou l'adresse Apicrypt du médecin pour lui adresser la demande",
+        "motif": ("obtenir une adresse du médecin (e-mail, Apicrypt, MSSanté ou adresse "
+                  "postale) pour lui adresser la demande"),
         "patients": patients,
-        "champs": ("email", "adresse_apicrypt", "adeli", "notes"),
+        "champs": ("email", "adresse_apicrypt", "adresse_mssante", "adeli", "notes"),
         "annuaire": proposition,
         "numeros_annuaire": numeros_annuaire,
     }

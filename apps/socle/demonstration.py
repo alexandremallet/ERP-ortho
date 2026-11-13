@@ -526,7 +526,7 @@ class _Peuplement:
         bilan.save()
         bilan = bilans.finaliser(bilan, self.u, generer_pdf=self.pdf)
         bilans.generer_fiche(bilan, self.u, generer_pdf=self.pdf)
-        canaux = [c.canal for c in bilans.canaux_possibles(bilan) if not c.non_securise]
+        canaux = [c.canal for c in bilans.canaux_possibles(bilan)]  # ordre du médecin (D23)
         if canaux:
             bilans.envoyer(bilan, bilans.preparer_envoi(bilan, canaux[0]), self.u)
         brouillon = bilans.creer_pour_acte(self.a_tm, self.u)  # compte rendu en cours

@@ -1,0 +1,60 @@
+<!doctype html>
+{% comment %}
+  Lettre au médecin (courrier postal), A4, autonome : aucune ressource externe.
+  Le texte est celui composé par regles.demandes_medecin.composer_courrier, sans retouche.
+  Les scans des ordonnances actuelles suivent en annexe, une page chacun (images
+  intégrées en data:). Feuille blanche, quel que soit le thème de l'application.
+{% endcomment %}
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>{{ objet }}</title>
+<style>
+  @page { size: A4; margin: 18mm 18mm 18mm 20mm; }
+  * { box-sizing: border-box; }
+  html, body { background: #fff; }
+  body { font-family: Arial, "Segoe UI", sans-serif; font-size: 11pt; color: #111; margin: 0; line-height: 1.45; }
+  .haut { display: flex; justify-content: space-between; gap: 12mm; }
+  .expediteur { font-size: 10pt; }
+  .expediteur strong { font-size: 11.5pt; display: block; }
+  .destinataire { margin-top: 22mm; margin-left: auto; width: 85mm; min-height: 30mm; }
+  .date { text-align: right; margin: 10mm 0 6mm; }
+  .objet { font-weight: 700; margin-bottom: 6mm; }
+  .corps p { margin: 0 0 3.5mm; white-space: pre-line; text-align: justify; }
+  .discret { color: #555; font-size: 9pt; }
+  .annexe { break-before: page; text-align: center; }
+  .annexe h2 { font-size: 11pt; margin: 0 0 4mm; text-align: left; }
+  .annexe img { display: block; width: 100%; height: 245mm; object-fit: contain; object-position: top center; }
+</style>
+</head>
+<body data-document="courrier-medecin">
+<div class="haut">
+  <div class="expediteur">
+    {% if expediteur.identite %}<strong>{{ expediteur.identite }}</strong>{% endif %}
+    Orthophoniste<br>
+    {% for l in expediteur.lignes %}{{ l }}<br>{% endfor %}
+    {% if expediteur.telephone %}Tél. {{ expediteur.telephone }}<br>{% endif %}
+    {% if expediteur.email %}{{ expediteur.email }}<br>{% endif %}
+    {% if expediteur.adeli %}<span class="discret">ADELI {{ expediteur.adeli }}</span>{% endif %}
+  </div>
+</div>
+<div class="destinataire" data-bloc="destinataire">
+  <strong>{{ destinataire.nom }}</strong><br>
+  {% for l in destinataire.lignes %}{{ l }}<br>{% endfor %}
+</div>
+<p class="date">{% if ville %}{{ ville }}, l{% else %}L{% endif %}e {{ date|date:"d/m/Y" }}</p>
+<p class="objet">Objet : {{ objet }}</p>
+<div class="corps">
+  {% for p in paragraphes %}<p>{{ p }}</p>{% endfor %}
+</div>
+{% if annexes or non_jointes %}
+  <p class="discret">Annexe{{ annexes|length|pluralize }} : copie de l'ordonnance actuelle de chaque patient concerné.{% if non_jointes %} Ordonnance reçue au format PDF, non reproduite ici : {{ non_jointes|join:", " }}.{% endif %}</p>
+{% endif %}
+{% for a in annexes %}
+  <section class="annexe" data-annexe="{{ forloop.counter }}">
+    <h2>Annexe {{ forloop.counter }} — ordonnance actuelle de {{ a.patient }}</h2>
+    <img src="{{ a.image }}" alt="Ordonnance actuelle de {{ a.patient }}">
+  </section>
+{% endfor %}
+</body>
+</html>

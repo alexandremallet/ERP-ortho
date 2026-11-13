@@ -153,25 +153,34 @@ def test_import_controle_redressement_et_copie_du_chemin(nouvelle_page, url):
 
 
 def test_fiche_d_appel_l_adresse_saisie_prepare_l_envoi_a_confirmer(page, url):
+    from apps.documents import envois
     from apps.documents.models import Envoi
     from apps.ordonnances.models import DemandeMedecin
+    from apps.referentiels.models import Contact
 
-    demande = next(d for d in DemandeMedecin.objects.select_related("medecin")
+    demande = next(d for d in DemandeMedecin.objects.select_related("medecin", "envoi")
                    if not d.medecin.email and not d.medecin.adresse_apicrypt
                    and d.statut == "a_envoyer")
+    # Décision D22 : MSSanté et l'adresse postale sont aussi des moyens de contact. Le
+    # jeu de démonstration donne une adresse postale à ce médecin fictif (son courrier
+    # est alors préparé) : pour ce test, il n'en a aucune et rien n'est préparé.
+    Contact.objects.filter(pk=demande.medecin_id).update(adresse_mssante="", adresse_rue="")
+    if demande.envoi is not None and demande.envoi.statut == "a_confirmer":
+        envois.annuler_automatiquement(demande.envoi, "test_interface")
+    DemandeMedecin.objects.filter(pk=demande.pk).update(envoi=None, objet="", corps="", canal="")
     envois_partis = Envoi.objects.filter(statut="envoye").count()
     page.goto(url(f"/ordonnances/demandes/{demande.pk}/"))
     fiche = page.locator("#fiche-appel")
     expect(fiche).to_be_visible()
     zone = page.locator("#zone-envoi")
-    expect(zone).to_contain_text("Aucun e-mail ni adresse Apicrypt")
+    expect(zone).to_contain_text("Aucune adresse connue pour ce médecin")
     expect(zone.get_by_role("button", name=re.compile("Confirmer"))).to_have_count(0)
     email = fiche.get_by_label("E-mail", exact=True)
     email.fill("secretariat.interface@exemple.invalid")
     with page.expect_response(lambda r: "/zone-envoi/" in r.url):
         email.press("Tab")
     zone = page.locator("#zone-envoi")
-    expect(zone).not_to_contain_text("Aucun e-mail ni adresse Apicrypt")
+    expect(zone).not_to_contain_text("Aucune adresse connue pour ce médecin")
     expect(zone).to_contain_text("Rien n'est parti")
     expect(zone).to_contain_text("secretariat.interface@exemple.invalid")
     expect(zone.get_by_role("button", name=re.compile("Confirmer"))).to_be_visible()

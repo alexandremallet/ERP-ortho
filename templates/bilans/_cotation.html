@@ -16,7 +16,7 @@
     <select name="nomenclature" id="cotation-nomenclature">
       {% for n in c.nomenclatures %}<option value="{{ n.pk }}" {% if n.pk == c.acte.nomenclature_id %}selected{% endif %}>{{ n.libelle }}</option>{% endfor %}
     </select>
-    {% if c.acte_fige %}<p class="aide">Acte déjà facturé : sa cotation ne se modifie plus (correction par un avoir).</p>{% endif %}
+    {% if c.acte_fige %}<p class="aide">Acte déjà facturé : sa cotation ne se modifie plus. Pour la corriger, annulez d'abord la facture, puis refaites-la.</p>{% endif %}
     <span class="etat" aria-live="polite">{% if c.etat == 'ok' %}Enregistré ✓ — acte mis à jour{% elif c.etat == 'erreur' %}Non enregistré{% endif %}</span>
     {% if c.erreurs %}<ul class="erreurs">{% for e in c.erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
   </fieldset>

@@ -96,6 +96,21 @@ def test_vrai_pdf_du_crbo(bilan_rempli, utilisateur):
     assert _copier_dans_sorties(chemin, "lot7-crbo-fictif.pdf").read_bytes() == contenu
 
 
+def test_d50_vrai_pdf_fidele_au_modele(bilan_rempli, utilisateur, cabinet):
+    """Preuve de la décision D50 : sorties/crbo-fidele-au-modele.pdf, patient, contenu et
+    coordonnées du cabinet FICTIFS (paramètres), mise en page du modèle."""
+    cabinet.numero_adeli = "000000000"
+    cabinet.email = "cabinet.fictif@exemple.invalid"
+    cabinet.signature_comptes_rendus = "Camille ORTHOFICTIVE\nOrthophoniste conventionnée"
+    cabinet.save()
+    bilan = services.finaliser(bilan_rempli, utilisateur)  # générateur par défaut
+    chemin = ouvrir(bilan.document)
+    contenu = chemin.read_bytes()
+    assert contenu.startswith(b"%PDF-") and b"%%EOF" in contenu[-1024:]
+    assert 1 <= _pages(contenu) <= 4
+    assert _copier_dans_sorties(chemin, "crbo-fidele-au-modele.pdf").read_bytes() == contenu
+
+
 def test_vrai_pdf_de_la_fiche_patient_une_page(bilan_rempli, utilisateur):
     document = services.generer_fiche(bilan_rempli, utilisateur)
     chemin = ouvrir(document)
