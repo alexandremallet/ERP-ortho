@@ -1,0 +1,13 @@
+-r requirements.txt
+# Outils de développement et de test (jamais installés sur la Surface).
+# Versions exactes, relevées dans .venv le 13/11/2026.
+pytest==9.2.0
+pytest-django==4.14.0
+playwright==1.65.1       # tests dans un vrai navigateur : pilote le Chrome ou l'Edge déjà installé
+# Bibliothèques qu'ils utilisent eux-mêmes :
+iniconfig==2.3.1
+packaging==26.3
+pluggy==1.7.0
+Pygments==2.21.0
+colorama==0.4.6
+greenlet==3.5.6
