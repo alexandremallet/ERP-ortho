@@ -136,6 +136,22 @@ parcours, recommandé compris.
 
 **En attendant :** 25 €.
 
+### 6 ter — Petite somme, et la personne n'a pas d'e-mail : fait-on quand même un courrier ?
+
+Les deux règles que tu as fixées se croisent ici : « petite somme = jamais de courrier
+payant » et « sans e-mail, on peut exceptionnellement envoyer un courrier ».
+
+**Exemple.** Mme Petit doit 20 €. On ne connaît ni son e-mail ni son portable, seulement
+son adresse postale.
+
+- **a.** Non, jamais de courrier pour une petite somme. Il reste l'appel téléphonique, ou
+  demander son e-mail à l'établissement.
+- **b.** Oui, si je coche exprès la case « Envoyer exceptionnellement par courrier
+  (payant) ».
+
+**En attendant :** a. Sous la limite, la case « courrier » ne fait rien ; l'écran propose
+de saisir un e-mail ou un numéro de portable.
+
 ### 7 — Après un décès : que doit recevoir le notaire ?
 
 Tu as décidé : après le décès d'un patient, les relances partent vers le notaire.
@@ -152,6 +168,13 @@ Deux précisions me manquent :
   dis-moi où il est.
 - **7.2** Au notaire, on écrit par e-mail, ou par courrier postal ? (Le courrier postal est
   payant.)
+- **7.3** Si le notaire ne répond pas, lui envoie-t-on aussi la lettre recommandée (la
+  « mise en demeure », la dernière relance avant le tribunal), ou seulement des rappels ?
+
+**En attendant :** le notaire reçoit un message sobre (« Maître, … », avec la facture, le
+reste à payer et les moyens de paiement), par e-mail. Sans e-mail connu, rien ne part : le
+logiciel demande de saisir son e-mail, ou de cocher exprès le courrier payant. Le texte du
+message se modifie dans l'onglet **Réglages relances** (écran « Revue »).
 
 ### 8 — « Pas d'envoi le dimanche » : pour tout, ou seulement les relances ?
 
