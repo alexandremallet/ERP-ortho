@@ -1,14 +1,14 @@
 # Journal de nuit
 
-## Au réveil — session du 12/11/2026
+## Au réveil — session du 12 au 13/11/2026
 
-_(résumé intermédiaire, réécrit en fin de session)_
-
-- **Fait** : 51 commits sur `nuit-2026-11-12`, rien n'est poussé. Lots 0 à 8 terminés côté code, ainsi que le module « Demandes » (brief §6.2). Suite complète relancée sur une copie isolée du dépôt avant les deux derniers commits : 1641 tests verts ; ces deux commits ont été testés avec leurs applications (349 tests facturation, paiements, relances).
-- **En cours (sous-agents)** : les deux derniers défauts du scénario (rapprochement d'une facture à plusieurs actes ; acte bloqué après une ordonnance de régularisation).
-- **Restant** : formulaire de feuille de soins (attend le formulaire PDF) ; lot 9 (options, sur décision) ; essais sur la Surface (PDF avec Edge, caméra et recadrage des ordonnances, bouton Copier).
-- **Décisions provisoires** : P1 à P12 dans `QUESTIONS_MATIN.md`, plus celles notées dans chaque question.
-- **Questions qui t'attendent** : Q1 à Q10 (une vingtaine de sous-questions). En premier : Q8 quinquies (réponse de la CPAM sur l'ordonnance de régularisation), Q3 (`/sync-brief` pointe vers un autre projet), Q1 (architecture non validée).
+- **Fait** : 57 commits sur `nuit-2026-11-12`, rien n'est poussé, dossier de travail propre. Lots 0 à 8 terminés côté code, plus le module « Demandes » (brief §6.2), l'Annuaire Santé local, un scénario de bout en bout et un jeu de démonstration fictif. **Suite complète sur l'état final : 1946 tests verts, 1 test en attente** (relance par e-mail d'une facture reprise du classeur, qui attend ta décision — Q8 decies).
+- **Le scénario de bout en bout** a révélé cinq défauts d'enchaînement entre applications ; les cinq sont corrigés.
+- **En cours** : rien. **Restant** : formulaire de feuille de soins (attend le formulaire PDF) ; lot 9 (options, sur tes décisions) ; connecteurs réels (messagerie, Pingen, Apicrypt : tout est en simulation) ; essais sur la Surface (PDF avec Edge, caméra et recadrage des ordonnances, bouton Copier, glisser-déposer).
+- **Décisions provisoires** : P1 à P12 dans `QUESTIONS_MATIN.md`, plus celles notées dans chaque question ; toutes marquées `# DÉCISION PROVISOIRE` dans le code.
+- **Questions qui t'attendent** : Q1 à Q10 dans `QUESTIONS_MATIN.md` (une trentaine de sous-questions). En premier : Q8 quinquies (réponse de la CPAM sur l'ordonnance de régularisation : un seul paramètre à changer ensuite), Q3 (`/sync-brief` pointe vers le brief d'un autre projet), Q1 (architecture appliquée sans validation préalable).
+- **Deux gestes de ta part** : arrêter le processus `python.exe` bloqué (PID 14716, laissé par un test) ; supprimer `%LOCALAPPDATA%\OrthoGestion` (base vide créée par un essai) avant le premier usage réel.
+- **Pour essayer** : voir « Pour essayer l'application » plus bas (`manage.py demonstration` dans un dossier `ORTHO_DATA_DIR` de ton choix). Preuves de chaque lot dans `sorties/`.
 
 ---
 
@@ -86,7 +86,9 @@ _(résumé intermédiaire, réécrit en fin de session)_
 | 38 | Scénario de bout en bout sur tous les lots, parcours de 529 adresses sans erreur, jeu de démonstration fictif `manage.py demonstration` (sous-agent) | Commit `53a2096`, 12 tests + 5 tests en attente pour les 5 défauts d'enchaînement trouvés |
 | 39 | Trois défauts corrigés : lien « Créances et encaissements » dans le menu ; nom du payeur retiré des libellés de tâches ; jeu fictif indépendant de la date du jour _(moi)_ | Commit `654bbf9` |
 | 40 | Annuaire Santé interrogé en local : import en flux des deux fichiers publics, recherche, proposition sur la fiche d'appel et la fiche contact, reprise champ par champ sur clic (sous-agent) | Commit `4e44a4a`, 303 tests référentiels, ordonnances et connecteurs verts. Aucun téléchargement fait : les deux fichiers se téléchargent à la main depuis data.gouv.fr (`manage.py importer_annuaire --help`) |
-| 41 | Sous-agents en cours : rapprochement d'un virement avec une facture à plusieurs actes (défaut n° 1 du scénario) ; issue pour un acte dont l'ordonnance de régularisation est reçue, et recontrôle quand le paramètre CPAM change (défaut n° 2) | En cours |
+| 41 | Défaut n° 1 du scénario : proposition « facture entière » quand un virement règle une facture à plusieurs actes (sous-agent) | Commit `730197e`, 37 tests de plus |
+| 42 | Défaut n° 2 du scénario : un acte dont l'ordonnance de régularisation est reçue garde une issue (tâche, proposition de facture totale sur confirmation) ; recontrôle automatique quand un paramètre de contrôle change (sous-agent) | Commit `d4e5977`, 8 tests de plus |
+| 43 | Suite complète sur l'état final _(moi)_ | **1946 tests verts, 1 en attente** (Q8 decies) |
 
 **À faire par toi** :
 - un processus `python.exe` (PID 14716), resté bloqué après un test d'un sous-agent, tourne encore : le sous-agent n'a pas eu le droit de l'arrêter et je ne l'ai pas fait à sa place. Il s'arrête par le Gestionnaire des tâches ;
