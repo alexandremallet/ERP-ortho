@@ -114,6 +114,10 @@ LOGIN_URL = "socle:connexion"
 LOGIN_REDIRECT_URL = "socle:accueil"
 LOGOUT_REDIRECT_URL = "socle:connexion"
 
+# Connexion par mot de passe : décidée dans les paramètres du cabinet (désactivée par défaut,
+# décision de l'utilisateur du 13/11/2026). Ce réglage la force quoi qu'il arrive (tests).
+FORCER_MOT_DE_PASSE = os.environ.get("ORTHO_FORCER_MOT_DE_PASSE") == "1"
+
 # Verrouillage après inactivité (brief §10). Valeur de repli ; le délai effectif
 # est un paramètre du cabinet, modifiable dans l'application.
 VERROUILLAGE_INACTIVITE_MINUTES = 15

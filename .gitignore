@@ -18,3 +18,8 @@ __pycache__/
 
 # Sorties de vérification locales
 /sorties/
+
+# Modèles fournis par l'utilisateur : ils portent les coordonnées réelles du cabinet.
+# Ils servent de référence de mise en page et ne sont jamais versionnés.
+templates/bilans/*.docx
+/modeles-fournis/

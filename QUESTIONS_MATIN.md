@@ -1,264 +1,305 @@
 # Questions du matin
 
-Réponds sous chaque question par une ligne `RÉPONSE : …`. À la prochaine session,
-j'applique la décision et je déplace la question dans « Traitées ».
+**Comment répondre.** Écris ta réponse sous chaque question, sur une ligne qui commence par
+`RÉPONSE :`. Un mot suffit souvent (« a », « b », « oui », « non »). Si une question n'est
+pas claire, écris simplement `RÉPONSE : je ne comprends pas` et je la reformule.
 
-## En attente
+**Ce que tu n'as pas besoin de faire.** Répondre à tout. Chaque question indique ce que
+l'application fait « en attendant » : rien n'est bloqué par une question sans réponse.
 
-### Q1 — Architecture appliquée sans validation préalable
-- **Contexte.** Le brief §1 demande un plan validé avant le premier code ; tu m'as demandé
-  de démarrer tout de suite. J'ai appliqué la proposition du brief §11 telle quelle.
-- **Ce qui est fait.** Django 5.2 LTS, SQLite, HTMX embarqué, waitress sur `127.0.0.1`,
-  règles de gestion dans un module pur `regles/`. Détail : `docs/ARCHITECTURE.md`.
-- **Recommandation.** Valider tel quel. Rien n'est irréversible à ce stade.
-- **Fichiers.** `docs/ARCHITECTURE.md`, `config/settings.py`, `requirements.txt`.
+Tes réponses du 13/11/2026 sont rangées en bas, dans « Traitées », avec ce que j'en ai fait.
+Le fichier d'origine avec tes réponses est gardé dans `docs/archives/`.
 
-### Q2 — `CLAUDE.md` importe le brief, alors que le brief dit de ne pas l'importer
-- **Contexte.** Le brief §1 dit : « Cite donc le brief par son chemin, sans l'importer »
-  et vise moins de 200 lignes. `CLAUDE.md` contient `@docs/BRIEF.md` : 75 Ko chargés à
-  chaque session et dans chaque sous-agent.
-- **Options.** (a) Garder l'import. (b) Remplacer `@docs/BRIEF.md` par un simple renvoi
-  `docs/BRIEF.md` et ajouter les commandes de test et de lancement.
-- **Recommandation.** (b). Je n'ai pas touché à `CLAUDE.md` ; je peux proposer le texte.
+---
 
-### Q3 — Fichiers `.claude/` hérités du projet « Papier Peint »
-- **Contexte.** `.claude/commands/sync-brief.md` pointe vers l'artifact « Brief Catalogue
-  Papier Peint » et réécrirait `CLAUDE.md` avec le brief de l'autre projet si on lançait
-  `/sync-brief`. `.claude/settings.local.json` ne contient que des autorisations de
-  l'autre projet. Le modèle de travail de nuit parle de « plateformes de vente » et de
-  « Prochaines étapes » qui n'existent pas ici.
-- **Recommandation.** Supprimer `sync-brief.md` (la procédure de `CLAUDE.md` suffit) et
-  repartir d'un `settings.local.json` vide. Je n'ai rien supprimé : ces fichiers ne sont
-  pas de moi.
+## Questions en attente
 
-### Q4 — Dépôt git et environnement Python sur le Drive partagé
-- **Contexte.** Le projet est dans `G:\Drive partagés\…`. Git et le `.venv` y fonctionnent
-  mais lentement (l'installation des dépendances a pris plusieurs minutes), et Google
-  Drive synchronise `.git` et `.venv` fichier par fichier.
-- **Ce qui est fait.** La base SQLite et les documents sont hors du Drive
-  (`%LOCALAPPDATA%\OrthoGestion`), comme l'exige le brief §10.
-- **Options.** (a) Rester sur le Drive. (b) Déplacer le dépôt sur un disque local et
-  pousser vers un dépôt distant privé pour la sauvegarde du code.
-- **Recommandation.** (b), au moins pour `.venv`.
+### 1 — Une facture est fausse : que fait-on ?
 
-### Q5 — Edge absent de ce poste de développement
-- **Contexte.** Le brief §11 prévoit de produire les PDF avec Edge. Ce poste (SRV1) n'a
-  que Chrome. Le code cherche Edge puis Chrome ; l'essai PDF de cette nuit est fait avec Chrome.
-- **À faire de ton côté.** Rejouer l'essai sur la Surface (`manage.py essai_pdf`).
+Tu as répondu « jamais d'avoir ». D'accord. Mais il arrive qu'une facture déjà envoyée soit
+fausse, et il faut bien une façon de la corriger.
 
-### Q6 — Quel acte porte le déplacement quand les circuits diffèrent ?
-- **Contexte.** Le brief §7 dit : un seul déplacement par visite, porté de préférence par un
-  acte dont l'ordonnance mentionne « à domicile ». Il ne dit pas quoi faire si cet acte est
-  en attente (circuit E) alors qu'un autre acte de la visite est déjà facturable : le
-  déplacement reste alors bloqué avec l'acte en attente.
-- **Options.** (a) Ne regarder que la mention « à domicile » (fait cette nuit). (b) À mention
-  égale, préférer un acte facturable (C, D, A, B) à un acte en attente. (c) Préférer un acte
-  pris en charge par l'Assurance Maladie à un acte facturé au payeur.
-- **Recommandation.** (b). Fichiers : `regles/deplacement.py`, `apps/actes/services.py`.
+*Un « avoir », c'est un document qui annule une facture. Tu n'en veux pas : je l'ai retiré.*
 
-### Q7 — Peut-on encore corriger la saisie d'un acte déjà facturé ?
-- **Contexte.** Une facture émise est figée (brief §7). L'acte porte un champ `fige_le` : il
-  n'est plus recalculé, mais rien n'empêche encore de modifier sa saisie.
-- **Recommandation.** Bloquer la modification d'un acte figé ; toute correction passe par un
-  avoir puis une nouvelle facture. Je l'appliquerai au lot 3 sauf avis contraire.
+**Exemple.** Facture n° 2026-0012 de 88,37 € envoyée à la fille de Mme Martin. Deux jours
+plus tard on s'aperçoit que le payeur est en fait son fils.
 
-### Q8 — En-têtes réels des exports CSV du Google Sheet
-- **Contexte.** L'import initial (lot 1) doit lire les onglets Établissements, Contacts et
-  Patients. Je n'ai que les noms de champs du schéma draw.io (`Nom_Affichage`, `Nom_Simple`,
-  `Adresse_CP`, `Medecin_Traitant`…). L'import accepte ces noms et des synonymes.
-- **À fournir.** La première ligne de chaque onglet (sans données), ou un export aux noms
-  remplacés (brief §14, pièces à joindre).
+- **a.** On marque la facture « annulée » (elle garde son numéro, qui ne resservira jamais),
+  puis on en refait une nouvelle, n° 2026-0013, pour le fils. Aucun document d'annulation
+  n'est envoyé.
+- **b.** On modifie directement la facture n° 2026-0012. Plus simple, mais la facture
+  envoyée à la fille et celle gardée dans le logiciel ne seraient plus les mêmes.
 
-### Q8 bis — Import : trois règles à trancher
-- **Identifiant d'origine.** Aucun champ ne garde l'`ID` du Google Sheet : les références
-  par ID entre onglets ne se résolvent que si les onglets sont importés ensemble.
-  Recommandation : importer les trois onglets en une fois (suffisant pour un import
-  initial) ; sinon j'ajoute un champ `identifiant_origine`.
-- **Homonyme sans date de naissance.** Un patient sans date de naissance, homonyme d'un
-  patient qui en a une, est créé avec un avertissement. Faut-il le traiter comme doublon ?
-- **Format ADELI.** Le contrôle exige 9 chiffres ; s'il existe des numéros avec lettres,
-  ils seraient vidés à l'import (et signalés).
-- Fichier : `apps/referentiels/importation.py`.
+**Ma recommandation : a.** C'est ce que je mets en place en attendant.
 
-### Q8 ter — Trois gardes d'interface ajoutées aux écrans des référentiels
-- Un lieu qui a encore des patients actifs ne peut pas être archivé.
-- Le premier payeur lié à un patient devient son payeur par défaut.
-- Changer le lieu de vie d'un patient retire son entité de facturation (elle appartenait à
-  l'ancien lieu).
-- **Recommandation.** Garder les trois. Fichier : `apps/referentiels/views.py`.
+### 2 — Peut-on corriger un acte une fois qu'il est facturé ?
 
-### Q8 quater — Module « Demandes » (brief §6.2) : fait cette nuit, trois points à valider
-- **Contexte.** Le §12 ne rattachait ce module à aucun lot ; je l'ai traité après le lot 5.
-- **Dotation globale.** Dans un lieu en dotation globale, l'e-mail d'annonce ne demande ni
-  carte Vitale ni coordonnées du payeur, puisque l'établissement paie. D'accord ?
-- **Rapprochement ordonnance ↔ demande.** Une ordonnance importée depuis l'écran des
-  ordonnances (et non depuis la demande) n'est pas rattachée d'office à la demande du même
-  patient. Faut-il le faire automatiquement ?
-- **Textes de l'annonce.** Rédigés par moi, modifiables dans les paramètres.
-- Fichiers : `apps/actes/demandes.py`, `templates/actes/annonce_visite.html`.
+Tu m'as demandé plus de précision : la voici.
 
-### Q8 quinquies — Ordonnances : une incohérence du brief et deux règles manquantes
-- **Incohérence.** Le courrier demande une ordonnance de régularisation datée du jour où le
-  médecin la rédige, donc après l'acte. Tant que la CPAM n'a pas dit qu'elle l'accepte
-  (brief §14, première question), cette ordonnance est classée « datée après l'acte » et
-  l'acte reste en attente. Le paramètre `regularisation_posterieure_acceptee` est à « non »
-  par prudence. **C'est la question à poser à la CPAM en priorité.**
-- **Ce que fait l'application en attendant** (corrigé cette nuit) : l'acte reçoit une tâche
-  « en attente de la décision de la CPAM », et la facture totale au payeur t'est proposée
-  dès la réception de l'ordonnance — toujours sur ta confirmation. Le jour où tu passes le
-  paramètre à « oui », les ordonnances déjà reçues sont recontrôlées d'elles-mêmes et les
-  actes se débloquent.
-- **À confirmer.** Proposer la facture totale dès la réception de l'ordonnance de
-  régularisation (fait), ou seulement après le second délai ?
-- **Acte déjà basculé vers le payeur.** Si tu cliques « Contrôler » sur son ordonnance avant
-  que la facture soit émise, l'acte repart vers l'Assurance Maladie. Faut-il l'empêcher ?
-- **Défauts de date.** Une ordonnance datée après l'acte ou le jour même ne se corrige qu'en
-  l'antidatant : le courrier ne le demande donc jamais. Un patient qui n'a que ce défaut ne
-  figure pas dans le courrier.
-- **Patient à domicile.** Le courrier commence par « À la demande de [établissement] » :
-  que faut-il écrire quand la demande vient d'un aidant ?
-- **ALD lue sur l'ordonnance.** Si l'on décide de reprendre l'ALD de l'ordonnance quand la
-  fiche dit « inconnue », faut-il aussi mettre à jour la fiche patient ?
-- **Accès direct et ALD inconnue.** Un acte en accès direct dont l'ALD est « à préciser »
-  n'entre dans aucune demande (il n'y a pas d'ordonnance à demander). Faut-il poser la
-  question ALD au médecin traitant ?
-- **Canaux vers le médecin.** Seuls Apicrypt et l'e-mail sont proposés pour l'instant ; un
-  canal préféré « courrier » ou « MSSanté » retombe sur cet ordre. Faut-il envoyer la
-  demande par courrier postal (Pingen) quand c'est le canal préféré ?
-- **Ordonnance reçue avant la visite.** J'ai ajouté le champ « acte prévu » sur
-  l'ordonnance : sans lui, rien n'indique quel intitulé demander au médecin.
-- Fichiers : `regles/ordonnances.py`, `regles/demandes_medecin.py`, `apps/ordonnances/`.
+Un « acte », c'est une ligne de travail de l'orthophoniste : « bilan de Mme Martin le
+2 mars ». Quand la facture de cet acte est partie, le montant est figé sur la facture.
 
-### Q8 sexies — Facturation : cinq choix à confirmer
-- **Numérotation.** La séquence continue d'une année sur l'autre ; l'année n'est qu'un
-  préfixe (`2026-0001`, puis `2027-0002`). Format et numéro de départ restent à fixer pour
-  continuer ta série actuelle (brief §14). Les avoirs ont leur propre série (`AV-…`).
-- **Avoir.** Toujours total (jamais partiel), et refusé sur une facture déjà payée (il
-  faudrait rembourser : c'est un trop-perçu).
-- **Attestation obtenue après une facture totale.** La bascule vers l'Assurance Maladie
-  (avoir puis nouvelle facturation) est proposée, jamais automatique. Si l'acte quitte le
-  circuit F autrement (carte Vitale saisie après coup), la demande d'attestation reste
-  « demandée » : faut-il un statut « sans objet » ?
-- **Regroupement.** Par défaut une facture par patient, payeur et jour d'acte ; la période
-  de regroupement est un paramètre.
-- **Textes des e-mails de facture.** Rédigés par moi en attendant tes messages actuels.
-- Fichiers : `apps/facturation/services.py`, `numerotation.py`, `messages.py`.
+**Exemple.** Le bilan de Mme Martin est facturé 35,35 €. Ensuite quelqu'un coche « carte
+Vitale absente » sur l'acte : le bon montant deviendrait 88,37 €.
 
-### Q8 septies — Factures d'établissement : quatre points
-- **Rattachement EHPAD / SMR** (question du brief §14). Sur un site à plusieurs entités, un
-  patient sans entité de facturation est signalé « à rattacher » et reste hors facture
-  tant que sa fiche ne le dit pas. Est-ce le bon fonctionnement ?
-- **Colonnes de l'ancien modèle.** « Part Sécurité sociale », « part mutuelle » et « passage
-  Vitale » ne sont pas reprises sur la facture d'établissement (brief §14). À garder ?
-- **Série de numéros.** La même que pour les factures des patients.
-- **Virement d'une facture mensuelle.** Corrigé cette nuit : un virement du montant de la
-  facture qui cite son numéro, le patient, le payeur ou l'établissement est proposé pour la
-  facture entière. Point de vigilance : un nom d'entité trop générique (« EHPAD ») peut
-  faire proposer la facture d'un autre site de même montant ; tu valides toujours.
-- Fichiers : `apps/facturation/etablissements.py`, `regles/rapprochement.py`.
+- **a.** L'application refuse la modification et dit : « acte déjà facturé : annulez
+  d'abord la facture ». On annule la facture, on corrige l'acte, on refait la facture.
+- **b.** L'application accepte la modification sans toucher à la facture. Risque : l'acte
+  affiche 88,37 € et la facture envoyée 35,35 €, sans que personne ne le remarque.
 
-### Q8 decies — Reprise du classeur de suivi : quatre points
-- **Relancer une facture reprise par e-mail.** Une facture reprise n'a pas de PDF dans le
-  logiciel ; les relances 1 et 2 (par e-mail, facture jointe) ne peuvent donc pas partir.
-  Options : (a) joindre le PDF d'origine à la main sur la facture reprise ; (b) envoyer
-  l'e-mail sans pièce jointe ; (c) produire un récapitulatif. Recommandation : (a), sinon (b).
-- **Type des factures du classeur.** Ticket modérateur ou montant total ? Le classeur ne le
-  dit pas ; la tâche « feuille de soins » ne s'ouvre donc pas au paiement d'une facture reprise.
-- **Rose pâle et gris clair** (question du brief §14) : reprises avec leurs relances
-  suspendues et une tâche « statut à préciser ».
-- **« PAYE SS » ou une date dans la colonne « payée »** : la ligne n'est pas reprise, même
-  si elle est rouge ou orange. À confirmer.
-- **En-têtes du vrai classeur** : lus par synonymes ; à vérifier au premier essai en
-  `--dry-run` (`manage.py reprendre_classeur FICHIER --dry-run`).
-- Fichier : `apps/facturation/reprise.py`. Preuves : `sorties/lot4-classeur-fictif.xlsx`,
-  `sorties/lot4-rapport-reprise.txt`.
+**Ma recommandation : a.** C'est en place en attendant.
 
-### Q8 nonies — Compte rendu de bilan : ce que j'ai dû poser provisoirement
-- **E-mail ordinaire pour un CRBO.** Le brief §10 vise Apicrypt ou MSSanté, sinon le
-  courrier. L'e-mail ordinaire est proposé en dernier, avec un avertissement et une case de
-  confirmation à cocher deux fois ; dans ce cas ni l'objet ni le corps ne nomment le
-  patient. Faut-il l'interdire tout à fait ?
-- **Listes absentes du brief.** Sévérité de la dysphagie : légère / modérée / sévère.
-  Trois textures : normale / hachée / mixée. À remplacer par tes libellés.
-- **« Transport laryngé »** (défauts retenus, annexe B) : recopié tel quel ; à vérifier, ce
-  pourrait être « transport lingual ».
-- **Correspondance bilan → fiche-patient.** Les douze rubriques de la fiche sont réparties
-  entre les dix stratégies du bilan (autres boissons = aides à la boisson ; manœuvres =
-  commentaires spécifiques ; autres stratégies = aides au repas, autonomie, plaisir
-  alimentaire). À valider par l'orthophoniste.
-- **Pièces attendues.** Le modèle de CRBO (la mise en page actuelle est sobre, pas encore
-  fidèle au modèle) et les images des pictogrammes (vignettes provisoires en attendant).
-- Fichiers : `apps/bilans/schema.py`, `apps/bilans/fiche.py`.
+### 3 — Votre femme travaille-t-elle parfois sans ordonnance du médecin ?
 
-### Q8 octies — Soins 2000 : deux cas que l'annexe A ne décrit pas
-- **Accès direct.** Sans ordonnance ni prescripteur, que saisir aux étapes 4, 5, 6 et 8 ?
-  La fiche affiche « Accès direct : sans ordonnance » en attendant.
-- **Attestation de droits sans carte Vitale.** Les étapes 1 à 3 supposent une lecture de
-  carte ; la fiche n'affiche que la consigne SCOR de l'étape 14. Quelle est la saisie réelle ?
-- Fichier : `apps/soins2000/fiche.py`.
+Tu m'as demandé ce qu'est un « acte en accès direct ».
 
-### Q9 — Relances : rattrapage et cas limites
-- **Payeur sans e-mail aux relances 1 et 2.** Le calendrier ne prévoit que l'e-mail (et le
-  SMS) : la relance est signalée et le courrier postal proposé, envoyé seulement si tu le
-  choisis. Faut-il un repli automatique sur le courrier ?
-- **Après un décès.** Les relances sont suspendues et une décision est demandée (abandon ou
-  action en justice). Faut-il prévoir une suite vers la succession ou le notaire ?
-- **Date de la mise en demeure.** La lettre est datée du jour où elle est préparée ; si elle
-  est validée un autre jour, il faut la préparer de nouveau. Le délai de 15 jours court
-  depuis cette date.
-- **Écart minimal entre deux relances.** Si la relance 1 part en retard (revue hebdomadaire
-  à J+44), la relance 2 ne part pas le lendemain : j'impose un écart minimal, 7 jours par
-  défaut. Valeur à confirmer.
-- **Mise en demeure sous le seuil.** Sous le montant minimal, l'application propose
-  l'abandon. Faut-il pouvoir envoyer quand même la mise en demeure si tu refuses l'abandon ?
-  Recommandation : oui, sur décision explicite.
-- **Prescription.** Durée (2 ans ?) et préavis de l'alerte à confirmer (brief §7, règle 7).
-- Fichier : `regles/relances.py`.
+Normalement, pour que l'Assurance Maladie rembourse un bilan, il faut une ordonnance du
+médecin. Depuis 2023, un orthophoniste peut, dans certains EHPAD avec lesquels il a signé
+une convention, faire un bilan **sans ordonnance** : c'est « l'accès direct ». En échange
+il doit envoyer son compte rendu au médecin traitant.
 
-### Q10 — Sécurité des comptes
-- **Tentatives de mot de passe.** Les échecs sont journalisés mais rien ne limite le nombre
-  d'essais. Recommandation : temporisation croissante après 5 échecs.
-- **Second compte.** Le premier compte créé est administrateur ; le second se crée pour
-  l'instant dans l'admin Django. Faut-il un écran dédié ?
-- Fichiers : `apps/socle/views.py`, `apps/socle/middleware.py`.
+- **a.** Non, elle demande toujours une ordonnance. → Je cache cette option partout : un
+  écran en moins à comprendre.
+- **b.** Oui, cela arrive. → Je garde l'option, et il me faudra savoir dans quels
+  établissements.
+- **c.** Je ne sais pas, je lui demande.
 
-## Décisions provisoires prises cette nuit
+**En attendant :** l'option existe mais n'est jamais choisie d'office.
 
-Toutes marquées `# DÉCISION PROVISOIRE` dans le code et faciles à changer.
+### 4 — Le courrier au médecin, pour un patient qui vit chez lui
 
-- **P1 — Bascule E → F jamais automatique.** Le brief §6.3 dit que l'application
-  « propose » de facturer le payeur après le second délai. Le circuit ne passe donc à F
-  que si l'utilisatrice l'a validé (`bascule_payeur_decidee`). `regles/circuits.py`.
-- **P2 — ALD en accès direct.** Sans ordonnance, il n'y a pas de zone ALD à comparer à la
-  fiche. Provisoirement : fiche « oui » + soin déclaré en rapport → circuit C ; fiche
-  « non » → D ; fiche « inconnue » → E (ALD à préciser). `regles/circuits.py`.
-- **P3 — IFN et IFS possibles en même temps** (acte AMO 15,6/15,7 dans les 35 jours après
-  une hospitalisation) : IFN retenue. Montants identiques aujourd'hui (4 €).
-  `regles/deplacement.py`.
-- **P4 — Indemnités de déplacement en circuit D** : 60 % CPAM, 40 % payeur, comme proposé
-  au brief §7 (question déjà listée au §14). Paramètre `taux_part_obligatoire_indemnites`.
-- **P5 — Clé de session Django** dans `%LOCALAPPDATA%\OrthoGestion\cle_session.txt`
-  (hors dépôt), en attendant le gestionnaire d'identifiants de Windows. `config/settings.py`.
-- **P6 — Codes de nomenclature.** La NGAP n'a pas de code d'acte et un même coefficient de
-  renouvellement (23,79) sert à deux bilans : j'ai créé des codes internes lisibles
-  (`BILAN_OMF_ORALITE`, `REEDUC_DYSPHAGIES`…). `apps/actes/donnees/grille_fno_2026-02-23.json`.
-- **P7 — Grille tarifaire d'amorçage.** Transcrite depuis l'affiche FNO citée au brief ;
-  à relire contre la source avant tout usage réel.
-- **P8 — Une grille chargée mais pas encore validée s'applique quand même.** Sinon aucun
-  acte ne se calculerait après le chargement. La validation manuelle (`validee_le`) reste à
-  faire dans l'écran des paramètres ; un avertissement s'affichera tant qu'elle manque.
-  `apps/actes/models.py`.
-- **P9 — Acte saisi sans visite** : rattaché à la visite du jour au lieu de vie du patient.
-  `apps/actes/services.py`.
-- **P10 — Décompte de l'IFS** : le jour de sortie d'hospitalisation est J0, l'IFS court
-  jusqu'à J+35 inclus. `regles/deplacement.py`.
-- **P11 — Seul le tarif kilométrique de plaine est chargé** (montagne et « à pied, à ski »
-  ignorés). `apps/actes/management/commands/charger_grille.py`.
-- **P12 — Sauvegarde.** Phrase secrète d'au moins 12 caractères, gardée dans le gestionnaire
-  d'identifiants de Windows ; aucune rotation (aucune ancienne sauvegarde supprimée) ; la
-  commande refuse une destination absente plutôt que de la créer (support externe débranché).
-  `apps/sauvegarde/`.
+Il y a eu un malentendu : je ne parlais pas de la facture.
 
-## Traitées
+Quand une ordonnance est incomplète (pas de signature, mauvais intitulé…), l'application
+prépare un courrier **au médecin** pour lui demander de la corriger. Pour un patient en
+EHPAD, ce courrier commence par : « À la demande de la Résidence Les Tilleuls, j'ai réalisé
+les bilans ci-dessous… ».
 
-_(vide)_
+Pour un patient **à domicile**, il n'y a pas d'établissement. Que faut-il écrire ?
+
+- **a.** « À la demande de l'entourage de mes patients, j'ai réalisé les bilans… »
+- **b.** « J'ai réalisé les bilans ci-dessous… » (sans dire à la demande de qui)
+- **c.** Autre formule : écris-la.
+
+**Ma recommandation : b.** C'est ce que je mets en place en attendant.
+
+### 5 — Faut-il récupérer les anciennes factures du tableur ?
+
+Tu m'as demandé ce qu'est une « facture reprise ».
+
+Le document de départ du projet décrit un tableur « Comptes Factures Cab Ortho », avec une
+ligne par facture et une couleur par ligne (rouge = à relancer, orange = relance faite,
+vert = payée). J'ai écrit un outil qui lit ce tableur et recrée dans l'application les
+factures **pas encore payées**, pour pouvoir continuer à les relancer : ce sont les
+« factures reprises ».
+
+Tu as écrit que tout part de zéro, sans tableur.
+
+- **a.** On part de zéro. Les anciennes factures impayées restent suivies dans le tableur
+  jusqu'à leur paiement. → Je cache cet outil.
+- **b.** On récupère les factures impayées du tableur, une seule fois, au démarrage. → Il
+  faudra m'en donner une copie avec des noms inventés pour vérifier que je le lis bien.
+
+**En attendant :** l'outil existe mais rien ne l'utilise.
+
+### 6 — Tous les combien de jours relancer quelqu'un qui ne paie pas ?
+
+Tu as décidé : on relance indéfiniment, par des moyens gratuits, jusqu'à ce que tu décides
+d'arrêter. Il me manque le rythme.
+
+**Exemple.** M. Durand doit 35,35 €. Il a reçu la facture, puis les relances prévues à 30,
+45 et 60 jours. Il ne paie toujours pas.
+
+- **a.** Un e-mail de rappel tous les 30 jours.
+- **b.** Tous les 15 jours.
+- **c.** Tous les 60 jours.
+
+**Ma recommandation : a.** C'est ce que je mets en place en attendant. Tu pourras arrêter
+les rappels d'une facture d'un clic (« Arrêter les relances »).
+
+### 7 — Après un décès : que doit recevoir le notaire ?
+
+Tu as décidé : après le décès d'un patient, les relances partent vers le notaire.
+
+**Ce que je mets en place en attendant.** Quand une date de décès est saisie sur la fiche
+d'un patient, les relances de ses factures s'arrêtent, et une tâche apparaît : « renseigner
+le notaire chargé de la succession ». Une fois le notaire saisi (nom, adresse ou e-mail), les
+relances reprennent, adressées à lui.
+
+Deux précisions me manquent :
+
+- **7.1** Le premier message au notaire est-il le même qu'une relance ordinaire, ou une
+  lettre particulière (« déclaration de créance à la succession ») ? Si tu as un modèle,
+  dis-moi où il est.
+- **7.2** Au notaire, on écrit par e-mail, ou par courrier postal ? (Le courrier postal est
+  payant.)
+
+### 8 — « Pas d'envoi le dimanche » : pour tout, ou seulement les relances ?
+
+Tu as écrit « pas d'envoi le dimanche » en répondant sur les relances.
+
+- **a.** Seulement les relances de factures impayées.
+- **b.** Tout ce qui part vers une famille ou un établissement (factures, relances).
+- **c.** Absolument tout, y compris les courriers aux médecins et les comptes rendus.
+
+**Ma recommandation : b.** En attendant j'applique **a**.
+
+### 9 — Veux-tu que j'écrive tes décisions dans le document du projet ?
+
+Le projet a un document de référence en ligne (le « brief »), que tu as rédigé avec Claude.
+Jusqu'ici je n'y touche jamais : j'en garde seulement une copie.
+
+Tes réponses d'hier changent plusieurs règles de ce document (plus d'avoir, relances sans
+fin, ordre des moyens de contact par médecin, pas de mot de passe…). Tu as écrit :
+« Actualise le brief sans souci ». Je veux être sûr d'avoir compris avant de modifier ton
+document.
+
+- **a.** Oui, ajoute à la fin du document une section « Décisions du 13/11/2026 ». Le reste
+  du texte ne change pas.
+- **b.** Oui, et réécris les passages concernés pour que tout le document soit à jour.
+- **c.** Non, laisse le document tel quel.
+
+**En attendant :** tes décisions sont consignées dans `docs/DECISIONS.md`, que je suis à
+chaque session. Rien n'est perdu.
+
+### 10 — Installer le logiciel sur la Surface : comment veux-tu procéder ?
+
+Tu as dit être novice et vouloir d'abord développer ici, puis installer sur la Surface.
+Voici ce que je propose, en clair.
+
+- **Aujourd'hui**, le projet est dans Google Drive. Cela marche, mais c'est lent (Drive
+  recopie des milliers de petits fichiers) et un peu fragile.
+- **Je prépare un installateur** : un fichier sur lequel tu double-cliques sur la Surface.
+  Il installe ce qu'il faut, crée l'icône sur le bureau et fait démarrer le logiciel à
+  l'ouverture de Windows. Un second fichier servira aux mises à jour.
+- **Pour déplacer le projet hors de Google Drive** sur ce poste-ci, je préfère le faire avec
+  toi, à un moment où rien d'autre ne tourne : cela prend dix minutes.
+
+Questions :
+
+- **10.1** La Surface a-t-elle Google Chrome ? (Tu as dit « Chrome partout » : il faudra
+  l'installer s'il n'y est pas.)
+- **10.2** Comment veux-tu apporter le logiciel sur la Surface : **a.** par une clé USB,
+  **b.** par Google Drive, **c.** je ne sais pas, propose.
+
+**Ma recommandation : b**, car le dossier y est déjà.
+
+### 11 — Envoyer de vrais e-mails avec Gmail : une manipulation à faire par toi
+
+Tu veux que les e-mails partent par Gmail. C'est prêt de mon côté, mais Gmail exige un
+réglage que toi seul peux faire, car il touche à ton compte.
+
+1. Sur le compte Gmail du cabinet : activer la « validation en deux étapes ».
+2. Créer un « mot de passe d'application » (Gmail en fabrique un de 16 lettres, réservé au
+   logiciel).
+3. Dans le logiciel, écran **Plus → Messagerie** : saisir l'adresse Gmail et ce mot de
+   passe, puis cliquer « Tester la connexion ».
+
+Je ne verrai jamais ce mot de passe : il est rangé dans le coffre de Windows, pas dans le
+logiciel. Dis-moi quand tu veux le faire, je te guide pas à pas.
+
+**En attendant :** tous les envois sont simulés. Rien ne part.
+
+### 12 — En attente de ta part (tu m'as demandé de garder ces points ouverts)
+
+- **Les images de la fiche-patient** (les pictogrammes que l'orthophoniste entoure : paille,
+  verre, textures…). En attendant, des vignettes provisoires.
+- **Les libellés des trois textures** et de l'échelle de gravité des troubles de la
+  déglutition. En attendant : « normale / hachée / mixée » et « légère / modérée / sévère ».
+- **Le formulaire de feuille de soins** (le PDF que l'on remplit après un paiement).
+
+---
+
+## Mes propositions d'amélioration
+
+Tu m'as invité à en faire. Réponds « oui », « non » ou « plus tard » sous chacune.
+
+### A — Des petits « ? » qui expliquent les mots du métier
+
+À côté de chaque terme technique (ALD, ticket modérateur, circuit, IK…), un « ? » que l'on
+touche et qui affiche une explication en une phrase, avec un exemple. Utile pour toi, et
+pour quiconque reprendrait la gestion.
+
+### B — Un écran « Ma journée » pour les visites
+
+Aujourd'hui il faut passer par plusieurs écrans. Je propose un écran unique pour la journée
+de visite : la liste des patients à voir, et pour chacun trois gros boutons — « carte Vitale
+lue », « ordonnance photographiée », « bilan fait ». Pensé pour être utilisé debout, au doigt.
+
+### C — Un assistant de première mise en route
+
+Au premier lancement, cinq écrans qui se suivent : coordonnées du cabinet, IBAN, tarifs,
+sauvegarde, messagerie. Aujourd'hui ces réglages sont dispersés.
+
+### D — Un tableau de bord avec les chiffres du mois
+
+Montant facturé, montant encaissé, montant en attente par ancienneté (moins de 30 jours,
+30 à 60, plus de 60), et la liste des cinq plus gros impayés.
+
+### E — Une recherche unique, toujours visible
+
+Une seule case en haut : on tape un nom de patient, un numéro de facture ou un nom de
+médecin, et on arrive directement sur la bonne fiche.
+
+### F — Un bouton clair / sombre
+
+L'interface est maintenant sombre, comme tu l'as demandé. Un bouton permettrait de repasser
+en clair en plein soleil ou pour imprimer.
+
+### G — Modifier le texte des messages avec un aperçu en direct
+
+Pour chaque message (envoi de facture, relance, courrier au médecin) : le texte à gauche,
+l'aperçu à droite avec un patient d'exemple.
+
+---
+
+## Décisions provisoires encore en vigueur
+
+Ce sont des choix que j'ai faits pour avancer. Ils sont faciles à changer : dis-le-moi.
+
+- **Rien ne bascule tout seul vers la famille.** Quand un médecin ne répond pas, le logiciel
+  *propose* de facturer la famille en totalité ; c'est toi qui valides.
+- **Deux indemnités de déplacement possibles en même temps** (cas rare) : le logiciel en
+  retient une seule ; les deux valent 4 €.
+- **Déplacement quand une partie est remboursée** : 60 % à l'Assurance Maladie, 40 % à la
+  famille, comme pour les actes.
+- **Les tarifs** viennent de l'affiche 2026 de la fédération des orthophonistes ; ils sont à
+  relire une fois avant le premier vrai usage (un écran le rappelle).
+- **Sauvegarde** : phrase secrète d'au moins 12 caractères ; aucune ancienne sauvegarde
+  n'est effacée.
+- **Un acte saisi sans visite** est rattaché au lieu de vie du patient.
+
+---
+
+## Traitées — tes réponses du 13/11/2026 et ce que j'en fais
+
+| Sujet | Ta décision | État |
+| --- | --- | --- |
+| Architecture du logiciel | Validée | Rien à changer |
+| Matériel | Surface Pro 10 5G (réf. EP2-14826) : c'est bien l'écran 13 pouces du document de départ | Interface réglée pour cet écran |
+| Fichiers de l'autre projet (papier peint) | Chaque projet a son propre environnement | En cours : commandes et réglages propres à ce projet |
+| Projet hors de Google Drive | Oui, mais tu es novice | Voir question 10 |
+| Navigateur | Chrome partout | En cours : Chrome d'abord, pour l'écran comme pour les PDF |
+| Déplacement (IK / IF) | Jamais sur un acte en attente ; une case « Facturer les IK/IF sur ce patient » | En cours |
+| Import de tableurs | Le logiciel doit fonctionner seul, sans tableur | Fait : l'import reste un outil facultatif |
+| Trois règles des fiches (archivage d'un lieu, premier payeur, entité) | OK | Rien à changer |
+| Annonce de visite en EHPAD à dotation globale | Ne demande ni carte Vitale ni payeur | Déjà en place |
+| Ordonnance reçue et demande de bilan | À rattacher automatiquement | En cours |
+| Ordonnance corrigée datée après le bilan | Acceptée : « je mets une date postérieure » | En cours : c'est le réglage par défaut ; le cas « en attente de la CPAM » disparaît |
+| Ordonnance non conforme | L'acte ne part jamais vers l'Assurance Maladie | Déjà en place |
+| Moyens de contact d'un médecin | Un ordre par médecin, modifiable ; par défaut e-mail, Apicrypt, MSSanté, courrier | En cours |
+| Compte rendu par e-mail | Suit l'ordre du médecin, sans avertissement supplémentaire | En cours |
+| Avoirs | Jamais | En cours : remplacés par « annuler la facture » — voir question 1 |
+| Une facture par patient, payeur et jour | Oui | Déjà en place |
+| Patient d'un site EHPAD + SMR sans rattachement | Forcer le choix par une fenêtre | En cours |
+| Colonnes « part Sécu / part mutuelle » sur la facture d'établissement | Ne pas les mettre | Déjà en place |
+| Virement d'une facture mensuelle | « Je ferai attention » | Rien à changer |
+| Modèle de compte rendu | `templates/bilans/crbo.docx` | En cours : je vérifie d'abord qu'il ne contient aucune donnée réelle |
+| Carte Vitale sans ordonnance | On lit la carte, on facture plus tard | Déjà en place |
+| Payeur sans e-mail | Chercher ses coordonnées, ou choisir le courrier exprès | En cours : l'écran force ce choix |
+| Après un décès | Vers le notaire | En cours — voir question 7 |
+| Date de la mise en demeure | Le jour où tu appuies sur « Envoyer » | En cours |
+| Délai entre deux relances | 10 jours, jamais le dimanche | En cours — voir question 8 |
+| Petites sommes | On continue, gratuitement, sans fin ; e-mail par Gmail | En cours — voir questions 6 et 11 |
+| Prescription | Sans fin, jusqu'à ce que tu arrêtes | En cours |
+| Mot de passe | Pas de mot de passe pour l'instant | En cours : désactivé par défaut, réactivable d'un clic dans les paramètres |
