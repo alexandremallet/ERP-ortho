@@ -30,7 +30,6 @@
       {% champ_ref contact "email" %}
       {% champ_ref contact "adresse_apicrypt" %}
       {% champ_ref contact "adresse_mssante" %}
-      {% champ_ref contact "canal_prefere" %}
     </section>
     <section class="groupe-champs">
       <h2>Téléphones</h2>
@@ -61,6 +60,40 @@
       {% champ_ref contact "notes" aide="Aucune donnée clinique ici." %}
     </section>
   </div>
+
+  {% if ordre_canaux %}
+  <section class="groupe-champs" id="ordre-canaux" aria-labelledby="ordre-canaux-titre">
+    <h2 id="ordre-canaux-titre">Dans quel ordre le contacter</h2>
+    <p class="aide">Les courriers à ce médecin (demandes de correction d'ordonnance, comptes rendus) partent par le premier moyen de la liste dont l'adresse est connue. {% if ordre_propre %}Ordre propre à ce médecin.{% else %}Ordre par défaut, réglé dans les paramètres.{% endif %}</p>
+    <ol class="ordre-canaux">
+      {% for l in ordre_canaux %}
+        <li class="ordre-canal" data-canal="{{ l.canal }}">
+          <span class="ordre-canal-rang" aria-hidden="true">{{ forloop.counter }}</span>
+          <span class="ordre-canal-texte"><strong>{{ l.libelle }}</strong>
+            {% if l.adresse %}<span class="discret">{{ l.adresse }}</span>{% else %}<span class="manque">adresse non renseignée</span>{% endif %}</span>
+          {% if not contact.est_archive %}
+          <span class="ordre-canal-actions">
+            <form method="post" action="{% url 'referentiels:ordre_canaux' contact.pk %}">{% csrf_token %}
+              <input type="hidden" name="canal" value="{{ l.canal }}"><input type="hidden" name="sens" value="monter">
+              <button type="submit" class="bouton" aria-label="Monter {{ l.libelle }}"{% if forloop.first %} disabled{% endif %}>▲ Monter</button>
+            </form>
+            <form method="post" action="{% url 'referentiels:ordre_canaux' contact.pk %}">{% csrf_token %}
+              <input type="hidden" name="canal" value="{{ l.canal }}"><input type="hidden" name="sens" value="descendre">
+              <button type="submit" class="bouton" aria-label="Descendre {{ l.libelle }}"{% if forloop.last %} disabled{% endif %}>▼ Descendre</button>
+            </form>
+          </span>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+    {% if ordre_propre and not contact.est_archive %}
+      <form method="post" action="{% url 'referentiels:ordre_canaux' contact.pk %}">{% csrf_token %}
+        <input type="hidden" name="defaut" value="1">
+        <button type="submit" class="bouton">Revenir à l'ordre par défaut</button>
+      </form>
+    {% endif %}
+  </section>
+  {% endif %}
 
   {% if annuaire %}{% with p=annuaire.proposition %}
   <section class="groupe-champs bloc-annuaire" id="annuaire" aria-label="Annuaire Santé">

@@ -14,6 +14,12 @@ class ActesConfig(AppConfig):
         # modification d'un acte passe par services.enregistrer_acte (apps/actes/views.py).
         avertissements.enregistrer(veille.controle_des_tarifs)
 
+        # Ordonnance importée rattachée d'office à la demande de bilan (D24) ; visites
+        # recalculées quand l'ALD d'un patient ou le mode de facturation d'un lieu change.
+        from . import signals
+
+        signals.brancher()
+
         # Les actes alimentent l'historique de la fiche patient.
         from apps.referentiels.views import enregistrer_historique
 

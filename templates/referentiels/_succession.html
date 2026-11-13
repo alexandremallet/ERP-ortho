@@ -1,0 +1,39 @@
+{% load dossiers %}{% comment %}Encadré « Succession » d'un patient décédé (décision D45) ; rendu hors bande quand la
+   date de décès change.{% endcomment %}<div id="bloc-succession"{% if oob %} hx-swap-oob="true"{% endif %}>
+  {% if patient.est_decede %}
+  <section class="groupe-champs" id="succession" aria-labelledby="succession-titre">
+    <h2 id="succession-titre">Succession</h2>
+    {% if notaire %}
+      <p>Notaire chargé de la succession : <a href="{% url 'referentiels:contact' notaire.pk %}" class="lien-nom">{{ notaire }}</a></p>
+      <ul class="liste-simple coordonnees-notaire">
+        {% if notaire.email %}<li>E-mail : <a href="mailto:{{ notaire.email }}">{{ notaire.email }}</a></li>{% endif %}
+        {% if notaire.telephone_fixe %}<li>Téléphone : <a href="tel:{{ notaire.telephone_fixe|tel }}">{{ notaire.telephone_fixe }}</a></li>{% endif %}
+        {% if notaire.telephone_portable %}<li>Portable : <a href="tel:{{ notaire.telephone_portable|tel }}">{{ notaire.telephone_portable }}</a></li>{% endif %}
+        {% if notaire.a_adresse_postale %}<li>Adresse : {{ notaire.adresse_numero }} {{ notaire.adresse_rue }}{% if notaire.adresse_complement %}, {{ notaire.adresse_complement }}{% endif %}, {{ notaire.code_postal }} {{ notaire.ville }}</li>{% endif %}
+        {% if not notaire.email and not notaire.a_adresse_postale %}<li class="manque">Ni e-mail ni adresse postale : complétez la fiche du notaire.</li>{% endif %}
+      </ul>
+      <p class="aide">Après un décès, les relances des factures impayées vont à ce notaire.</p>
+    {% elif not patient.est_archive %}
+      <p class="aide">Après un décès, les relances des factures impayées vont au notaire chargé de la succession. Renseignez-le ici.</p>
+      <div class="ajout-contacts">
+        <div class="ajout-colonne">
+          <h3>Renseigner le notaire</h3>
+          <label class="libelle" for="chercher-notaire">Rechercher un notaire déjà enregistré</label>
+          <input type="search" id="chercher-notaire" name="q" autocomplete="off" placeholder="Nom de l'étude ou du notaire"
+                 hx-get="{% url 'referentiels:chercher_contacts' %}?pour=notaire&amp;cible={{ patient.pk }}"
+                 hx-trigger="input changed delay:250ms, search" hx-target="#resultats-notaires">
+          <div id="resultats-notaires"></div>
+        </div>
+        <form method="post" action="{% url 'referentiels:creer_notaire' patient.pk %}" class="ajout-colonne">
+          <h3>Nouveau notaire</h3>
+          {% csrf_token %}
+          {% include "socle/_formulaire.html" with form=form_notaire %}
+          <button type="submit" class="bouton bouton-principal">Créer et renseigner</button>
+        </form>
+      </div>
+    {% else %}
+      <p class="vide">Aucun notaire renseigné.</p>
+    {% endif %}
+  </section>
+  {% endif %}
+</div>

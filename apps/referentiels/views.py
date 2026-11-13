@@ -4,6 +4,7 @@ archivage, médecins à appeler.
 
 Aucune vue de suppression : on archive, on ne supprime jamais (brief §3 et §7).
 """
+import json
 import logging
 from collections.abc import Callable
 from datetime import date
@@ -27,13 +28,108 @@ from apps.socle.models import Tache
 
 from . import annuaire, coordonnees
 from .forms import (CreationContactForm, CreationContactLieForm, CreationContactRattacheForm,
-                    CreationLieuForm, CreationPatientForm, EntiteForm, LienPatientForm,
-                    RattachementForm, doublons_probables)
-from .models import (ALD, Contact, ContactLieu, ContactPatient, EntiteFacturation, Lieu,
-                     Patient, RoleContact, TypeContact)
+                    CreationLieuForm, CreationNotaireForm, CreationPatientForm, EntiteForm,
+                    LienPatientForm, RattachementForm, champs_a_reposter, doublons_probables,
+                    entite_postee, entites_a_choisir, question_entite)
+from .models import (ALD, Canal, Contact, ContactLieu, ContactPatient, EntiteFacturation,
+                     Lieu, Patient, RoleContact, TypeContact)
 from .normalisation import cle
 
 logger = logging.getLogger("ortho.referentiels")
+
+
+# =====================================================================================
+# Entité de facturation d'un patient : choix forcé (décision D12)
+# =====================================================================================
+
+MESSAGE_ENTITE_INVALIDE = "Choisissez une des entités proposées pour ce lieu."
+
+
+def rattacher_entite(patient: Patient, entite: EntiteFacturation, utilisateur=None, *,
+                     lieu_de_vie: Lieu | None = None) -> Patient:
+    """Enregistre l'entité de facturation du patient (et, au besoin, son nouveau lieu de
+    vie dans la même opération), trace au journal. ``ValidationError`` si l'entité
+    n'appartient pas au lieu de vie ou est archivée."""
+    from django.core.exceptions import ValidationError
+
+    with transaction.atomic():
+        lieu_avant = patient.lieu_de_vie_id
+        if lieu_de_vie is not None:
+            patient.lieu_de_vie = lieu_de_vie
+        if entite.lieu_id != patient.lieu_de_vie_id or entite.est_archive:
+            raise ValidationError(MESSAGE_ENTITE_INVALIDE)
+        patient.entite_facturation = entite
+        patient.full_clean()
+        patient.save()
+        if patient.lieu_de_vie_id != lieu_avant:
+            tracer("modification", patient, utilisateur=utilisateur, champ="lieu_de_vie")
+        tracer("patient_entite", patient, utilisateur=utilisateur, entite=entite.pk)
+    logger.info("patient_entite patient=%s entite=%s", patient.pk, entite.pk)
+    return patient
+
+
+def fenetre_entite(*, patient_designation: str, lieu: Lieu, entites, action: str,
+                   champs=(), lieu_de_vie=None, retour: str = "", annuler_url: str = "",
+                   annuler_fermer: bool = False, annuler_libelle: str = "") -> dict:
+    """Contexte du gabarit ``referentiels/_fenetre_entite.html``."""
+    return {
+        "question": question_entite(lieu, entites, patient_designation),
+        "entites": list(entites), "action": action, "champs": list(champs),
+        "lieu_de_vie": lieu_de_vie.pk if lieu_de_vie is not None else "",
+        "retour": retour, "annuler_url": annuler_url, "annuler_fermer": annuler_fermer,
+        "annuler_libelle": annuler_libelle,
+    }
+
+
+def fenetre_entite_du_patient(patient: Patient, retour: str, *,
+                              sur_la_fiche: bool = False) -> dict | None:
+    """Fenêtre pour un patient déjà enregistré dont le lieu de vie facture plusieurs
+    entités et qui n'est rattaché à aucune (D12), sinon None. Elle revient à chaque
+    ouverture de la page tant que le choix n'est pas fait ; la seule autre sortie sert à
+    corriger un lieu de vie erroné (sur la fiche : fermer pour changer le champ ; ailleurs :
+    ouvrir la fiche)."""
+    if patient.est_archive:
+        return None
+    entites = entites_a_choisir(patient)
+    if not entites:
+        return None
+    sortie = ({"annuler_fermer": True,
+               "annuler_libelle": "Ce n'est pas son lieu de vie : le changer"} if sur_la_fiche
+              else {"annuler_url": url_fiche(patient),
+                    "annuler_libelle": "Ce n'est pas son lieu de vie : ouvrir sa fiche"})
+    return fenetre_entite(
+        patient_designation=patient.reference, lieu=patient.lieu_de_vie, entites=entites,
+        action=reverse("referentiels:patient_entite", args=[patient.pk]), retour=retour,
+        **sortie)
+
+
+@require_POST
+def patient_entite(request, pk: int):
+    """Choix fait dans la fenêtre : entité (et nouveau lieu de vie éventuel) enregistrés,
+    puis retour à la page d'origine."""
+    from django.core.exceptions import ValidationError
+
+    from apps.socle.middleware import url_sure
+
+    objet = get_object_or_404(Patient.objects.select_related("lieu_de_vie"), pk=pk)
+    retour = url_sure(request, request.POST.get("retour")) or url_fiche(objet)
+    if _refuser_si_archive(request, objet):
+        return redirect(retour)
+    lieu_de_vie = None
+    valeur_lieu = str(request.POST.get("lieu_de_vie") or "")
+    if valeur_lieu.isdigit() and int(valeur_lieu) != objet.lieu_de_vie_id:
+        lieu_de_vie = Lieu.objects.actifs().filter(pk=int(valeur_lieu)).first()
+    entite = entite_postee(request.POST, lieu_de_vie or objet.lieu_de_vie)
+    if entite is None:
+        messages.error(request, MESSAGE_ENTITE_INVALIDE)
+        return redirect(retour)
+    try:
+        rattacher_entite(objet, entite, request.user, lieu_de_vie=lieu_de_vie)
+    except ValidationError as erreur:
+        messages.error(request, " ".join(erreur.messages))
+    else:
+        messages.success(request, f"{objet.reference} est rattaché(e) à « {entite.nom} ».")
+    return redirect(retour)
 
 
 def url_fiche(objet) -> str:
@@ -141,6 +237,16 @@ def url_edition(objet, champ: str) -> str:
     return reverse("referentiels:edition", args=[objet._meta.model_name, objet.pk, champ])
 
 
+CLE_LIBELLE, CLE_AIDE = "_libelle_ecran", "_aide_ecran"
+
+
+def _affichage_ecran(request) -> dict:
+    """Libellé et aide de l'écran renvoyés par le contrôle (voir ``rendre_champ``)."""
+    libelle = (request.POST.get(CLE_LIBELLE) or "").strip()[:200]
+    aide = (request.POST.get(CLE_AIDE) or "").strip()[:500]
+    return {"libelle": libelle or None, "aide": aide}
+
+
 def rendre_champ(objet, champ: str, *, form=None, etat: str = "", erreurs=(),
                  persistant=None, libelle: str | None = None, aide: str = "",
                  oob: bool = False) -> str:
@@ -164,6 +270,12 @@ def rendre_champ(objet, champ: str, *, form=None, etat: str = "", erreurs=(),
     }
     if erreurs:
         attrs["aria-invalid"] = "true"
+    if libelle or aide:
+        # Libellé et aide propres à l'écran : renvoyés avec la saisie pour que le fragment
+        # rendu après l'enregistrement (ou le refus) les garde (sinon le libellé du modèle
+        # remplace celui de l'écran et l'aide disparaît, justement quand il y a une erreur).
+        attrs["hx-vals"] = json.dumps({CLE_LIBELLE: libelle or "", CLE_AIDE: aide or ""},
+                                      ensure_ascii=False)
     if config.modifiable and not config.modifiable(reference):
         attrs["disabled"] = True
     important = champ in importants(reference)
@@ -200,6 +312,36 @@ def _dependants(objet, champ: str) -> list[tuple[object, str]]:
     return []
 
 
+MESSAGE_LIEU_EN_ATTENTE = ("Ce lieu facture séparément plusieurs entités : choisissez-en une "
+                           "dans la fenêtre pour terminer le changement de lieu.")
+
+
+def _lieu_de_vie_a_plusieurs_entites(request, patient: Patient, ecran: dict):
+    """Nouveau lieu de vie qui facture plusieurs entités (D12) : rien n'est enregistré ;
+    la réponse remet le champ à sa valeur et ouvre la fenêtre de choix, qui enregistrera
+    le lieu et l'entité ensemble (``patient_entite``). None si rien à demander."""
+    valeur = str(request.POST.get("lieu_de_vie") or "")
+    if not valeur.isdigit() or int(valeur) == patient.lieu_de_vie_id:
+        return None
+    nouveau = Lieu.objects.actifs().filter(pk=int(valeur)).first()
+    if nouveau is None:
+        return None
+    entites = entites_a_choisir(patient, nouveau)
+    if not entites:
+        return None
+    persistant = Patient.objects.get(pk=patient.pk)
+    champ_html = rendre_champ(persistant, "lieu_de_vie", etat="erreur",
+                              erreurs=[MESSAGE_LIEU_EN_ATTENTE], **ecran)
+    fenetre = fenetre_entite(
+        patient_designation=patient.reference, lieu=nouveau, entites=entites,
+        action=reverse("referentiels:patient_entite", args=[patient.pk]), lieu_de_vie=nouveau,
+        retour=url_fiche(patient), annuler_fermer=True,
+        annuler_libelle="Garder l'ancien lieu de vie")
+    zone = render_to_string("referentiels/_zone_fenetre.html",
+                            {"fenetre": fenetre, "oob": True}, request=request)
+    return HttpResponse(champ_html + zone)
+
+
 #: Champs dont le changement modifie l'arborescence de gauche.
 CHAMPS_ARBRE = {"lieu": {"nom_affichage", "nom_simple", "type"},
                 "patient": {"nom", "prenom", "lieu_de_vie", "date_naissance"}}
@@ -212,12 +354,18 @@ def edition(request, modele: str, pk: int, champ: str) -> HttpResponse:
         raise Http404("Champ non éditable.")
     gestionnaire = config.modele._default_manager
     objet = get_object_or_404(gestionnaire, pk=pk)
+    ecran = _affichage_ecran(request)
 
     if config.modifiable and not config.modifiable(objet):
         return HttpResponse(rendre_champ(objet, champ, etat="erreur",
-                                         erreurs=["Cet élément est archivé : il n'est plus modifiable."]),
+                                         erreurs=["Cet élément est archivé : il n'est plus modifiable."],
+                                         **ecran),
                             status=409)
 
+    if isinstance(objet, Patient) and champ == "lieu_de_vie":
+        reponse = _lieu_de_vie_a_plusieurs_entites(request, objet, ecran)
+        if reponse is not None:
+            return reponse
     if isinstance(objet, Patient) and champ == "lieu_de_vie" and objet.entite_facturation_id:
         # DÉCISION PROVISOIRE : changer de lieu de vie retire l'entité de facturation
         # de l'ancien lieu (elle doit appartenir au lieu de vie).
@@ -228,7 +376,7 @@ def edition(request, modele: str, pk: int, champ: str) -> HttpResponse:
     if not form.is_valid():
         persistant = gestionnaire.get(pk=pk)
         return HttpResponse(rendre_champ(objet, champ, form=form, etat="erreur",
-                                         persistant=persistant), status=422)
+                                         persistant=persistant, **ecran), status=422)
 
     change = form.has_changed()
     if change:
@@ -240,16 +388,22 @@ def edition(request, modele: str, pk: int, champ: str) -> HttpResponse:
             persistant = gestionnaire.get(pk=pk)
             return HttpResponse(rendre_champ(
                 objet, champ, form=form, etat="erreur", persistant=persistant,
-                erreurs=["Cette valeur est déjà utilisée par un autre élément."]), status=422)
+                erreurs=["Cette valeur est déjà utilisée par un autre élément."], **ecran),
+                status=422)
         logger.info("edition objet=%s#%s champ=%s", objet._meta.label_lower, objet.pk, champ)
 
     objet = gestionnaire.get(pk=pk)
-    morceaux = [rendre_champ(objet, champ, etat="ok")]
+    morceaux = [rendre_champ(objet, champ, etat="ok", **ecran)]
     if change:
         morceaux += [rendre_champ(o, c, oob=True) for o, c in _dependants(objet, champ)]
         if isinstance(objet, Patient) and champ in ("mesure_protection", "date_deces"):
             morceaux.append(render_to_string("referentiels/_bandeaux_patient.html",
                                              {**_bandeaux(objet), "oob": True}))
+        if isinstance(objet, Patient) and champ == "date_deces":
+            morceaux.append(render_to_string("referentiels/_succession.html", {
+                "patient": objet, "notaire": objet.notaire() if objet.est_decede else None,
+                "form_notaire": CreationNotaireForm(auto_id="nouveau-notaire-%s"),
+                "oob": True}, request=request))
     reponse = HttpResponse("".join(morceaux))
     if change and champ in CHAMPS_ARBRE.get(modele, ()):
         reponse["HX-Trigger"] = "dossiers-modifies"
@@ -336,22 +490,32 @@ def arbre(request):
 # Création rapide
 # =====================================================================================
 
-def _creation(request, form, *, titre: str, gabarit_aide: str = "", apres=None):
-    """Valide, signale les doublons probables, crée puis ouvre la fiche."""
+def _creation(request, form, *, titre: str, gabarit_aide: str = "", apres=None,
+              fenetre=None):
+    """Valide, signale les doublons probables, crée puis ouvre la fiche.
+
+    ``fenetre(form)`` : rend le contexte d'une fenêtre de choix obligatoire à afficher
+    avant de créer (décision D12), ou None pour créer tout de suite.
+    """
     doublons = []
+    contexte_fenetre = None
     if request.method == "POST" and form.is_valid():
         doublons = list(doublons_probables(form.instance)[:10])
         if not doublons or request.POST.get("creer_quand_meme") == "1":
-            with transaction.atomic():
-                objet = form.save()
-                if apres:
-                    apres(objet, form)
-                tracer("creation", objet, utilisateur=request.user,
-                       doublon_signale=bool(doublons))
-            messages.success(request, "Créé : complétez la fiche, chaque champ s'enregistre seul.")
-            return redirect(url_fiche(objet))
+            contexte_fenetre = fenetre(form) if fenetre else None
+            if contexte_fenetre is None:
+                with transaction.atomic():
+                    objet = form.save()
+                    tracer("creation", objet, utilisateur=request.user,
+                           doublon_signale=bool(doublons))
+                    if apres:
+                        apres(objet, form)
+                messages.success(request,
+                                 "Créé : complétez la fiche, chaque champ s'enregistre seul.")
+                return redirect(url_fiche(objet))
     return render(request, "referentiels/creation.html", {
         "titre": titre, "form": form, "doublons": doublons, "aide": gabarit_aide,
+        "fenetre": contexte_fenetre,
     })
 
 
@@ -366,7 +530,28 @@ def creer_patient(request):
     if lieu.isdigit():
         initial["lieu_de_vie"] = int(lieu)
     form = CreationPatientForm(request.POST or None, initial=initial)
-    return _creation(request, form, titre="Nouveau patient")
+
+    def fenetre(form):
+        """Lieu de vie à plusieurs entités : la création attend le choix (D12)."""
+        lieu_ = form.cleaned_data["lieu_de_vie"]
+        entites = entites_a_choisir(form.instance, lieu_)
+        if not entites:
+            return None
+        entite = entite_postee(request.POST, lieu_)
+        if entite is not None:
+            form.instance.entite_facturation = entite
+            return None
+        return fenetre_entite(
+            patient_designation=form.instance.reference, lieu=lieu_, entites=entites,
+            action=request.get_full_path(), champs=champs_a_reposter(request.POST),
+            annuler_fermer=True, annuler_libelle="Revenir au formulaire sans créer")
+
+    def apres(objet, form):
+        if objet.entite_facturation_id is not None:
+            tracer("patient_entite", objet, utilisateur=request.user,
+                   entite=objet.entite_facturation_id)
+
+    return _creation(request, form, titre="Nouveau patient", fenetre=fenetre, apres=apres)
 
 
 def creer_contact(request):
@@ -540,6 +725,11 @@ def _contexte_patient(patient: Patient, **extra) -> dict:
             auto_id="nouveau-contact-%s"),
         "historique": historique_patient(patient),
         "dossier_patient": patient,
+        "notaire": patient.notaire() if patient.est_decede else None,
+        "form_notaire": extra.pop("form_notaire", None) or CreationNotaireForm(
+            auto_id="nouveau-notaire-%s"),
+        # Lieu de vie à plusieurs entités sans rattachement : choix forcé (D12).
+        "fenetre": fenetre_entite_du_patient(patient, url_fiche(patient), sur_la_fiche=True),
         **extra,
     }
 
@@ -548,6 +738,40 @@ def patient(request, pk: int):
     objet = get_object_or_404(Patient.objects.select_related(
         "lieu_de_vie", "medecin_traitant", "prescripteur_habituel", "entite_facturation"), pk=pk)
     return render(request, "referentiels/patient.html", _contexte_patient(objet))
+
+
+# --- Succession : notaire d'un patient décédé (décision D45) --------------------------------
+
+@require_POST
+def creer_notaire(request, pk: int):
+    """Création rapide d'un contact de type notaire, lié au patient décédé avec le rôle
+    « notaire (succession) »."""
+    objet = get_object_or_404(Patient, pk=pk)
+    retour = url_fiche(objet) + "#succession"
+    if _refuser_si_archive(request, objet):
+        return redirect(retour)
+    if not objet.est_decede:
+        messages.error(request, "Le notaire se renseigne seulement pour un patient décédé.")
+        return redirect(url_fiche(objet))
+    form = CreationNotaireForm(request.POST, auto_id="nouveau-notaire-%s")
+    if form.is_valid():
+        doublons = list(doublons_probables(form.instance)[:10])
+        if not doublons or request.POST.get("creer_quand_meme") == "1":
+            with transaction.atomic():
+                contact = form.save()
+                tracer("creation", contact, utilisateur=request.user,
+                       doublon_signale=bool(doublons))
+                _lier(request, objet, contact, RoleContact.NOTAIRE)
+            return redirect(retour)
+        return render(request, "referentiels/creation.html", {
+            "titre": "Nouveau notaire (succession)", "form": form, "doublons": doublons,
+            "action": reverse("referentiels:creer_notaire", args=[objet.pk]),
+            "lier_action": reverse("referentiels:lier_contact", args=[objet.pk]),
+            "lier_valeurs": {"role": RoleContact.NOTAIRE},
+            "dossier_patient": objet,
+        })
+    return render(request, "referentiels/patient.html",
+                  _contexte_patient(objet, form_notaire=form), status=422)
 
 
 def exporter_patient(request, pk: int):
@@ -757,6 +981,95 @@ def annuaire_reprendre(request, pk: int):
     return redirect(retour)
 
 
+# --- Ordre des moyens de contact d'un médecin (décision D22) -------------------------------
+
+#: Les quatre moyens proposés, et l'ordre par défaut si les paramètres sont indisponibles.
+CANAUX_ORDONNABLES = (Canal.EMAIL, Canal.APICRYPT, Canal.MSSANTE, Canal.COURRIER)
+LIBELLES_CANAUX = {Canal.EMAIL: "E-mail", Canal.APICRYPT: "Apicrypt (messagerie sécurisée)",
+                   Canal.MSSANTE: "MSSanté (messagerie sécurisée)",
+                   Canal.COURRIER: "Courrier postal"}
+
+
+def ordre_canaux_par_defaut() -> list[str]:
+    """Ordre par défaut des paramètres des ordonnances (lecture seule), complété des
+    moyens qu'il ne cite pas ; e-mail, Apicrypt, MSSanté, courrier s'il est indisponible."""
+    valeurs = [c.value for c in CANAUX_ORDONNABLES]
+    from django.db import DatabaseError
+
+    try:
+        from apps.ordonnances.models import ParametresOrdonnances
+
+        parametres = list(ParametresOrdonnances.charger().ordre_canaux or [])
+    except (ImportError, DatabaseError, AttributeError, TypeError):
+        # Paramètres absents ou illisibles : l'ordre de la décision D22.
+        logger.warning("ordre_canaux_par_defaut indisponible")
+        parametres = []
+    ordre = [c for c in parametres if c in valeurs]
+    return ordre + [c for c in valeurs if c not in ordre]
+
+
+def _adresse_du_canal(contact: Contact, canal: str) -> str:
+    if canal == Canal.EMAIL:
+        return contact.email
+    if canal == Canal.APICRYPT:
+        return contact.adresse_apicrypt
+    if canal == Canal.MSSANTE:
+        return contact.adresse_mssante
+    if canal == Canal.COURRIER and contact.a_adresse_postale:
+        rue = " ".join(p for p in (contact.adresse_numero, contact.adresse_rue) if p)
+        return ", ".join(p for p in (rue, contact.adresse_complement,
+                                     f"{contact.code_postal} {contact.ville}") if p)
+    return ""
+
+
+def ordre_canaux_du_contact(contact: Contact) -> list[str]:
+    """Les quatre moyens, dans l'ordre propre au contact (puis l'ordre par défaut)."""
+    valeurs = {c.value for c in CANAUX_ORDONNABLES}
+    return [c for c in contact.canaux_ordonnes(ordre_canaux_par_defaut()) if c in valeurs]
+
+
+def lignes_ordre_canaux(contact: Contact) -> list[dict]:
+    return [{"canal": canal, "libelle": LIBELLES_CANAUX[Canal(canal)],
+             "adresse": _adresse_du_canal(contact, canal)}
+            for canal in ordre_canaux_du_contact(contact)]
+
+
+@require_POST
+def ordre_canaux(request, pk: int):
+    """« Monter » / « Descendre » un moyen de contact, ou revenir à l'ordre par défaut.
+    Chaque changement est enregistré et tracé au journal (codes des moyens seulement)."""
+    objet = get_object_or_404(Contact, pk=pk)
+    retour = url_fiche(objet) + "#ordre-canaux"
+    if _refuser_si_archive(request, objet):
+        return redirect(retour)
+    if request.POST.get("defaut") == "1":
+        with transaction.atomic():
+            # L'ancien « canal préféré » (champ conservé en base, retiré de l'écran) placerait
+            # encore son moyen en tête : il est vidé avec l'ordre propre.
+            objet.ordre_canaux = []
+            objet.canal_prefere = Canal.NON_PRECISE
+            objet.save(update_fields=["ordre_canaux", "canal_prefere", "modifie_le"])
+            tracer("ordre_canaux", objet, utilisateur=request.user, ordre="defaut")
+        messages.success(request, "Ordre par défaut rétabli.")
+        return redirect(retour)
+    ordre = ordre_canaux_du_contact(objet)
+    canal, sens = request.POST.get("canal", ""), request.POST.get("sens", "")
+    if canal not in ordre or sens not in ("monter", "descendre"):
+        messages.error(request, "Choix de moyen de contact inconnu.")
+        return redirect(retour)
+    i = ordre.index(canal)
+    j = i - 1 if sens == "monter" else i + 1
+    if 0 <= j < len(ordre):
+        ordre[i], ordre[j] = ordre[j], ordre[i]
+        with transaction.atomic():
+            objet.ordre_canaux = ordre
+            objet.save(update_fields=["ordre_canaux", "modifie_le"])
+            tracer("ordre_canaux", objet, utilisateur=request.user, ordre=ordre)
+        messages.success(request, f"{LIBELLES_CANAUX[Canal(canal)]} : "
+                                  f"{'monté' if sens == 'monter' else 'descendu'} d'un rang.")
+    return redirect(retour)
+
+
 def contact(request, pk: int):
     objet = get_object_or_404(Contact, pk=pk)
     liens = (objet.liens_patients.select_related("patient")
@@ -768,6 +1081,8 @@ def contact(request, pk: int):
         "contact": objet,
         "est_medecin": est_medecin,
         "annuaire": _contexte_annuaire(request, objet) if est_medecin else None,
+        "ordre_canaux": lignes_ordre_canaux(objet) if est_medecin else None,
+        "ordre_propre": bool(objet.ordre_canaux or objet.canal_prefere),
         "rattachements": objet.rattachements.select_related("lieu", "contact").order_by("lieu__nom_affichage"),
         "liens": liens,
         "suivis": suivis,
@@ -782,14 +1097,17 @@ def chercher_contacts(request):
     un lieu (`pour=lieu`)."""
     pour = request.GET.get("pour")
     cible = request.GET.get("cible", "")
-    if pour not in ("patient", "lieu") or not cible.isdigit():
+    if pour not in ("patient", "lieu", "notaire") or not cible.isdigit():
         raise Http404("Recherche sans destination.")
     q = request.GET.get("q", "").strip()[:100]
     resultats = []
     if _jetons(q):
-        resultats = list(_filtrer_contacts(Contact.objects.actifs(), q)
-                         .order_by("nom", "prenom", "pk")[:20])
-    if pour == "patient":
+        qs = _filtrer_contacts(Contact.objects.actifs(), q)
+        if pour == "notaire":
+            # DÉCISION PROVISOIRE : seuls les contacts de type « notaire » sont proposés.
+            qs = qs.filter(type=TypeContact.NOTAIRE)
+        resultats = list(qs.order_by("nom", "prenom", "pk")[:20])
+    if pour in ("patient", "notaire"):
         action = reverse("referentiels:lier_contact", args=[int(cible)])
     else:
         action = reverse("referentiels:rattacher_contact", args=[int(cible)])

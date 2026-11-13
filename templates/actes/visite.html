@@ -14,4 +14,8 @@
     {% endfor %}
   </div>
   {% include "actes/_ajout_acte.html" %}
+  {% if fenetre %}
+    {% include "referentiels/_zone_fenetre.html" %}
+    {% include "referentiels/_script_fenetre.html" %}
+  {% endif %}
 {% endblock %}

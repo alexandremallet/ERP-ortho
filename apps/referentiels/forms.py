@@ -3,7 +3,7 @@ fiche en ligne) et détection des doublons probables."""
 from django import forms
 from django.db.models import Q
 
-from .models import Contact, EntiteFacturation, Lieu, Patient, RoleContact
+from .models import Contact, EntiteFacturation, Lieu, Patient, RoleContact, TypeContact
 from .normalisation import cle
 
 
@@ -38,6 +38,21 @@ class CreationContactForm(_Tactile, forms.ModelForm):
     class Meta:
         model = Contact
         fields = ["nom", "prenom", "type"]
+
+
+class CreationNotaireForm(_Tactile, forms.ModelForm):
+    """Création rapide du notaire chargé de la succession, depuis la fiche d'un patient
+    décédé (décision D45) : le type « notaire » est posé d'office."""
+
+    class Meta:
+        model = Contact
+        fields = ["nom", "prenom", "email", "telephone_fixe"]
+        labels = {"nom": "Nom du notaire ou de l'étude", "prenom": "Prénom (facultatif)",
+                  "email": "E-mail (facultatif)", "telephone_fixe": "Téléphone (facultatif)"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.instance.type = TypeContact.NOTAIRE
 
 
 class CreationContactLieForm(CreationContactForm):
@@ -77,6 +92,51 @@ class EntiteForm(_Tactile, forms.ModelForm):
                 lieu=self.lieu, nom__iexact=nom).exists():
             raise forms.ValidationError("Ce lieu porte déjà une entité de ce nom.")
         return nom
+
+
+# --- Entité de facturation d'un patient (décision D12) --------------------------------
+
+def entites_actives(lieu) -> list:
+    """Entités de facturation actives du lieu, par nom."""
+    return list(EntiteFacturation.objects.filter(lieu=lieu, archive_le__isnull=True)
+                .order_by("nom", "pk"))
+
+
+def entites_a_choisir(patient, lieu=None) -> list:
+    """Entités entre lesquelles il faut choisir pour ce patient dans ce lieu (D12).
+
+    Vide si le lieu porte zéro ou une entité active, ou si le patient est déjà rattaché à
+    une entité active de ce lieu. ``lieu`` : par défaut, le lieu de vie du patient.
+    """
+    lieu = lieu if lieu is not None else patient.lieu_de_vie
+    entites = entites_actives(lieu)
+    if len(entites) < 2:
+        return []
+    if patient.entite_facturation_id is not None and any(
+            e.pk == patient.entite_facturation_id for e in entites):
+        return []
+    return entites
+
+
+def question_entite(lieu, entites, designation: str) -> str:
+    """« Résidence X facture séparément : EHPAD, SMR. À laquelle rattacher DUPONT Jeanne ? »"""
+    noms = ", ".join(e.nom for e in entites)
+    return f"{lieu} facture séparément : {noms}. À laquelle rattacher {designation} ?"
+
+
+def entite_postee(donnees, lieu):
+    """Entité active du lieu choisie dans la fenêtre (champ « entite »), ou None."""
+    valeur = str(donnees.get("entite") or "").strip()
+    if not valeur.isdigit() or lieu is None:
+        return None
+    return EntiteFacturation.objects.filter(pk=int(valeur), lieu=lieu,
+                                            archive_le__isnull=True).first()
+
+
+def champs_a_reposter(donnees, exclus=("csrfmiddlewaretoken", "entite")) -> list[tuple[str, str]]:
+    """Saisie à renvoyer telle quelle avec le choix de la fenêtre (champs cachés)."""
+    return [(nom, valeur) for nom in donnees if nom not in exclus
+            for valeur in donnees.getlist(nom)]
 
 
 # --- Doublons probables ---------------------------------------------------------------

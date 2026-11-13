@@ -23,6 +23,9 @@
   <section class="groupe-champs">
     <h2>Ordonnance</h2>
     <p>{% if url_ordonnance %}<a class="badge {{ etat_classe }}" href="{{ url_ordonnance }}">{{ etat_libelle }}</a>{% else %}<span class="badge {{ etat_classe }}">{{ etat_libelle }}</span>{% endif %}</p>
+    {% if rattachement_auto %}
+      <p class="rappel" id="ordonnance-rattachee-auto">Ordonnance rattachée automatiquement le {{ rattachement_auto.horodatage|date:"d/m/Y à H:i" }} : elle a été importée pour ce patient depuis l'écran des ordonnances{% if rattachement_auto.detail.remplace %}, et remplace l'ordonnance précédente{% endif %}.</p>
+    {% endif %}
     {% if ordonnance %}
       {% if etat == "a_controler" %}
         <p class="actions-ligne"><a class="bouton bouton-principal bouton-grand" href="{{ url_ordonnance }}">Contrôler cette ordonnance</a>
@@ -56,7 +59,7 @@
           <label class="libelle" for="recherche-patient">Rechercher un patient de {{ demande.lieu }}</label>
           <input type="search" id="recherche-patient" autocomplete="off" placeholder="Nom ou prénom" name="q"
                  hx-get="{% url 'actes:demande_patients' %}" hx-trigger="input changed delay:250ms, search"
-                 hx-vals='{"lieu": "{{ demande.lieu_id }}"}' hx-include="#bloc-patient [name='patient']:checked"
+                 hx-vals='{"lieu": "{{ demande.lieu_id }}"}' hx-include="#recherche-patient, #bloc-patient [name='patient']"
                  hx-target="#choix-patients" hx-swap="outerHTML">
         </div>
         {% include "actes/_demande_patients.html" %}
@@ -126,5 +129,9 @@
         <button type="submit" class="bouton">Annuler cette demande</button>
       </form>
     </details>
+  {% endif %}
+  {% if fenetre %}
+    {% include "referentiels/_zone_fenetre.html" %}
+    {% include "referentiels/_script_fenetre.html" %}
   {% endif %}
 {% endblock %}

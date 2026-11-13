@@ -252,6 +252,27 @@ class Visite(SansSuppression):
     mention_a_domicile_a_demander = models.BooleanField(
         "mention « à domicile » à demander", default=False, editable=False
     )
+    # Décision D10 : tous les actes réalisés attendent leur ordonnance (circuit E) ;
+    # aucun ne porte le déplacement pour l'instant, il sera attribué dès qu'un acte sort
+    # de l'attente (au recalcul suivant).
+    deplacement_en_attente = models.BooleanField(
+        "déplacement en attente (tous les actes attendent leur ordonnance)",
+        default=False, editable=False,
+    )
+    # Acte qui porte le déplacement OU le portera dès que son attente sera levée : même
+    # choix que ``acte_porteur`` sans tenir compte de l'attente (circuit E). Sert à la
+    # règle « à domicile » du contrôle des ordonnances (§7, règle 4), qui ne doit pas
+    # dépendre du circuit (sinon le contrôle et le choix du porteur se renverraient la
+    # balle). # DÉCISION PROVISOIRE (question posée à l'utilisateur, voir compte rendu).
+    acte_porteur_prevu = models.ForeignKey(
+        "Acte",
+        on_delete=models.PROTECT,
+        related_name="+",
+        null=True,
+        blank=True,
+        editable=False,
+        verbose_name="acte qui porte ou portera le déplacement",
+    )
 
     class Meta:
         verbose_name = "visite"
@@ -391,6 +412,11 @@ class Acte(SansSuppression):
     )
     bascule_payeur_decidee = models.BooleanField(
         "facturation totale au payeur décidée", default=False
+    )
+    # Décision D11 : case cochée à la main pour choisir l'acte qui porte le déplacement de
+    # la visite. Une seule par visite (``services.enregistrer_acte`` décoche les autres).
+    deplacement_choisi = models.BooleanField(
+        "Facturer le déplacement (IK/IF) sur ce patient", default=False
     )
     ordre_saisie = models.PositiveIntegerField("rang dans la visite", null=True, blank=True)
 

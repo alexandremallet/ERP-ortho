@@ -46,6 +46,8 @@
     </section>
   </div>
 
+  {% include "referentiels/_succession.html" %}
+
   <section class="groupe-champs" id="contacts">
     <h2>Contacts du patient</h2>
     {% if liens %}
@@ -114,4 +116,6 @@
       <p class="vide">Aucun élément pour l'instant : actes, factures et courriers s'afficheront ici.</p>
     {% endif %}
   </section>
+  {% include "referentiels/_zone_fenetre.html" %}
+  {% include "referentiels/_script_fenetre.html" %}
 {% endblock %}

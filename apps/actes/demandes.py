@@ -18,6 +18,7 @@ Règles tenues ici :
 from __future__ import annotations
 
 import logging
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -266,10 +267,15 @@ def importer_ordonnance(demande: Demande, contenu: bytes, *, extension: str,
                               "ordonnances.")
     nom = f"ordonnance-{horloge.aujourdhui():%Y-%m-%d}{extension}"
     with transaction.atomic():
-        ordonnance = services_ordonnances.importer_ordonnance(
-            contenu, nom=nom, patient=demande.patient,
-            prescripteur=prescripteur_par_defaut(demande.patient), utilisateur=utilisateur,
-        )
+        # Rattachement d'office suspendu : cette ordonnance va à CETTE demande.
+        jeton = _RATTACHEMENT_SUSPENDU.set(True)
+        try:
+            ordonnance = services_ordonnances.importer_ordonnance(
+                contenu, nom=nom, patient=demande.patient,
+                prescripteur=prescripteur_par_defaut(demande.patient), utilisateur=utilisateur,
+            )
+        finally:
+            _RATTACHEMENT_SUSPENDU.reset(jeton)
         if demande.nomenclature_prevue_id is not None:
             ordonnance.nomenclature_prevue_id = demande.nomenclature_prevue_id
             ordonnance.save(update_fields=["nomenclature_prevue", "modifie_le"])
@@ -277,6 +283,58 @@ def importer_ordonnance(demande: Demande, contenu: bytes, *, extension: str,
         demande.save(update_fields=["ordonnance", "modifie_le"])
         tracer("demande_ordonnance", demande, utilisateur=utilisateur, ordonnance=ordonnance.pk)
     return ordonnance
+
+
+# --- Rattachement d'office d'une ordonnance importée (décision D24) ----------------------
+
+ACTION_RATTACHEMENT_AUTO = "demande_ordonnance_auto"
+_RATTACHEMENT_SUSPENDU: ContextVar[bool] = ContextVar("rattachement_suspendu", default=False)
+
+
+def rattacher_ordonnance_d_office(ordonnance) -> Demande | None:
+    """Une ordonnance importée pour un patient va d'office à sa demande de bilan ouverte
+    (à planifier ou planifiée) qui n'a pas encore d'ordonnance, la plus ancienne d'abord.
+    Une ordonnance qui en remplace une autre prend sa place sur les demandes ouvertes qui
+    portaient l'ancienne. Jamais une demande réalisée ou annulée. Idempotente : une
+    ordonnance déjà portée par une demande ne bouge plus. Rend la demande modifiée.
+
+    Appelée par le receveur ``post_save`` d'``Ordonnance`` (``apps.actes.signals``), à la
+    création ; journal : identifiants seulement.
+    """
+    if _RATTACHEMENT_SUSPENDU.get() or ordonnance.patient_id is None:
+        return None
+    ouvertes = (StatutDemande.A_PLANIFIER, StatutDemande.PLANIFIEE)
+    with transaction.atomic():
+        if Demande.objects.filter(ordonnance_id=ordonnance.pk).exists():
+            return None
+        if ordonnance.remplace_id is not None:
+            remplacees = list(Demande.objects.select_for_update().filter(
+                ordonnance_id=ordonnance.remplace_id, statut__in=ouvertes,
+                patient_id=ordonnance.patient_id).order_by("date", "pk"))
+            for demande in remplacees:
+                demande.ordonnance_id = ordonnance.pk
+                demande.save(update_fields=["ordonnance", "modifie_le"])
+                tracer(ACTION_RATTACHEMENT_AUTO, demande, ordonnance=ordonnance.pk,
+                       remplace=ordonnance.remplace_id)
+            if remplacees:
+                logger.info("demande_ordonnance_auto demande=%s ordonnance=%s",
+                            remplacees[0].pk, ordonnance.pk)
+                return remplacees[0]
+        demande = (Demande.objects.select_for_update()
+                   .filter(patient_id=ordonnance.patient_id, statut__in=ouvertes,
+                           ordonnance__isnull=True)
+                   .order_by("date", "pk").first())
+        if demande is None:
+            return None
+        demande.ordonnance_id = ordonnance.pk
+        demande.save(update_fields=["ordonnance", "modifie_le"])
+        tracer(ACTION_RATTACHEMENT_AUTO, demande, ordonnance=ordonnance.pk, remplace=None)
+        if demande.nomenclature_prevue_id is not None and ordonnance.nomenclature_prevue_id is None:
+            # Même pré-remplissage qu'à l'import depuis la demande : l'acte prévu.
+            type(ordonnance).objects.filter(pk=ordonnance.pk).update(
+                nomenclature_prevue_id=demande.nomenclature_prevue_id)
+    logger.info("demande_ordonnance_auto demande=%s ordonnance=%s", demande.pk, ordonnance.pk)
+    return demande
 
 
 def identifier_patient(demande: Demande, patient: Patient, utilisateur=None) -> Demande:

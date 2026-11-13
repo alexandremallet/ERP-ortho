@@ -42,6 +42,7 @@ CHAMPS_ACTE = (
     "ald_en_rapport_declare",
     "date_sortie_hospitalisation",
     "realisation",
+    "deplacement_choisi",
 )
 
 # Choix courts affichés en boutons côte à côte, plus faciles au doigt qu'une liste.
@@ -64,9 +65,14 @@ LIBELLES = {
     "ald_en_rapport_declare": "Soin en rapport avec l'ALD (accès direct)",
     "date_sortie_hospitalisation": "Sortie d'hospitalisation",
     "realisation": "Réalisation",
+    "deplacement_choisi": "Facturer le déplacement (IK/IF) sur ce patient",
 }
 
 AIDES = {
+    "deplacement_choisi": (
+        "Un seul patient par visite porte le déplacement (indemnité forfaitaire et "
+        "kilomètres) ; sans case cochée, l'application le choisit seule."
+    ),
     "date": "Changer la date fait passer l'acte à la visite du même lieu à cette date.",
     "ald_en_rapport_declare": "À préciser seulement si la fiche patient indique une ALD.",
     "date_sortie_hospitalisation": "Ouvre droit à l'IFS pendant la durée fixée par la grille.",
@@ -181,10 +187,11 @@ def id_bloc_champ(acte: Acte, nom: str) -> str:
 
 
 def rendre_champ_acte(acte: Acte, nom: str, *, form=None, etat: str = "", erreurs=(),
-                      persistant: Acte | None = None) -> str:
+                      persistant: Acte | None = None, oob: bool = False) -> str:
     """Fragment HTML d'un champ d'acte (gabarit du socle ``socle/_champ.html``).
 
     ``persistant`` : l'acte tel qu'en base quand ``acte`` porte une saisie refusée.
+    ``oob`` : rendu hors bande (``hx-swap-oob``), pour un champ d'un autre acte.
     """
     reference = persistant or acte
     form = form or formulaire_champ(acte, nom)
@@ -218,7 +225,10 @@ def rendre_champ_acte(acte: Acte, nom: str, *, form=None, etat: str = "", erreur
         "etat": etat,
         "erreurs": erreurs,
     }
-    return mark_safe(render_to_string("socle/_champ.html", contexte))
+    html = render_to_string("socle/_champ.html", contexte)
+    if oob:
+        html = html.replace('<div class="champ', '<div hx-swap-oob="true" class="champ', 1)
+    return mark_safe(html)
 
 
 # --- Note de séance (confidentielle) -----------------------------------------------

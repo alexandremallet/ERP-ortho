@@ -30,7 +30,9 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.documents import envois
 from apps.documents.models import Envoi, StatutEnvoi
+from apps.referentiels.forms import champs_a_reposter, entite_postee
 from apps.referentiels.models import Lieu, Patient, TypeLieu
+from apps.referentiels.views import fenetre_entite, fenetre_entite_du_patient, rattacher_entite
 from apps.socle import horloge
 from apps.socle.avertissements import Avertissement
 from apps.socle.journal import tracer
@@ -55,7 +57,16 @@ from .models import (
     TarifActe,
     Visite,
 )
-from .services import CODE_ACTE_FIGE, MESSAGE_ACTE_FIGE, enregistrer_acte, total_visite, visite_pour
+from .services import (
+    CODE_ACTE_FIGE,
+    CODE_ENTITE_A_CHOISIR,
+    MESSAGE_ACTE_FIGE,
+    deplacement_a_venir,
+    enregistrer_acte,
+    entites_a_choisir,
+    total_visite,
+    visite_pour,
+)
 
 logger = logging.getLogger("ortho.actes")
 
@@ -179,6 +190,7 @@ def _contexte_visite(visite: Visite) -> dict:
         "actes": actes,
         "porteur": porteur,
         "total": total_visite(visite),
+        "deplacement_a_venir": deplacement_a_venir(visite),
         "alertes": _alertes_visite(visite),
         "url_lieu": _url_ou_vide("referentiels:lieu", visite.lieu.pk),
     }
@@ -194,7 +206,7 @@ def _patients_de(visite: Visite, recherche: str = ""):
     return list(qs[:PATIENTS_AFFICHES]), total
 
 
-def _rendre_visite(request, visite: Visite, form_acte, status=200):
+def _rendre_visite(request, visite: Visite, form_acte, status=200, fenetre=None):
     contexte = _contexte_visite(visite)
     patients, nb_patients = _patients_de(contexte["visite"])
     selection = form_acte["patient"].value() if form_acte.is_bound else None
@@ -205,9 +217,34 @@ def _rendre_visite(request, visite: Visite, form_acte, status=200):
         "patient_choisi": str(selection or ""),
         "url_creer_patient": _url_ou_vide("referentiels:creer_patient"),
         "page_actes": "visite",
+        "fenetre": fenetre,
         **_contexte_demandes_visite(contexte["visite"]),
     })
     return render(request, "actes/visite.html", contexte, status=status)
+
+
+def _fenetre_entite_acte(request, patient: Patient, entites, action: str, retour: str) -> dict:
+    """Fenêtre de choix obligatoire avant d'ajouter un acte (décision D12) : la saisie est
+    renvoyée telle quelle avec l'entité choisie ; « Annuler » abandonne l'ajout."""
+    return fenetre_entite(
+        patient_designation=patient.reference, lieu=patient.lieu_de_vie, entites=entites,
+        action=action, champs=champs_a_reposter(request.POST), annuler_url=retour,
+        annuler_libelle="Annuler l'ajout de l'acte")
+
+
+def _entite_avant_acte(request, patient: Patient):
+    """(entité choisie à enregistrer, entités à proposer) pour un nouvel acte (D12).
+
+    Rien à demander : (None, []). Choix posté et valide : (entité, []). Sinon : (None,
+    entités) et la fenêtre doit s'ouvrir.
+    """
+    entites = entites_a_choisir(patient)
+    if not entites:
+        return None, []
+    entite = entite_postee(request.POST, patient.lieu_de_vie)
+    if entite is not None:
+        return entite, []
+    return None, entites
 
 
 @require_GET
@@ -237,6 +274,13 @@ def ajouter_acte(request, pk):
         return _rendre_visite(request, visite, form, status=422)
     donnees = form.cleaned_data
     patient = donnees["patient"]
+    retour = reverse("actes:visite", args=[visite.pk])
+    entite, a_proposer = _entite_avant_acte(request, patient)
+    if a_proposer:
+        # L'acte n'est pas créé : la fenêtre demande d'abord l'entité (décision D12).
+        return _rendre_visite(request, visite, form, fenetre=_fenetre_entite_acte(
+            request, patient, a_proposer, reverse("actes:ajouter_acte", args=[visite.pk]),
+            retour))
     acte = Acte(
         patient=patient,
         date=visite.date,
@@ -247,6 +291,8 @@ def ajouter_acte(request, pk):
     )
     try:
         with transaction.atomic():
+            if entite is not None:
+                rattacher_entite(patient, entite, request.user)
             acte = enregistrer_acte(acte)
             tracer("acte_saisi", acte, utilisateur=request.user, visite=visite.pk,
                    circuit=acte.circuit)
@@ -280,6 +326,11 @@ def _fragments_hors_bande(acte: Acte, champ: str) -> list[str]:
         morceaux.append(
             render_to_string("actes/_acte_resultats.html", {"acte": autre, "oob": True})
         )
+        morceaux.append(render_to_string("actes/_acte_deplacement.html", {
+            "acte": autre, "porteur": contexte["porteur"], "oob": True}))
+        if champ == "deplacement_choisi" and autre.pk != acte.pk:
+            # Cocher un acte décoche les autres de la visite : leurs interrupteurs suivent.
+            morceaux.append(f.rendre_champ_acte(autre, "deplacement_choisi", oob=True))
         if autre.pk == acte.pk:
             morceaux.append(
                 render_to_string("actes/_acte_calculs.html", {"acte": autre, "oob": True})
@@ -309,6 +360,7 @@ def champ_acte(request, pk, champ):
         return HttpResponse(html, status=409)
 
     circuit_avant, visite_avant = acte.circuit, acte.visite_id
+    porteur_avant = acte.visite.acte_porteur_id
     form = f.formulaire_champ(acte, champ, data=request.POST)
     if not form.is_valid():
         html = f.rendre_champ_acte(acte, champ, form=form, etat="erreur", persistant=_relire(pk))
@@ -323,6 +375,11 @@ def champ_acte(request, pk, champ):
             if acte.circuit != circuit_avant:
                 tracer("circuit_acte", acte, utilisateur=request.user,
                        de=circuit_avant, vers=acte.circuit)
+            visite_apres = Visite.objects.get(pk=acte.visite_id)
+            if acte.visite_id == visite_avant and visite_apres.acte_porteur_id != porteur_avant:
+                tracer("deplacement_porteur", visite_apres, utilisateur=request.user,
+                       de=porteur_avant, vers=visite_apres.acte_porteur_id,
+                       en_attente=visite_apres.deplacement_en_attente)
     except ValidationError as erreur:
         status = 409 if getattr(erreur, "code", None) == CODE_ACTE_FIGE else 422
         return _refus(pk, champ, request.POST, erreur.messages, status)
@@ -352,9 +409,14 @@ def acte(request, pk):
     journal = Journal.objects.filter(objet_type="actes.acte", objet_id=acte.pk).select_related(
         "utilisateur"
     )[:50]
+    porteur = None
+    if acte.visite.acte_porteur_id is not None:
+        porteur = Acte.objects.select_related("patient").filter(
+            pk=acte.visite.acte_porteur_id).first()
     return render(request, "actes/acte.html", {
         "acte": acte,
         "visite": acte.visite,
+        "porteur": porteur,
         "journal": journal,
         "notes": list(acte.notes_seance.all()),
         "page_actes": "acte",
@@ -717,6 +779,15 @@ def _contexte_demande(demande: Demande, **extra) -> dict:
         "form_deplacer": extra.pop("form_deplacer", None) or f.DeplacerDemandeForm(),
         "taches": Tache.objects.filter(cle=dem.cle_tache(demande),
                                        statut=Tache.Statut.A_FAIRE),
+        "rattachement_auto": (
+            Journal.objects.filter(action=dem.ACTION_RATTACHEMENT_AUTO,
+                                   objet_type=Demande._meta.label_lower, objet_id=demande.pk)
+            .order_by("-horodatage", "-pk").first()
+            if demande.ordonnance_id else None),
+        # Patient sans entité dans un lieu qui en facture plusieurs : choix forcé (D12).
+        "fenetre": (fenetre_entite_du_patient(demande.patient,
+                                              reverse("actes:demande", args=[demande.pk]))
+                    if demande.patient_id and demande.ouverte else None),
         **extra,
     }
     if demande.patient_id is None and lieu is not None:
@@ -853,8 +924,21 @@ def creer_acte_demande(request, pk):
     objet = _relire_demande(pk)
     retour = (reverse("actes:visite", args=[objet.visite_id]) if objet.visite_id
               else reverse("actes:demande", args=[objet.pk]))
+    entite, a_proposer = (None, [])
+    if objet.patient is not None and objet.statut == StatutDemande.PLANIFIEE and objet.visite_id:
+        entite, a_proposer = _entite_avant_acte(request, objet.patient)
+    if a_proposer:
+        # L'acte n'est pas créé : la fenêtre demande d'abord l'entité (décision D12).
+        visite = Visite.objects.select_related("lieu").get(pk=objet.visite_id)
+        fenetre = _fenetre_entite_acte(request, objet.patient, a_proposer,
+                                       reverse("actes:creer_acte_demande", args=[objet.pk]),
+                                       retour)
+        return _rendre_visite(request, visite, f.AjoutActeForm(visite), fenetre=fenetre)
     try:
-        acte = dem.creer_acte(objet, request.user)
+        with transaction.atomic():
+            if entite is not None:
+                rattacher_entite(objet.patient, entite, request.user)
+            acte = dem.creer_acte(objet, request.user)
     except dem.DemandeInvalide as erreur:
         messages.error(request, str(erreur))
         return redirect(retour)

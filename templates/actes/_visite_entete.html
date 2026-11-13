@@ -1,13 +1,21 @@
-{% load actes_ecrans %}<header class="visite-entete" id="visite-entete" data-porteur="{{ visite.acte_porteur_id|default_if_none:'' }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+{% load actes_ecrans %}<header class="visite-entete" id="visite-entete" data-porteur="{{ visite.acte_porteur_id|default_if_none:'' }}" data-deplacement-en-attente="{% if visite.deplacement_en_attente %}oui{% else %}non{% endif %}"{% if oob %} hx-swap-oob="true"{% endif %}>
   <h1>{{ visite.lieu }} <span class="date-visite">— {{ visite.date|date:"l j F Y" }}</span></h1>
   <dl class="faits">
     <div><dt>Distance aller-retour</dt>
       <dd>{% if visite.lieu.km_aller_retour is not None %}{{ visite.lieu.km_aller_retour }} km{% else %}<span class="a-renseigner">inconnue</span>{% endif %}
         {% if url_lieu %}<a class="lien-discret" href="{{ url_lieu }}">fiche du lieu</a>{% endif %}</dd></div>
     <div><dt>Déplacement</dt>
-      <dd>{% if porteur %}{{ porteur.type_if }} {{ porteur.indemnite_forfaitaire|euros }} + IK {{ porteur.indemnite_kilometrique|euros }}{% else %}aucun{% endif %}</dd></div>
+      <dd>{% if porteur %}{{ porteur.type_if }} {{ porteur.indemnite_forfaitaire|euros }} + IK {{ porteur.indemnite_kilometrique|euros }}{% elif visite.deplacement_en_attente %}<span class="a-renseigner">à venir{% if deplacement_a_venir is not None %} : {{ deplacement_a_venir|euros }}{% endif %}</span>{% else %}aucun{% endif %}</dd></div>
     <div><dt>Porté par</dt>
-      <dd>{% if porteur %}<a href="#acte-{{ porteur.pk }}">{{ porteur.patient.reference }}</a>{% else %}—{% endif %}</dd></div>
+      <dd class="porteur-deplacement">{% if porteur %}<a href="#acte-{{ porteur.pk }}">{{ porteur.patient.reference }}</a>
+        <span class="discret">{% if porteur.est_fige %}déjà facturé avec cet acte{% elif porteur.deplacement_choisi %}choisi par vous{% else %}choisi automatiquement{% endif %}</span>
+        {% elif visite.deplacement_en_attente %}<span class="a-renseigner">en attente : tous les actes attendent leur ordonnance</span>
+        {% else %}—{% endif %}</dd></div>
     <div class="fait-total"><dt>Total de la visite</dt><dd>{{ total|euros }}</dd></div>
   </dl>
+  {% if visite.deplacement_en_attente %}
+    <p class="aide">Le déplacement n'est pas encore compté dans le total{% if deplacement_a_venir is not None %} (déplacement à venir : {{ deplacement_a_venir|euros }}){% endif %} : il sera facturé sur le premier patient dont l'ordonnance sera en règle.</p>
+  {% elif porteur and not porteur.est_fige and not porteur.deplacement_choisi %}
+    <p class="aide">Pour le facturer sur un autre patient, cochez « Facturer le déplacement (IK/IF) sur ce patient » sur son acte.</p>
+  {% endif %}
 </header>

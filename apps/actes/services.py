@@ -10,6 +10,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Max
 
+from apps.referentiels.forms import entites_a_choisir
 from apps.referentiels.models import Lieu
 from apps.socle.horloge import maintenant
 from regles import circuits as regles_circuits
@@ -21,6 +22,7 @@ from .models import (
     CHAMPS_CALCULES,
     Acte,
     BasePriseEnCharge,
+    CircuitFacturation,
     EtatOrdonnance,
     GrilleTarifaire,
     Realisation,
@@ -34,6 +36,17 @@ SIGNAL_KM_INCONNU = "km_aller_retour_inconnu"
 # répondre 409 plutôt que 422.
 MESSAGE_ACTE_FIGE = "Acte déjà facturé : la correction passe par un avoir."
 CODE_ACTE_FIGE = "acte_fige"
+
+# Décision D12 : un site qui facture séparément plusieurs entités (EHPAD, SMR) exige de
+# savoir à laquelle le patient appartient avant tout nouvel acte. ``code`` permet aux
+# écrans d'ouvrir la fenêtre de choix au lieu d'afficher l'erreur.
+CODE_ENTITE_A_CHOISIR = "entite_a_choisir"
+
+
+def message_entite_a_choisir(patient, lieu: Lieu, entites) -> str:
+    noms = ", ".join(e.nom for e in entites)
+    return (f"{lieu} facture séparément : {noms}. Choisissez à laquelle rattacher "
+            f"{patient.reference} avant d'ajouter l'acte.")
 
 _ETAT_BASE_ORDONNANCE = {
     EtatOrdonnance.ABSENTE: regles_circuits.EtatBase.ORDONNANCE_ABSENTE,
@@ -91,8 +104,13 @@ def _valeurs_a_zero() -> dict:
     }
 
 
-def _valeurs_calculees(acte: Acte, grille: GrilleTarifaire, porte: bool, signalements: list) -> dict:
-    """Montants, déplacement, circuit et répartition d'un acte réalisé, par ``regles/``."""
+def _valeurs_calculees(acte: Acte, grille: GrilleTarifaire, porte: bool, signalements: list,
+                       resultat: regles_circuits.ResultatCircuit | None = None) -> dict:
+    """Montants, déplacement, circuit et répartition d'un acte réalisé, par ``regles/``.
+
+    ``resultat`` : circuit déjà déterminé (``recalculer_visite`` le calcule d'abord, il ne
+    dépend pas du déplacement).
+    """
     grille_regles = grille.vers_regles()
     tarif_acte = acte.tarif_applicable(grille)
     if tarif_acte is None:
@@ -133,7 +151,8 @@ def _valeurs_calculees(acte: Acte, grille: GrilleTarifaire, porte: bool, signale
             "km_aller_retour": km,
         }
 
-    resultat = regles_circuits.determiner_circuit(faits_de(acte))
+    if resultat is None:
+        resultat = regles_circuits.determiner_circuit(faits_de(acte))
     # DÉCISION PROVISOIRE — parts stockées sur l'acte : 100 % part obligatoire si le soin est en rapport avec
     # l'ALD (circuit C), sinon parts publiées par la grille (§4, §7 Tarifs, règle 3).
     parts = regles_tarifs.parts_acte(
@@ -190,8 +209,13 @@ def recalculer_visite(visite: Visite) -> tuple[str, ...]:
     (``SIGNAL_KM_INCONNU``) au lieu de lever une exception.
     # DÉCISION PROVISOIRE : rend un tuple de signalements (vide si rien à signaler)
     # plutôt que None, pour que le km inconnu remonte sans exception.
-    # DÉCISION PROVISOIRE : le porteur est choisi sans regarder le circuit des actes ;
-    # il peut tomber sur un acte en attente (E), dont rien n'est dû tant qu'il n'est pas tranché.
+
+    Ordre (décisions D10 et D11) : le circuit de chaque acte est calculé d'abord (il ne
+    dépend pas du déplacement) ; le porteur est ensuite choisi parmi les actes réalisés
+    qui ne sont pas en attente (circuit E), la case « Facturer le déplacement sur ce
+    patient » l'emportant ; les montants viennent en dernier. Si tous les actes réalisés
+    sont en attente, aucun ne porte le déplacement (``Visite.deplacement_en_attente``) ;
+    il revient dès qu'un acte sort de l'attente, au recalcul suivant.
     """
     signalements: list[str] = []
     with transaction.atomic():
@@ -202,7 +226,18 @@ def recalculer_visite(visite: Visite) -> tuple[str, ...]:
             .order_by("ordre_saisie", "pk")
         )
 
-        # Porteur du déplacement (§7 Déplacement, règles 1 et 2) : un acte figé qui le
+        # 1. Circuit de chaque acte réalisé non figé ; un acte figé garde le sien.
+        resultats: dict[int, regles_circuits.ResultatCircuit] = {}
+        for acte in actes:
+            if not acte.est_fige and acte.est_realise:
+                resultats[acte.pk] = regles_circuits.determiner_circuit(faits_de(acte))
+
+        def en_attente(acte: Acte) -> bool:
+            if acte.pk in resultats:
+                return resultats[acte.pk].circuit is regles_circuits.Circuit.E
+            return acte.circuit == CircuitFacturation.E
+
+        # 2. Porteur du déplacement (§7 Déplacement, règles 1 et 2) : un acte figé qui le
         # porte déjà le garde ; sinon le choix se fait parmi les actes réalisés non figés.
         # DÉCISION PROVISOIRE : avec un porteur figé, la mention « à domicile » n'est à
         # demander que si ce porteur ne l'a pas.
@@ -210,19 +245,32 @@ def recalculer_visite(visite: Visite) -> tuple[str, ...]:
         if figes_porteurs:
             candidats = figes_porteurs[:1]
             realise = {a.pk: True for a in candidats}
+            attente = {a.pk: False for a in candidats}
+            choisi = {a.pk: False for a in candidats}
         else:
             candidats = actes
             realise = {a.pk: a.est_realise and not a.est_fige for a in actes}
-        choix = regles_deplacement.choisir_acte_porteur(
-            regles_deplacement.ActeDeVisite(
-                identifiant=a.pk,
-                realise=realise[a.pk],
-                mention_a_domicile=a.mention_a_domicile,
-                ordre=a.ordre_saisie if a.ordre_saisie is not None else 0,
-            )
-            for a in candidats
-        )
+            attente = {a.pk: en_attente(a) for a in actes}
+            choisi = {a.pk: bool(a.deplacement_choisi) for a in actes}
+        def faits_porteur(sans_attente: bool):
+            return [
+                regles_deplacement.ActeDeVisite(
+                    identifiant=a.pk,
+                    realise=realise[a.pk],
+                    mention_a_domicile=a.mention_a_domicile,
+                    ordre=a.ordre_saisie if a.ordre_saisie is not None else 0,
+                    en_attente=False if sans_attente else attente[a.pk],
+                    choisi=choisi[a.pk],
+                )
+                for a in candidats
+            ]
 
+        choix = regles_deplacement.choisir_acte_porteur(faits_porteur(sans_attente=False))
+        # Porteur « prévu » : le même choix sans tenir compte de l'attente (règle 4 des
+        # ordonnances, voir ``Visite.acte_porteur_prevu``).
+        prevu = regles_deplacement.choisir_acte_porteur(faits_porteur(sans_attente=True))
+
+        # 3. Montants.
         for acte in actes:
             if acte.est_fige:
                 continue
@@ -230,18 +278,58 @@ def recalculer_visite(visite: Visite) -> tuple[str, ...]:
                 _appliquer(acte, _valeurs_a_zero())
                 continue
             grille = GrilleTarifaire.objects.en_vigueur(acte.date)
-            valeurs = _valeurs_calculees(acte, grille, acte.pk == choix.identifiant, signalements)
+            valeurs = _valeurs_calculees(acte, grille, acte.pk == choix.identifiant, signalements,
+                                         resultats[acte.pk])
             _appliquer(acte, valeurs)
 
-        porteur_id = choix.identifiant
-        if (visite.acte_porteur_id, visite.mention_a_domicile_a_demander) != (
-            porteur_id,
-            choix.mention_a_demander,
-        ):
-            visite.acte_porteur_id = porteur_id
-            visite.mention_a_domicile_a_demander = choix.mention_a_demander
-            visite.save(update_fields=["acte_porteur", "mention_a_domicile_a_demander", "modifie_le"])
+        nouveau = (choix.identifiant, choix.mention_a_demander, choix.tous_en_attente,
+                   prevu.identifiant)
+        if (visite.acte_porteur_id, visite.mention_a_domicile_a_demander,
+                visite.deplacement_en_attente, visite.acte_porteur_prevu_id) != nouveau:
+            (visite.acte_porteur_id, visite.mention_a_domicile_a_demander,
+             visite.deplacement_en_attente, visite.acte_porteur_prevu_id) = nouveau
+            visite.save(update_fields=["acte_porteur", "mention_a_domicile_a_demander",
+                                       "deplacement_en_attente", "acte_porteur_prevu",
+                                       "modifie_le"])
     return tuple(dict.fromkeys(signalements))
+
+
+def deplacement_a_venir(visite: Visite) -> Decimal | None:
+    """Montant du déplacement pas encore porté parce que tous les actes attendent leur
+    ordonnance (D10), ou None s'il n'y a rien « à venir ».
+
+    Estimation : indemnité forfaitaire et kilomètres de l'acte qui le portera
+    (``Visite.acte_porteur_prevu``), règles de ``regles.deplacement``, grille en vigueur.
+    """
+    visite = Visite.objects.select_related("lieu", "acte_porteur_prevu").get(pk=visite.pk)
+    acte = visite.acte_porteur_prevu
+    if not visite.deplacement_en_attente or acte is None:
+        return None
+    try:
+        grille = GrilleTarifaire.objects.en_vigueur(acte.date)
+    except regles_tarifs.AucuneGrilleEnVigueur:
+        return None
+    tarif = acte.tarif_applicable(grille)
+    if tarif is None:
+        return None
+    grille_regles = grille.vers_regles()
+    type_if = regles_deplacement.type_indemnite_forfaitaire(
+        Decimal(tarif.coefficient), acte.date, grille_regles,
+        date_sortie_hospitalisation=acte.date_sortie_hospitalisation,
+    )
+    km = visite.lieu.km_aller_retour
+    deplacement = regles_deplacement.calculer_deplacement(
+        Decimal(km) if km is not None else Decimal(0), type_if, grille_regles)
+    return deplacement.total
+
+
+def _exiger_entite(acte: Acte) -> None:
+    """Garde-fou de la décision D12, pour tous les chemins de création d'un acte."""
+    lieu = acte.visite.lieu
+    entites = entites_a_choisir(acte.patient, lieu)
+    if entites:
+        raise ValidationError(message_entite_a_choisir(acte.patient, lieu, entites),
+                              code=CODE_ENTITE_A_CHOISIR)
 
 
 def _prochain_rang(visite: Visite) -> int:
@@ -259,6 +347,13 @@ def enregistrer_acte(acte: Acte) -> Acte:
     Un acte figé en base (``fige_le`` posé) est refusé : ``ValidationError`` de code
     ``CODE_ACTE_FIGE``. Ses notes de séance restent modifiables (elles ne touchent pas
     la facture et ne passent pas par ici).
+
+    Décision D12 : un nouvel acte (ou un acte qui change de patient) dans un lieu qui
+    porte plusieurs entités de facturation est refusé tant que le patient n'est rattaché
+    à aucune : ``ValidationError`` de code ``CODE_ENTITE_A_CHOISIR``.
+
+    Décision D11 : un acte coché « Facturer le déplacement sur ce patient » décoche les
+    autres actes non figés de sa visite. Un acte qui change de visite perd sa case.
     """
     with transaction.atomic():
         # DÉCISION PROVISOIRE (question posée à l'utilisateur) : un acte figé par sa
@@ -276,15 +371,29 @@ def enregistrer_acte(acte: Acte) -> Acte:
             ancienne_visite = acte.visite
             acte.visite = visite_pour(acte.date, ancienne_visite.lieu)
             acte.ordre_saisie = None
-        if acte.pk is not None and ancienne_visite is None:
-            enregistre = Acte.objects.filter(pk=acte.pk).values_list("visite_id", flat=True).first()
-            if enregistre is not None and enregistre != acte.visite_id:
-                ancienne_visite = Visite.objects.get(pk=enregistre)
-                acte.ordre_saisie = None
+        enregistre = None
+        if acte.pk is not None:
+            enregistre = (Acte.objects.filter(pk=acte.pk)
+                          .values("visite_id", "patient_id").first())
+        if enregistre is not None and ancienne_visite is None \
+                and enregistre["visite_id"] != acte.visite_id:
+            ancienne_visite = Visite.objects.get(pk=enregistre["visite_id"])
+            acte.ordre_saisie = None
+        if ancienne_visite is not None and ancienne_visite.pk != acte.visite_id:
+            # DÉCISION PROVISOIRE : le choix du porteur valait pour l'ancienne visite.
+            acte.deplacement_choisi = False
+        if enregistre is None or enregistre["patient_id"] != acte.patient_id:
+            _exiger_entite(acte)
         if acte.ordre_saisie is None:
             acte.ordre_saisie = _prochain_rang(acte.visite)
         acte.full_clean()
         acte.save()
+        if acte.deplacement_choisi:
+            # Une seule case cochée par visite ; un acte figé garde la sienne (il ne se
+            # modifie plus, et s'il porte déjà le déplacement il le garde de toute façon).
+            Acte.objects.filter(visite_id=acte.visite_id, deplacement_choisi=True,
+                                fige_le__isnull=True).exclude(pk=acte.pk) \
+                .update(deplacement_choisi=False)
         recalculer_visite(acte.visite)
         if ancienne_visite is not None and ancienne_visite.pk != acte.visite_id:
             recalculer_visite(ancienne_visite)

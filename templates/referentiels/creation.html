@@ -33,4 +33,8 @@
       <button type="submit" class="bouton bouton-principal">Créer</button>
     {% endif %}
   </form>
+  {% if fenetre %}
+    {% include "referentiels/_zone_fenetre.html" %}
+    {% include "referentiels/_script_fenetre.html" %}
+  {% endif %}
 {% endblock %}

@@ -8,6 +8,10 @@
         {% champ_acte acte "carte_vitale" %}
         {% champ_acte acte "attestation_droits" %}
       </div>
+      <div class="acte-pieces acte-deplacement" role="group" aria-label="Déplacement de la visite">
+        {% champ_acte acte "deplacement_choisi" %}
+      </div>
+      {% include "actes/_acte_deplacement.html" %}
       <div class="grille-champs">
         {% champ_acte acte "patient" %}
         {% champ_acte acte "nomenclature" %}

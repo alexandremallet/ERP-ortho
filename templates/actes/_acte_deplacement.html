@@ -1,0 +1,13 @@
+{% comment %}Explication sous l'interrupteur « Facturer le déplacement (IK/IF) sur ce patient »
+   (décisions D10 et D11). Rendu aussi hors bande après chaque saisie de la visite.{% endcomment %}
+<div class="acte-deplacement-info" id="acte-{{ acte.pk }}-deplacement-info" aria-live="polite"{% if oob %} hx-swap-oob="true"{% endif %}>
+  {% if acte.deplacement_choisi and not acte.porte_deplacement %}
+    {% if not acte.est_realise %}
+      <p class="avertissement avertissement-attention">Cet acte n'est pas réalisé : le déplacement ne peut pas être facturé dessus.</p>
+    {% elif acte.circuit == "E" %}
+      <p class="avertissement avertissement-attention">Cet acte attend son ordonnance : le déplacement ne peut pas être facturé dessus pour l'instant.{% if porteur %} En attendant, il est facturé sur {{ porteur.patient.reference }}.{% endif %} Il passera sur ce patient dès que l'attente sera levée.</p>
+    {% elif porteur and porteur.est_fige %}
+      <p class="avertissement avertissement-attention">Le déplacement est déjà facturé avec l'acte de {{ porteur.patient.reference }} : il ne peut plus changer de patient.</p>
+    {% endif %}
+  {% endif %}
+</div>

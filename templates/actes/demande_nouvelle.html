@@ -56,7 +56,7 @@
           <label class="libelle" for="recherche-patient">Rechercher un patient de {{ lieu }}</label>
           <input type="search" id="recherche-patient" autocomplete="off" placeholder="Nom ou prénom"
                  hx-get="{% url 'actes:demande_patients' %}" hx-trigger="input changed delay:250ms, search"
-                 hx-vals='{"lieu": "{{ lieu.pk }}"}' hx-include="#bloc-patient [name='patient']:checked"
+                 hx-vals='{"lieu": "{{ lieu.pk }}"}' hx-include="#recherche-patient, #bloc-patient [name='patient']"
                  hx-target="#choix-patients" hx-swap="outerHTML" name="q">
         </div>
         {% include "actes/_demande_patients.html" %}

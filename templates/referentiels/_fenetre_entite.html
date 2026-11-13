@@ -1,0 +1,30 @@
+{% comment %}Fenêtre de choix obligatoire de l'entité de facturation (décision D12).
+   Contexte : fenetre = {question, entites, action, champs [(nom, valeur)], lieu_de_vie (facultatif),
+   retour (facultatif), annuler_url (lien) ou annuler_fermer (bouton qui ferme la fenêtre),
+   annuler_libelle}.
+   Sans JavaScript, la fenêtre s'affiche ouverte dans la page (page intermédiaire) ;
+   avec JavaScript, apps/actes/static/actes/fenetre_choix.js l'ouvre en modal et empêche
+   de la fermer sans choisir ni annuler (la page qui l'inclut charge ce script, voir
+   referentiels/_script_fenetre.html).{% endcomment %}
+<dialog class="fenetre-choix" id="fenetre-entite" data-fenetre-obligatoire open closedby="none"
+        aria-labelledby="fenetre-entite-titre" aria-describedby="fenetre-entite-question">
+  <h2 id="fenetre-entite-titre">À quelle partie de l'établissement rattacher ce patient ?</h2>
+  <p id="fenetre-entite-question" class="fenetre-question">{{ fenetre.question }}</p>
+  <p class="aide">Ce choix décide à qui la facture de l'établissement est adressée. Il est enregistré sur la fiche du patient.</p>
+  <form method="post" action="{{ fenetre.action }}" class="fenetre-choix-formulaire">
+    {% csrf_token %}
+    {% for nom, valeur in fenetre.champs %}<input type="hidden" name="{{ nom }}" value="{{ valeur }}">{% endfor %}
+    {% if fenetre.lieu_de_vie %}<input type="hidden" name="lieu_de_vie" value="{{ fenetre.lieu_de_vie }}">{% endif %}
+    {% if fenetre.retour %}<input type="hidden" name="retour" value="{{ fenetre.retour }}">{% endif %}
+    <div class="fenetre-choix-boutons">
+      {% for e in fenetre.entites %}
+        <button type="submit" name="entite" value="{{ e.pk }}" class="bouton bouton-principal bouton-entite">{{ e.nom }}</button>
+      {% endfor %}
+    </div>
+  </form>
+  {% if fenetre.annuler_url %}
+    <p class="fenetre-annuler"><a class="bouton" href="{{ fenetre.annuler_url }}">{{ fenetre.annuler_libelle|default:"Annuler" }}</a></p>
+  {% elif fenetre.annuler_fermer %}
+    <p class="fenetre-annuler"><button type="button" class="bouton" data-fenetre-fermer>{{ fenetre.annuler_libelle|default:"Annuler" }}</button></p>
+  {% endif %}
+</dialog>
