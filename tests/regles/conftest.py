@@ -70,27 +70,49 @@ def parts_fno_bilan() -> PartsActe:
 # « Règles de relance », « Rapprochement ») ------------------------------------------
 
 
+ETAPES_DU_BRIEF = (
+    EtapeCalendrier(CodeEtape.RELANCE_1, 30, (Canal.EMAIL, Canal.SMS), "courtois"),
+    EtapeCalendrier(CodeEtape.RELANCE_2, 45, (Canal.EMAIL, Canal.SMS), "ferme"),
+    EtapeCalendrier(CodeEtape.RELANCE_3, 60, (Canal.COURRIER_SIMPLE, Canal.TACHE_APPEL)),
+    EtapeCalendrier(CodeEtape.MISE_EN_DEMEURE, 75, (Canal.RECOMMANDE_AR, Canal.EMAIL)),
+    EtapeCalendrier(CodeEtape.FIN_AMIABLE, 90, (Canal.TACHE_DECISION,)),
+)
+
+
 @pytest.fixture
 def calendrier_relance() -> CalendrierRelance:
-    """Calendrier proposé par le brief (§7) : J+30, J+45, J+60, J+75, J+90.
+    """Calendrier du brief (§7) avec les décisions de l'utilisatrice (Q9).
 
-    Échéance à 30 jours, mise en demeure à 15 jours, seuil de 8,32 € (coût Pingen d'un
-    recommandé avec avis de réception, §7 règle 5). Écart minimal de 7 jours entre deux
-    étapes : valeur de test, absente du brief (rythme de la revue hebdomadaire).
+    Étapes J+30, J+45, J+60, J+75, J+90 ; échéance à 30 jours, mise en demeure à
+    15 jours, seuil de 8,32 € (coût Pingen d'un recommandé avec avis de réception, §7
+    règle 5). Décisions Q9 : 10 jours calendaires au moins entre deux relances, aucun
+    envoi le dimanche ; sous le seuil, on continue sans fin par les seules voies
+    gratuites (e-mail, tâche d'appel ; SMS, courrier et recommandé sont payants) ;
+    rappels sans fin une fois le calendrier épuisé. La prescription n'arrête plus les
+    relances (``alerte_prescription`` n'est plus appelée par défaut).
     """
     return CalendrierRelance(
         echeance_jours=30,
-        etapes=(
-            EtapeCalendrier(CodeEtape.RELANCE_1, 30, (Canal.EMAIL, Canal.SMS), "courtois"),
-            EtapeCalendrier(CodeEtape.RELANCE_2, 45, (Canal.EMAIL, Canal.SMS), "ferme"),
-            EtapeCalendrier(
-                CodeEtape.RELANCE_3, 60, (Canal.COURRIER_SIMPLE, Canal.TACHE_APPEL)
-            ),
-            EtapeCalendrier(
-                CodeEtape.MISE_EN_DEMEURE, 75, (Canal.RECOMMANDE_AR, Canal.EMAIL)
-            ),
-            EtapeCalendrier(CodeEtape.FIN_AMIABLE, 90, (Canal.TACHE_DECISION,)),
-        ),
+        etapes=ETAPES_DU_BRIEF,
+        delai_mise_en_demeure_jours=15,
+        seuil_mise_en_demeure=Decimal("8.32"),
+        ecart_minimal_jours=10,  # décision Q9 : 10 jours calendaires
+        jours_sans_envoi=frozenset({6}),  # décision Q9 : pas d'envoi le dimanche
+        canaux_gratuits=frozenset({Canal.EMAIL, Canal.TACHE_APPEL}),  # décision Q9
+        rappel_periode_jours=30,  # DÉCISION PROVISOIRE : période non donnée par l'utilisatrice
+        rappel_canaux=(Canal.EMAIL,),
+    )
+
+
+@pytest.fixture
+def calendrier_relance_brief() -> CalendrierRelance:
+    """Calendrier du brief seul, nouveaux paramètres à leur valeur par défaut : c'est le
+    comportement d'avant les décisions Q9, que les applications obtiennent tant qu'elles
+    ne passent pas les nouveaux paramètres. Écart minimal de 7 jours : ancienne valeur
+    de test, absente du brief."""
+    return CalendrierRelance(
+        echeance_jours=30,
+        etapes=ETAPES_DU_BRIEF,
         delai_mise_en_demeure_jours=15,
         seuil_mise_en_demeure=Decimal("8.32"),
         ecart_minimal_jours=7,

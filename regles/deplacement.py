@@ -65,37 +65,93 @@ def montant_indemnite_forfaitaire(type_if: TypeIF, grille: GrilleTarifaire) -> D
 
 @dataclass(frozen=True)
 class ActeDeVisite:
-    """Acte d'une visite vu par la règle du porteur du déplacement."""
+    """Acte d'une visite vu par la règle du porteur du déplacement.
+
+    ``en_attente`` : l'acte est en circuit E (ordonnance absente ou non conforme, ALD à
+    préciser) ; il ne porte jamais le déplacement (décision Q6). ``choisi`` :
+    l'utilisatrice a coché « Facturer les IK/IF sur ce patient » sur cet acte.
+    """
 
     identifiant: Hashable
     realise: bool
     mention_a_domicile: bool
     ordre: int
+    en_attente: bool = False
+    choisi: bool = False
+
+    def __post_init__(self) -> None:
+        for nom in ("en_attente", "choisi"):
+            if not isinstance(getattr(self, nom), bool):
+                raise TypeError(f"{nom} doit être un booléen")
 
 
 @dataclass(frozen=True)
 class ChoixPorteur:
-    """Acte qui porte le déplacement de la visite, et besoin de demander « à domicile »."""
+    """Acte qui porte le déplacement de la visite, et besoin de demander « à domicile ».
+
+    ``manuel`` : le porteur vient de la case cochée. ``choix_refuse`` : l'acte coché est
+    en attente (circuit E), le choix automatique s'est appliqué à sa place.
+    ``choix_multiple`` : plusieurs actes réalisés sont cochés ; le premier saisi a été
+    retenu. ``tous_en_attente`` : tous les actes réalisés sont en attente, aucun ne porte
+    le déplacement tant que l'un d'eux n'en sort pas.
+    """
 
     identifiant: Hashable | None
     mention_a_demander: bool
+    manuel: bool = False
+    choix_refuse: bool = False
+    choix_multiple: bool = False
+    tous_en_attente: bool = False
 
 
 def choisir_acte_porteur(actes: Iterable[ActeDeVisite]) -> ChoixPorteur:
     """Choisit l'unique acte porteur du déplacement d'une visite (date + lieu).
 
     §7 Déplacement, règles 1 et 2, et §7 contrôle des ordonnances, règle 4 : un seul
-    déplacement par visite ; seuls les actes réalisés peuvent le porter ; de préférence
-    un acte dont l'ordonnance porte « à domicile », sinon le premier saisi. La mention
-    n'est à demander que si aucun acte réalisé de la visite ne l'a.
+    déplacement par visite ; seuls les actes réalisés peuvent le porter. Décision Q6 :
+    jamais un acte en attente (circuit E) ; l'acte coché « Facturer les IK/IF sur ce
+    patient » l'emporte ; sinon, parmi les actes réalisés qui ne sont pas en attente, de
+    préférence un acte dont l'ordonnance porte « à domicile », sinon le premier saisi.
+
+    ``mention_a_demander`` garde son sens : aucun acte réalisé de la visite (en attente
+    ou non) n'a la mention « à domicile ».
     """
     realises = sorted((a for a in actes if a.realise), key=lambda a: a.ordre)
     if not realises:
         return ChoixPorteur(identifiant=None, mention_a_demander=False)
-    avec_mention = [a for a in realises if a.mention_a_domicile]
-    if avec_mention:
-        return ChoixPorteur(identifiant=avec_mention[0].identifiant, mention_a_demander=False)
-    return ChoixPorteur(identifiant=realises[0].identifiant, mention_a_demander=True)
+    mention_a_demander = not any(a.mention_a_domicile for a in realises)
+
+    coches = [a for a in realises if a.choisi]
+    choix_multiple = len(coches) > 1
+    choix_refuse = False
+    if coches:
+        coche = coches[0]
+        if not coche.en_attente:
+            return ChoixPorteur(
+                identifiant=coche.identifiant,
+                mention_a_demander=mention_a_demander,
+                manuel=True,
+                choix_multiple=choix_multiple,
+            )
+        choix_refuse = True
+
+    eligibles = [a for a in realises if not a.en_attente]
+    if not eligibles:
+        return ChoixPorteur(
+            identifiant=None,
+            mention_a_demander=mention_a_demander,
+            choix_refuse=choix_refuse,
+            choix_multiple=choix_multiple,
+            tous_en_attente=True,
+        )
+    avec_mention = [a for a in eligibles if a.mention_a_domicile]
+    porteur = avec_mention[0] if avec_mention else eligibles[0]
+    return ChoixPorteur(
+        identifiant=porteur.identifiant,
+        mention_a_demander=mention_a_demander,
+        choix_refuse=choix_refuse,
+        choix_multiple=choix_multiple,
+    )
 
 
 @dataclass(frozen=True)

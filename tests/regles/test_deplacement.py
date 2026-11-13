@@ -94,12 +94,14 @@ def test_calculer_deplacement(grille_2026):
 # --- Acte porteur du déplacement ------------------------------------------------------
 
 
-def _acte(identifiant, *, realise=True, mention=False, ordre=None):
+def _acte(identifiant, *, realise=True, mention=False, ordre=None, attente=False, choisi=False):
     return ActeDeVisite(
         identifiant=identifiant,
         realise=realise,
         mention_a_domicile=mention,
         ordre=identifiant if ordre is None else ordre,
+        en_attente=attente,
+        choisi=choisi,
     )
 
 
@@ -145,6 +147,112 @@ def test_choisir_acte_porteur(actes, attendu):
 
 def test_choisir_acte_porteur_accepte_un_generateur():
     assert choisir_acte_porteur(a for a in [_acte(1), _acte(2, mention=True)]) == ChoixPorteur(2, False)
+
+
+# --- Décision Q6 : jamais un acte en attente (circuit E), case « Facturer les IK/IF » ----
+
+
+@pytest.mark.parametrize(
+    ("actes", "attendu"),
+    [
+        pytest.param(
+            [_acte(1, mention=True, attente=True), _acte(2)],
+            ChoixPorteur(2, False),
+            id="attente-jamais-porteur-meme-seul-avec-mention",
+        ),
+        pytest.param(
+            [_acte(1, attente=True), _acte(2), _acte(3, mention=True)],
+            ChoixPorteur(3, False),
+            id="attente-ecarte-mention-preferee-parmi-les-autres",
+        ),
+        pytest.param(
+            [_acte(1, attente=True, choisi=True, mention=True), _acte(2), _acte(3, mention=True)],
+            ChoixPorteur(3, False, choix_refuse=True),
+            id="attente-coche-refuse-choix-automatique",
+        ),
+        pytest.param(
+            [_acte(1, mention=True), _acte(2, choisi=True)],
+            ChoixPorteur(2, False, manuel=True),
+            id="case-cochee-prioritaire-sur-la-mention",
+        ),
+        pytest.param(
+            [_acte(1), _acte(2, choisi=True, mention=True)],
+            ChoixPorteur(2, False, manuel=True),
+            id="case-cochee-avec-mention",
+        ),
+        pytest.param(
+            [_acte(1), _acte(2, choisi=True)],
+            ChoixPorteur(2, True, manuel=True),
+            id="case-cochee-aucune-mention-dans-la-visite",
+        ),
+        pytest.param(
+            [_acte(1, attente=True), _acte(2, attente=True, mention=True)],
+            ChoixPorteur(None, False, tous_en_attente=True),
+            id="tous-en-attente-aucun-porteur",
+        ),
+        pytest.param(
+            [_acte(1, attente=True), _acte(2, attente=True)],
+            ChoixPorteur(None, True, tous_en_attente=True),
+            id="tous-en-attente-sans-mention",
+        ),
+        pytest.param(
+            [_acte(1, attente=True, choisi=True), _acte(2, attente=True)],
+            ChoixPorteur(None, True, choix_refuse=True, tous_en_attente=True),
+            id="tous-en-attente-case-cochee-refusee",
+        ),
+        pytest.param(
+            [_acte(1), _acte(2, choisi=True), _acte(3, choisi=True, mention=True)],
+            ChoixPorteur(2, False, manuel=True, choix_multiple=True),
+            id="deux-cases-cochees-premiere-saisie-et-signalement",
+        ),
+        pytest.param(
+            [_acte(1, choisi=True, attente=True), _acte(2), _acte(3, choisi=True)],
+            ChoixPorteur(2, True, choix_refuse=True, choix_multiple=True),
+            id="deux-cases-premiere-en-attente-refusee",
+        ),
+        pytest.param(
+            [_acte(1, realise=False, choisi=True), _acte(2), _acte(3, mention=True)],
+            ChoixPorteur(3, False),
+            id="acte-annule-coche-ignore",
+        ),
+        pytest.param(
+            [_acte(1, realise=False, choisi=True, mention=True), _acte(2), _acte(3)],
+            ChoixPorteur(2, True),
+            id="acte-annule-coche-avec-mention-ne-compte-pas",
+        ),
+    ],
+)
+def test_choisir_acte_porteur_decision_q6(actes, attendu):
+    assert choisir_acte_porteur(actes) == attendu
+
+
+def test_un_acte_qui_sort_de_l_attente_devient_porteur():
+    avant = choisir_acte_porteur([_acte(1, attente=True), _acte(2, attente=True, mention=True)])
+    assert avant.identifiant is None and avant.tous_en_attente
+    # L'ordonnance du second acte arrive conforme : il sort de l'attente.
+    apres = choisir_acte_porteur([_acte(1, attente=True), _acte(2, mention=True)])
+    assert apres == ChoixPorteur(2, False)
+    # Puis le premier sort aussi : la mention garde la préférence.
+    assert choisir_acte_porteur([_acte(1), _acte(2, mention=True)]) == ChoixPorteur(2, False)
+
+
+def test_valeurs_par_defaut_inchangees():
+    acte = ActeDeVisite(identifiant=1, realise=True, mention_a_domicile=False, ordre=1)
+    assert acte.en_attente is False and acte.choisi is False
+    choix = choisir_acte_porteur([acte])
+    assert choix == ChoixPorteur(1, True)
+    assert (choix.manuel, choix.choix_refuse, choix.choix_multiple, choix.tous_en_attente) == (
+        False,
+        False,
+        False,
+        False,
+    )
+
+
+@pytest.mark.parametrize("champ", ["en_attente", "choisi"])
+def test_acte_de_visite_refuse_un_non_booleen(champ):
+    with pytest.raises(TypeError):
+        ActeDeVisite(1, True, False, 1, **{champ: 1})
 
 
 # --- Critère d'acceptation du lot 2 : trois bilans, une visite, 30 km A/R -------------
