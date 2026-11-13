@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block titre %}Comptes{% endblock %}
+{% block contenu %}
+  <h1>Comptes</h1>
+  {% if sans_mot_de_passe %}
+    <p class="message message-info">{{ sans_mot_de_passe }}</p>
+    <p><a class="bouton" href="{% url 'socle:parametres' %}">Ouvrir les paramètres</a></p>
+  {% else %}
+  <p><a class="bouton" href="{% url 'socle:mot_de_passe' %}">Changer mon mot de passe</a></p>
+  {% if not administrateur %}
+    <p class="vide">La gestion des comptes est réservée à un compte administrateur.</p>
+  {% else %}
+    <p class="aide">Un compte ne se supprime jamais : il se désactive, ce qui ferme aussi ses
+      sessions ouvertes. Le dernier compte administrateur actif ne peut être ni désactivé, ni
+      privé de ce droit.</p>
+    <table class="tableau tableau-comptes">
+      <thead><tr><th>Compte</th><th>Rôle</th><th>Administrateur</th><th>État</th><th>Dernière connexion</th><th>Actions</th></tr></thead>
+      <tbody>
+      {% for ligne in lignes %}{% with c=ligne.compte %}
+        <tr id="compte-{{ c.pk }}"{% if not c.is_active %} class="compte-inactif"{% endif %}>
+          <td>{{ c.get_username }}{% if c.pk == user.pk %} <span class="aide">(vous)</span>{% endif %}</td>
+          <td>
+            <form method="post" action="{% url 'socle:role_compte' c.pk %}" class="form-ligne">
+              {% csrf_token %}
+              <label class="visuellement-cache" for="role-{{ c.pk }}">Rôle de {{ c.get_username }}</label>
+              <select name="role" id="role-{{ c.pk }}" data-soumission-auto>
+                {% if not ligne.role %}<option value="" selected>—</option>{% endif %}
+                {% for r in roles %}<option value="{{ r }}" {% if r == ligne.role %}selected{% endif %}>{{ r }}</option>{% endfor %}
+              </select>
+              <noscript><button type="submit" class="bouton">Changer</button></noscript>
+            </form>
+          </td>
+          <td>
+            <form method="post" action="{% url 'socle:administrateur_compte' c.pk %}" class="form-ligne">
+              {% csrf_token %}
+              {% if c.is_superuser %}
+                Oui{% if c.pk != user.pk %} <button type="submit" name="administrateur" value="non" class="bouton">Retirer</button>{% endif %}
+              {% else %}
+                Non <button type="submit" name="administrateur" value="oui" class="bouton">Donner</button>
+              {% endif %}
+            </form>
+          </td>
+          <td>{% if c.is_active %}Actif{% else %}Désactivé{% endif %}</td>
+          <td>{{ c.last_login|date:"d/m/Y H:i"|default:"jamais" }}</td>
+          <td>
+            {% if c.pk != user.pk %}
+              {% if c.is_active %}
+                <form method="post" action="{% url 'socle:desactiver_compte' c.pk %}" class="form-ligne">
+                  {% csrf_token %}<button type="submit" class="bouton">Désactiver</button>
+                </form>
+              {% else %}
+                <form method="post" action="{% url 'socle:reactiver_compte' c.pk %}" class="form-ligne">
+                  {% csrf_token %}<button type="submit" class="bouton">Réactiver</button>
+                </form>
+              {% endif %}
+            {% endif %}
+          </td>
+        </tr>
+      {% endwith %}{% endfor %}
+      </tbody>
+    </table>
+
+    <section class="groupe-champs">
+      <h2>Créer un compte</h2>
+      <form method="post" action="{% url 'socle:creer_compte' %}" novalidate>
+        {% csrf_token %}
+        {% include "socle/_formulaire.html" %}
+        <button type="submit" class="bouton bouton-principal">Créer le compte</button>
+      </form>
+    </section>
+  {% endif %}
+  {% endif %}
+{% endblock %}

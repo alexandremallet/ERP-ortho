@@ -4,7 +4,7 @@
   <h1>Journal d'audit</h1>
   <form method="get" class="filtre">
     <label class="libelle" for="filtre-action">Action</label>
-    <select name="action" id="filtre-action" onchange="this.form.submit()">
+    <select name="action" id="filtre-action" data-soumission-auto>
       <option value="">Toutes les actions</option>
       {% for a in actions %}<option value="{{ a }}" {% if a == action %}selected{% endif %}>{{ a }}</option>{% endfor %}
     </select>

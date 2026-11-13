@@ -22,6 +22,10 @@ class Coffre(Protocol):
 
     def ecrire(self, nom: str, valeur: str) -> None: ...
 
+    def effacer(self, nom: str) -> bool:
+        """Retire le secret `nom` ; rend False (sans erreur) s'il n'existait pas."""
+        ...
+
 
 class CoffreWindows:
     """Gestionnaire d'identifiants de Windows, via la bibliothèque keyring."""
@@ -49,6 +53,18 @@ class CoffreWindows:
         except KeyringError as erreur:
             raise ErreurCoffre(f"Écriture refusée par le gestionnaire d'identifiants ({erreur.__class__.__name__}).") from None
 
+    def effacer(self, nom: str) -> bool:
+        import keyring
+        from keyring.errors import KeyringError, PasswordDeleteError
+
+        try:
+            keyring.delete_password(self.service, nom)
+        except PasswordDeleteError:
+            return False  # déjà absent : rien à effacer
+        except KeyringError as erreur:
+            raise ErreurCoffre(f"Effacement refusé par le gestionnaire d'identifiants ({erreur.__class__.__name__}).") from None
+        return True
+
     def __repr__(self) -> str:
         return f"CoffreWindows(service={self.service!r})"
 
@@ -66,6 +82,9 @@ class CoffreMemoire:
         if not valeur:
             raise ValueError("Valeur vide refusée.")
         self._valeurs[nom] = valeur
+
+    def effacer(self, nom: str) -> bool:
+        return self._valeurs.pop(nom, None) is not None
 
     def __repr__(self) -> str:  # ne montre jamais les valeurs
         return f"CoffreMemoire(noms={sorted(self._valeurs)!r})"

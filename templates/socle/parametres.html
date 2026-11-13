@@ -7,7 +7,7 @@
   {% for titre, champs in groupes %}
     <section class="groupe-champs">
       <h2>{{ titre }}</h2>
-      {% for nom in champs %}{% champ parametres nom %}{% endfor %}
+      {% for nom, aide in champs %}{% champ parametres nom aide=aide %}{% endfor %}
     </section>
   {% endfor %}
 {% endblock %}

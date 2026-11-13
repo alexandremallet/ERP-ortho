@@ -1,6 +1,11 @@
 """Mot de passe à l'ouverture et verrouillage après inactivité (brief §10).
 
-- Aucun compte : toute URL mène à l'écran « Créer le premier compte ».
+Mot de passe FACULTATIF (décision de l'utilisatrice du 13/11/2026, Q10) : sans
+`settings.FORCER_MOT_DE_PASSE` ni la case `ParametresCabinet.mot_de_passe_exige`, la
+session du compte local « cabinet » s'ouvre d'office (mode direct) : ni connexion, ni
+verrouillage. Sinon, les règles ci-dessous s'appliquent.
+
+- Aucun compte actif avec un mot de passe : toute URL mène à l'écran qui le fait définir.
 - Pas de session : écran de connexion.
 - Session sans requête depuis N minutes : la session est verrouillée, l'écran
   « Verrouillé » redemande le mot de passe puis renvoie à la page d'origine.
@@ -12,15 +17,19 @@ from datetime import datetime, timedelta
 from urllib.parse import urlencode, urlsplit
 
 from django.conf import settings
-from django.contrib.auth import get_user_model
-from django.http import HttpResponse, HttpResponseRedirect
-from django.urls import reverse
+from django.contrib.auth import get_user_model, login, logout
+from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
+from django.http import HttpResponse, HttpResponseForbidden, HttpResponseRedirect
+from django.urls import NoReverseMatch, reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from . import horloge
 
 CLE_ACTIVITE = "socle_derniere_activite"
 CLE_VERROU = "socle_verrouille"
+# Sonde de santé (manage.py lancer) : chemin fixe, libre d'accès, sans donnée.
+CHEMIN_SANTE = "/sante/"
+IDENTIFIANT_APPLICATION = "ortho-gestion"
 
 
 def maintenant() -> datetime:
@@ -104,10 +113,12 @@ class VerrouillageMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        from . import securite
+
         reponse = self._controler(request)
-        if reponse is not None:
-            return reponse
-        return self.get_response(request)
+        if reponse is None:
+            reponse = self.get_response(request)
+        return securite.appliquer(request, reponse)
 
     def _chemins(self, noms):
         return {reverse(nom) for nom in noms}
@@ -117,9 +128,17 @@ class VerrouillageMiddleware:
         static = "/" + settings.STATIC_URL.lstrip("/")
         if chemin.startswith(static) or chemin == "/favicon.ico":
             return None
+        # Sonde de santé de `manage.py lancer` : ni session, ni base, ni donnée.
+        if chemin == CHEMIN_SANTE:
+            return None
+
+        if not mot_de_passe_requis():
+            return self._mode_direct(request, chemin)
 
         premier_compte = reverse("socle:premier_compte")
-        if not get_user_model().objects.exists():
+        if not comptes_avec_mot_de_passe().exists():
+            # Aucun compte (première ouverture) ou mot de passe tout juste activé : on fait
+            # définir un mot de passe, sans jamais enfermer l'utilisatrice dehors.
             if chemin == premier_compte:
                 return None
             return rediriger(request, "socle:premier_compte", avec_retour=False)
@@ -130,6 +149,11 @@ class VerrouillageMiddleware:
             return None
 
         if not request.user.is_authenticated:
+            return rediriger(request, "socle:connexion")
+        if not request.user.has_usable_password():
+            # Session ouverte sans mot de passe (compte local du mode direct) : le mot de
+            # passe est maintenant exigé, il faut se connecter avec un compte qui en a un.
+            logout(request)
             return rediriger(request, "socle:connexion")
 
         if session_verrouillee(request):
@@ -149,4 +173,74 @@ class VerrouillageMiddleware:
         # Une écriture de session au plus toutes les 15 s suffit à la précision voulue.
         if derniere is None or instant.timestamp() - float(derniere) >= 15:
             request.session[CLE_ACTIVITE] = instant.timestamp()
+
+        # L'écran de connexion de l'administration Django authentifierait sans la
+        # temporisation des mots de passe faux : la seule connexion est celle du socle.
+        if chemin == _chemin_connexion_admin():
+            return HttpResponseForbidden(
+                "L'administration technique est réservée aux comptes administrateurs ; "
+                "changez de compte par l'écran de connexion de l'application.")
+        return None
+
+    def _mode_direct(self, request, chemin):
+        """Sans mot de passe (choix de l'utilisatrice) : la session du compte local est
+        ouverte d'office ; ni connexion, ni verrouillage après inactivité."""
+        if not request.user.is_authenticated or not request.user.is_active:
+            compte = compte_local()
+            login(request, compte, backend="django.contrib.auth.backends.ModelBackend")
+            from .journal import tracer
+            tracer("connexion", utilisateur=compte, mode="sans_mot_de_passe")
+        if session_verrouillee(request):
+            request.session[CLE_VERROU] = False
+        if chemin == _chemin_connexion_admin():
+            return HttpResponseForbidden("L'administration technique ne se connecte pas par "
+                                         "cet écran.")
+        return None
+
+
+# --- Mot de passe facultatif (décision de l'utilisatrice du 13/11/2026, Q10) -----------
+
+NOM_COMPTE_LOCAL = "cabinet"
+
+
+def mot_de_passe_requis() -> bool:
+    """Vrai si la connexion est exigée : réglage FORCER_MOT_DE_PASSE (tests, poste
+    configuré) ou case « Demander un mot de passe à l'ouverture » des paramètres."""
+    if getattr(settings, "FORCER_MOT_DE_PASSE", False):
+        return True
+    from .models import ParametresCabinet
+
+    return bool(ParametresCabinet.objects.filter(pk=ParametresCabinet.PK_UNIQUE)
+                .values_list("mot_de_passe_exige", flat=True).first())
+
+
+def comptes_avec_mot_de_passe():
+    """Comptes actifs dotés d'un mot de passe utilisable."""
+    return get_user_model().objects.filter(is_active=True).exclude(
+        password__startswith=UNUSABLE_PASSWORD_PREFIX).exclude(password="")
+
+
+def compte_local():
+    """Compte local unique du mode sans mot de passe : « cabinet », administrateur, mot de
+    passe inutilisable ; créé ou réactivé au besoin (le journal garde un utilisateur)."""
+    modele = get_user_model()
+    compte = modele.objects.filter(username=NOM_COMPTE_LOCAL).first()
+    if compte is None:
+        compte = modele(username=NOM_COMPTE_LOCAL, is_staff=True, is_superuser=True)
+        compte.set_unusable_password()
+        compte.save()
+        from .journal import tracer
+        tracer("compte_local_cree", compte, utilisateur=compte)
+    elif not compte.is_active:
+        compte.is_active = True
+        compte.save(update_fields=["is_active"])
+        from .journal import tracer
+        tracer("compte_reactive", compte, utilisateur=compte, cause="mode_sans_mot_de_passe")
+    return compte
+
+
+def _chemin_connexion_admin() -> str | None:
+    try:
+        return reverse("admin:login")
+    except NoReverseMatch:
         return None

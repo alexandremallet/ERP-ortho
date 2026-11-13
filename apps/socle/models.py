@@ -87,6 +87,20 @@ class ParametresCabinet(models.Model):
         "Verrouillage après inactivité (minutes)", default=15,
         validators=[MinValueValidator(1), MaxValueValidator(120)],
     )
+    # Décision de l'utilisatrice (13/11/2026, Q10) : pas de mot de passe pour l'instant.
+    mot_de_passe_exige = models.BooleanField(
+        "Demander un mot de passe à l'ouverture", default=False,
+        help_text="Sans mot de passe, c'est la session Windows qui protège le poste : "
+                  "verrouillez-la (touches Windows + L) quand vous vous éloignez.",
+    )
+    # DÉCISION PROVISOIRE : 5 mots de passe faux de suite avant la première attente
+    # (bornes 3 à 20). Voir apps/socle/temporisation.py.
+    seuil_echecs_connexion = models.PositiveSmallIntegerField(
+        "Mots de passe faux de suite avant une attente", default=5,
+        validators=[MinValueValidator(3), MaxValueValidator(20)],
+        help_text="Au-delà, chaque essai impose une attente croissante (30 s, 1 min, "
+                  "2 min… 15 min au plus), jamais un blocage définitif.",
+    )
 
     class Meta:
         verbose_name = "paramètres du cabinet"
@@ -229,5 +243,49 @@ class Tache(models.Model):
     def en_retard(self) -> bool:
         return bool(self.ouverte and self.echeance and self.echeance < horloge.aujourdhui())
 
+    @property
+    def lien_sur(self) -> str:
+        """`url_cible` seulement si c'est un chemin local (« /… ») : jamais un lien
+        « javascript: » ni un autre site, même si la valeur a été modifiée hors des
+        services (administration, import)."""
+        url = self.url_cible or ""
+        if url.startswith("/") and not url.startswith("//") and "\\" not in url \
+                and not any(ord(c) < 32 for c in url):
+            return url
+        return ""
+
     def delete(self, *args, **kwargs):
         raise ValidationError("Une tâche ne se supprime pas : elle se clôt ou s'annule.")
+
+
+# --- Temporisation après des mots de passe faux ---------------------------------------
+
+class CompteurEchecs(models.Model):
+    """Mots de passe faux consécutifs, par compte et pour tout le poste (brief §10).
+
+    `cle` : « poste », « compte:<id> », ou « compte:inconnu » pour un nom d'utilisateur
+    qui n'existe pas (le nom saisi n'est jamais conservé : ce pourrait être un mot de
+    passe tapé dans le mauvais champ). Une ligne ne se supprime pas : elle se remet à zéro.
+    """
+
+    POSTE = "poste"
+    INCONNU = "compte:inconnu"
+
+    cle = models.CharField(max_length=40, unique=True)
+    echecs = models.PositiveIntegerField(default=0)
+    dernier_echec = models.DateTimeField(null=True, blank=True)
+    attente_jusqu_a = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "compteur d'échecs de connexion"
+        verbose_name_plural = "compteurs d'échecs de connexion"
+
+    def __str__(self) -> str:
+        return f"{self.cle} : {self.echecs}"
+
+    @staticmethod
+    def cle_compte(utilisateur) -> str:
+        return f"compte:{utilisateur.pk}" if utilisateur is not None else CompteurEchecs.INCONNU
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Un compteur d'échecs ne se supprime pas : il se remet à zéro.")

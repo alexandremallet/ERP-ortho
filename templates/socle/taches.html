@@ -10,7 +10,7 @@
   <form method="get" class="filtre">
     <input type="hidden" name="statut" value="{{ filtre }}">
     <label class="libelle" for="filtre-type">Type</label>
-    <select name="type" id="filtre-type" onchange="this.form.submit()">
+    <select name="type" id="filtre-type" data-soumission-auto>
       <option value="">Tous les types</option>
       {% for valeur, nom in types %}<option value="{{ valeur }}" {% if valeur == type %}selected{% endif %}>{{ nom }}</option>{% endfor %}
     </select>

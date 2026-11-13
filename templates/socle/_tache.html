@@ -1,6 +1,6 @@
 <li class="tache tache-{{ tache.statut }}{% if tache.en_retard %} tache-en-retard{% endif %}" id="tache-{{ tache.pk }}">
   <div class="tache-texte">
-    {% if tache.url_cible and tache.ouverte %}<a href="{{ tache.url_cible }}" class="tache-lien">{{ tache.libelle }}</a>{% else %}<span class="tache-lien">{{ tache.libelle }}</span>{% endif %}
+    {% if tache.lien_sur and tache.ouverte %}<a href="{{ tache.lien_sur }}" class="tache-lien">{{ tache.libelle }}</a>{% else %}<span class="tache-lien">{{ tache.libelle }}</span>{% endif %}
     <span class="tache-meta">{{ tache.get_type_display }}{% if tache.echeance %} · échéance {{ tache.echeance|date:"d/m/Y" }}{% if tache.en_retard %} (en retard){% endif %}{% endif %}{% if not tache.ouverte %} · {{ tache.get_statut_display|lower }} le {{ tache.close_le|date:"d/m/Y" }}{% endif %}</span>
   </div>
   {% if tache.ouverte %}

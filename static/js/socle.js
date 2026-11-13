@@ -78,6 +78,16 @@
     }, 15 * 1000);
   }
 
+  /* --- Listes qui soumettent leur formulaire dès qu'on change de valeur ----------
+     Remplace l'attribut en ligne onchange="this.form.submit()" : la politique de
+     contenu (CSP) de l'application refuse les scripts en ligne. */
+  document.addEventListener("change", function (evt) {
+    var cible = evt.target;
+    if (cible && cible.hasAttribute && cible.hasAttribute("data-soumission-auto") && cible.form) {
+      cible.form.submit();
+    }
+  });
+
   /* --- Édition en ligne : signaler un échec que HTMX ne remplace pas ------------ */
   function marquerEchec(evt) {
     var source = evt.detail && evt.detail.elt;

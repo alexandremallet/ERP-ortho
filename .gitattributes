@@ -1,0 +1,8 @@
+# Fins de ligne : toujours LF dans le dépôt, quel que soit l'outil qui a écrit le fichier.
+* text=auto eol=lf
+*.png binary
+*.pdf binary
+*.xlsx binary
+*.docx binary
+*.sqlite3 binary
+*.orthosav binary

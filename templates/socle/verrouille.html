@@ -3,6 +3,7 @@
 {% block carte %}
   <h2>Session verrouillée</h2>
   <p>Compte ouvert : <strong>{{ user.get_username }}</strong>. Saisissez le mot de passe pour reprendre.</p>
+  {% if message_attente %}<p class="message message-error attente-connexion" role="alert">{{ message_attente }}</p>{% endif %}
   <form method="post" novalidate>
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ next }}">

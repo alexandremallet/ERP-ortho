@@ -84,3 +84,50 @@ def test_check_django():
 @pytest.mark.django_db
 def test_migrations_a_jour():
     call_command("makemigrations", "socle", "--check", "--dry-run", verbosity=0)
+
+
+class _Connecteur:
+    def __init__(self, simule):
+        self.simule = simule
+
+
+def test_mode_des_envois_par_service(settings):
+    from apps.socle import controles
+    from connecteurs import registre
+
+    settings.CONNECTEURS_MODE_SIMULATION = True
+    assert controles.mode_des_envois().message == \
+        "Mode simulation : aucun envoi ne quitte le poste."
+    settings.CONNECTEURS_MODE_SIMULATION = False
+    with registre.remplacer(messagerie=_Connecteur(False), courrier=_Connecteur(True),
+                            sms=_Connecteur(True)):
+        message = controles.mode_des_envois().message
+        assert message.startswith("Envois en simulation : courrier, SMS")
+        assert "e-mail" not in message
+    with registre.remplacer(messagerie=_Connecteur(False), courrier=_Connecteur(False),
+                            sms=_Connecteur(False)):
+        assert controles.mode_des_envois() is None
+    with registre.remplacer(messagerie=_Connecteur(True), courrier=_Connecteur(True),
+                            sms=_Connecteur(True)):
+        assert controles.mode_des_envois().message.startswith("Mode simulation")
+
+
+@pytest.mark.django_db
+def test_aucune_page_ne_laisse_fuir_un_commentaire_de_gabarit(connecte):
+    """Un commentaire {# … #} sur plusieurs lignes s'afficherait dans la page : seul
+    {% comment %} masque un texte de plusieurs lignes."""
+    from django.conf import settings
+    import re
+
+    for url in ("/", "/taches/", "/parametres/", "/journal/", "/comptes/", "/mot-de-passe/"):
+        page = connecte.get(url).content.decode()
+        assert "{#" not in page and "#}" not in page, url
+    connecte.post("/verrouiller/")
+    page = connecte.get("/verrouille/").content.decode()
+    assert "{#" not in page and "#}" not in page
+    # Et dans les sources du socle : aucun {# … #} qui déborde sur la ligne suivante.
+    racine = settings.BASE_DIR / "templates"
+    for chemin in [racine / "base.html", *sorted((racine / "socle").glob("*.html"))]:
+        for numero, ligne in enumerate(chemin.read_text(encoding="utf-8").splitlines(), 1):
+            for debut in re.finditer(r"\{#", ligne):
+                assert "#}" in ligne[debut.end():], f"{chemin.name}:{numero}"

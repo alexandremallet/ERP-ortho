@@ -8,16 +8,25 @@ from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.models import Group
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_POST
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_GET, require_POST
 
-from . import avertissements, taches
-from .forms import DeverrouillageForm, PremierCompteForm, TacheLibreForm
+from . import avertissements, comptes, taches, temporisation
+from .forms import (CompteForm, DeverrouillageForm, MotDePasseForm, PremierCompteForm,
+                    TacheLibreForm)
 from .journal import tracer
-from .middleware import (deverrouiller_session, est_htmx, session_verrouillee, url_sure,
-                         verrouiller_session)
-from .models import Journal, ParametresCabinet, Tache
+from .middleware import (IDENTIFIANT_APPLICATION, NOM_COMPTE_LOCAL, comptes_avec_mot_de_passe,
+                         deverrouiller_session, est_htmx, mot_de_passe_requis,
+                         session_verrouillee, url_sure, verrouiller_session)
+from .models import ROLES, Journal, ParametresCabinet, Tache
+
+MESSAGE_SANS_MOT_DE_PASSE = (
+    "Aucun mot de passe n'est demandé sur ce poste : c'est la session Windows qui le protège "
+    "(touches Windows + L pour la verrouiller). Pour verrouiller l'application et gérer des "
+    "comptes, cochez « Demander un mot de passe à l'ouverture » dans Paramètres, rubrique "
+    "Sécurité.")
 
 CHAMPS_PARAMETRES = (
     ("Identité", ("civilite", "nom", "prenom")),
@@ -27,7 +36,7 @@ CHAMPS_PARAMETRES = (
     ("Paiement", ("iban", "bic", "ordre_cheques")),
     ("Factures", ("pied_de_page_factures",)),
     ("Comptes rendus", ("mention_confidentialite", "signature_comptes_rendus")),
-    ("Sécurité", ("verrouillage_minutes",)),
+    ("Sécurité", ("mot_de_passe_exige", "verrouillage_minutes", "seuil_echecs_connexion")),
 )
 
 
@@ -38,47 +47,91 @@ def _suivant(request, defaut="socle:accueil"):
 
 # --- Comptes et session --------------------------------------------------------------
 
+@sensitive_post_parameters("mot_de_passe", "confirmation")
 def premier_compte(request):
-    """Création du premier compte ; fermé dès qu'un compte existe."""
-    utilisateurs = get_user_model().objects
-    if utilisateurs.exists():
-        return redirect("socle:connexion")
-    form = PremierCompteForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        with transaction.atomic():
-            if utilisateurs.select_for_update().exists():
-                return redirect("socle:connexion")
-            # DÉCISION PROVISOIRE : le premier compte est super-utilisateur, pour
-            # pouvoir créer le second compte et maintenir le logiciel (admin Django).
-            utilisateur = utilisateurs.create_superuser(
-                username=form.cleaned_data["nom"], email="",
-                password=form.cleaned_data["mot_de_passe"],
-            )
-            utilisateur.groups.add(Group.objects.get(name=form.cleaned_data["role"]))
-            tracer("premier_compte", utilisateur, utilisateur=utilisateur,
-                   role=form.cleaned_data["role"])
-        login(request, utilisateur, backend="django.contrib.auth.backends.ModelBackend")
-        deverrouiller_session(request)
-        tracer("connexion", utilisateur=utilisateur)
+    """Définit le premier mot de passe : création du premier compte, ou, quand le mot de
+    passe vient d'être activé et qu'aucun compte n'en a, mot de passe du compte ouvert
+    (compte local du mode direct). Fermé dès qu'un compte actif a un mot de passe."""
+    if not mot_de_passe_requis():
         return redirect("socle:accueil")
-    return render(request, "socle/premier_compte.html", {"form": form})
+    if comptes_avec_mot_de_passe().exists():
+        return redirect("socle:connexion")
+    modele = get_user_model()
+    cible = None
+    if request.user.is_authenticated:
+        cible = request.user
+    elif modele.objects.exists():
+        # Session fermée entre-temps : le compte local, ou à défaut le premier
+        # administrateur. Aucun compte n'ayant de mot de passe, rien n'est affaibli.
+        cible = (modele.objects.filter(username=NOM_COMPTE_LOCAL).first()
+                 or modele.objects.filter(is_superuser=True).order_by("pk").first())
+    initial = {"nom": cible.get_username()} if cible is not None else None
+    form = PremierCompteForm(request.POST or None, initial=initial)
+    if request.method == "POST" and form.is_valid():
+        nom = form.cleaned_data["nom"]
+        if modele.objects.filter(username__iexact=nom).exclude(
+                pk=getattr(cible, "pk", None)).exists():
+            form.add_error("nom", "Un autre compte porte déjà ce nom.")
+        else:
+            with transaction.atomic():
+                if comptes_avec_mot_de_passe().select_for_update().exists():
+                    return redirect("socle:connexion")
+                if cible is None:
+                    # DÉCISION PROVISOIRE : le premier compte est administrateur, pour
+                    # pouvoir créer le second compte (écran « Comptes »).
+                    utilisateur = modele.objects.create_superuser(
+                        username=nom, email="", password=form.cleaned_data["mot_de_passe"])
+                    action = "premier_compte"
+                else:
+                    utilisateur = modele.objects.get(pk=cible.pk)
+                    utilisateur.username = nom
+                    utilisateur.set_password(form.cleaned_data["mot_de_passe"])
+                    utilisateur.is_active = utilisateur.is_superuser = utilisateur.is_staff = True
+                    utilisateur.save()
+                    action = "mot_de_passe_defini"
+                utilisateur.groups.remove(*Group.objects.filter(name__in=ROLES))
+                utilisateur.groups.add(Group.objects.get(name=form.cleaned_data["role"]))
+                tracer(action, utilisateur, utilisateur=utilisateur,
+                       role=form.cleaned_data["role"])
+            login(request, utilisateur, backend="django.contrib.auth.backends.ModelBackend")
+            deverrouiller_session(request)
+            tracer("connexion", utilisateur=utilisateur)
+            return redirect("socle:accueil")
+    return render(request, "socle/premier_compte.html",
+                  {"form": form, "compte_existant": cible is not None})
 
 
+@sensitive_post_parameters("password")
 def connexion(request):
     if request.user.is_authenticated and not session_verrouillee(request) \
             and request.method == "GET":
         return redirect(_suivant(request))
     form = AuthenticationForm(request, data=request.POST or None)
+    attente = None
+    status = 200
     if request.method == "POST":
-        if form.is_valid():
+        vise = temporisation.utilisateur_de(request.POST.get("username", ""))
+        attente = temporisation.attente(vise)
+        if attente.active:
+            # Le mot de passe n'est pas même vérifié pendant l'attente.
+            form = AuthenticationForm(request)
+            status = 429
+        elif form.is_valid():
             utilisateur = form.get_user()
             login(request, utilisateur)
             deverrouiller_session(request)
+            temporisation.remettre_a_zero(utilisateur)
             tracer("connexion", utilisateur=utilisateur)
             return redirect(_suivant(request))
-        tracer("connexion_echec")
-    return render(request, "socle/connexion.html",
-                  {"form": form, "next": url_sure(request, request.GET.get("next")) or ""})
+        else:
+            tracer("connexion_echec", utilisateur=vise)
+            attente = temporisation.noter_echec(vise, ecran="connexion")
+    return render(request, "socle/connexion.html", {
+        "form": form, "next": url_sure(request, request.POST.get("next")
+                                       or request.GET.get("next")) or "",
+        "attente": attente if attente and attente.active else None,
+        "message_attente": temporisation.message(attente) if attente and attente.active else "",
+    }, status=status)
 
 
 @require_POST
@@ -91,6 +144,10 @@ def deconnexion(request):
 
 @require_POST
 def verrouiller(request):
+    if not mot_de_passe_requis():
+        messages.info(request, MESSAGE_SANS_MOT_DE_PASSE)
+        return redirect(url_sure(request, request.headers.get("Referer"))
+                        or redirect("socle:accueil").url)
     verrouiller_session(request)
     tracer("verrouillage", utilisateur=request.user, cause="manuel")
     retour = url_sure(request, request.headers.get("Referer"))
@@ -107,21 +164,167 @@ def verrouille(request):
     if not session_verrouillee(request):
         return redirect(_suivant(request))
     form = DeverrouillageForm(request.user, request.POST or None)
+    attente = None
+    status = 200
     if request.method == "POST":
-        if form.is_valid():
+        attente = temporisation.attente(request.user)
+        if attente.active:
+            form = DeverrouillageForm(request.user)
+            status = 429
+        elif form.is_valid():
             request.session.cycle_key()
             deverrouiller_session(request)
+            temporisation.remettre_a_zero(request.user)
             tracer("deverrouillage", utilisateur=request.user)
             return redirect(_suivant(request))
-        tracer("deverrouillage_echec", utilisateur=request.user)
-    return render(request, "socle/verrouille.html",
-                  {"form": form, "next": url_sure(request, request.GET.get("next")) or ""})
+        else:
+            tracer("deverrouillage_echec", utilisateur=request.user)
+            attente = temporisation.noter_echec(request.user, ecran="deverrouillage")
+    return render(request, "socle/verrouille.html", {
+        "form": form, "next": url_sure(request, request.POST.get("next")
+                                       or request.GET.get("next")) or "",
+        "attente": attente if attente and attente.active else None,
+        "message_attente": temporisation.message(attente) if attente and attente.active else "",
+    }, status=status)
 
 
 @require_POST
 def activite(request):
     """Signal d'activité envoyé par le navigateur pendant une saisie longue (socle.js)."""
     return HttpResponse(status=204)
+
+
+@require_GET
+def sante(request):
+    """Sonde de `manage.py lancer` : dit seulement « c'est bien cette application ».
+
+    Sans session (le middleware la laisse passer sans rien lire), sans base, sans donnée.
+    """
+    return JsonResponse({"application": IDENTIFIANT_APPLICATION, "etat": "ok"})
+
+
+# --- Comptes (réservé aux administrateurs, sauf « Changer mon mot de passe ») -----------
+
+def _refus_comptes(request):
+    if not mot_de_passe_requis():
+        messages.info(request, MESSAGE_SANS_MOT_DE_PASSE)
+        return redirect("socle:comptes")
+    return HttpResponseForbidden("Réservé à un compte administrateur.")
+
+
+def _ligne_compte(compte) -> dict:
+    return {"compte": compte, "role": comptes.role_de(compte)}
+
+
+def _rendre_comptes(request, form=None, *, status=200):
+    if not mot_de_passe_requis():
+        return render(request, "socle/comptes.html",
+                      {"sans_mot_de_passe": MESSAGE_SANS_MOT_DE_PASSE}, status=status)
+    administrateur = comptes.est_administrateur(request.user)
+    contexte = {"administrateur": administrateur, "roles": ROLES}
+    if administrateur:
+        contexte.update({
+            "lignes": [_ligne_compte(c) for c in comptes.comptes()],
+            "form": form or CompteForm(),
+        })
+    return render(request, "socle/comptes.html", contexte, status=status)
+
+
+@require_GET
+def liste_comptes(request):
+    return _rendre_comptes(request)
+
+
+@sensitive_post_parameters("mot_de_passe", "confirmation")
+@require_POST
+def creer_compte(request):
+    if not mot_de_passe_requis() or not comptes.est_administrateur(request.user):
+        return _refus_comptes(request)
+    form = CompteForm(request.POST)
+    if not form.is_valid():
+        return _rendre_comptes(request, form, status=422)
+    try:
+        compte = comptes.creer(nom=form.cleaned_data["nom"], role=form.cleaned_data["role"],
+                               mot_de_passe=form.cleaned_data["mot_de_passe"],
+                               administrateur=form.cleaned_data["administrateur"],
+                               par=request.user)
+    except comptes.CompteRefuse as erreur:
+        form.add_error("nom", str(erreur))
+        return _rendre_comptes(request, form, status=422)
+    messages.success(request, f"Compte « {compte.get_username()} » créé.")
+    return redirect("socle:comptes")
+
+
+def _action_compte(request, pk, action):
+    if not mot_de_passe_requis() or not comptes.est_administrateur(request.user):
+        return _refus_comptes(request)
+    compte = get_object_or_404(get_user_model(), pk=pk)
+    try:
+        action(compte)
+    except comptes.CompteRefuse as erreur:
+        messages.error(request, str(erreur))
+    else:
+        messages.success(request, f"Compte « {compte.get_username()} » mis à jour.")
+    return redirect("socle:comptes")
+
+
+@require_POST
+def role_compte(request, pk):
+    role = request.POST.get("role", "")
+    if role not in ROLES:
+        return HttpResponse("Rôle inconnu.", status=400)
+    return _action_compte(request, pk, lambda c: comptes.changer_role(c, role, par=request.user))
+
+
+@require_POST
+def administrateur_compte(request, pk):
+    valeur = request.POST.get("administrateur") == "oui"
+    return _action_compte(request, pk, lambda c: comptes.changer_administrateur(
+        c, valeur, par=request.user))
+
+
+@require_POST
+def desactiver_compte(request, pk):
+    return _action_compte(request, pk, lambda c: comptes.desactiver(c, par=request.user))
+
+
+@require_POST
+def reactiver_compte(request, pk):
+    return _action_compte(request, pk, lambda c: comptes.reactiver(c, par=request.user))
+
+
+@sensitive_post_parameters("ancien", "mot_de_passe", "confirmation")
+def mot_de_passe(request):
+    """« Changer mon mot de passe », pour tout compte : l'ancien est exigé ; les autres
+    sessions du compte sont fermées."""
+    if request.method not in ("GET", "POST"):
+        return HttpResponse(status=405)
+    if not mot_de_passe_requis():
+        return render(request, "socle/mot_de_passe.html",
+                      {"sans_mot_de_passe": MESSAGE_SANS_MOT_DE_PASSE})
+    form = MotDePasseForm(request.user, request.POST or None)
+    attente = None
+    status = 200
+    if request.method == "POST":
+        attente = temporisation.attente(request.user)
+        if attente.active:
+            form = MotDePasseForm(request.user)
+            status = 429
+        elif form.is_valid():
+            comptes.changer_mot_de_passe(request, form.cleaned_data["mot_de_passe"])
+            temporisation.remettre_a_zero(request.user)
+            messages.success(request, "Mot de passe changé. Les autres sessions de ce compte "
+                                      "sont fermées.")
+            return redirect("socle:accueil")
+        else:
+            status = 422
+            if form.ancien_faux:
+                tracer("mot_de_passe_echec", utilisateur=request.user)
+                attente = temporisation.noter_echec(request.user, ecran="mot_de_passe")
+    return render(request, "socle/mot_de_passe.html", {
+        "form": form,
+        "message_attente": temporisation.message(attente) if attente and attente.active else "",
+    }, status=status)
 
 
 # --- Tableau de bord et tâches --------------------------------------------------
@@ -185,9 +388,12 @@ def statut_tache(request, pk):
 # --- Paramètres et journal ---------------------------------------------------------
 
 def parametres(request):
+    meta = ParametresCabinet._meta
+    groupes = [(titre, [(nom, meta.get_field(nom).help_text) for nom in champs])
+               for titre, champs in CHAMPS_PARAMETRES]
     return render(request, "socle/parametres.html", {
         "parametres": ParametresCabinet.charger(),
-        "groupes": CHAMPS_PARAMETRES,
+        "groupes": groupes,
     })
 
 

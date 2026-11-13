@@ -1,5 +1,4 @@
 """Déclarations du socle : champs éditables des paramètres et avertissements propres."""
-from django.conf import settings
 from django.urls import reverse
 
 from .avertissements import Avertissement
@@ -8,7 +7,8 @@ CHAMPS_EDITABLES_PARAMETRES = (
     "civilite", "nom", "prenom", "adresse_ligne1", "adresse_ligne2", "code_postal", "ville",
     "telephone", "email", "numero_adeli", "numero_rpps", "numero_assurance_maladie",
     "iban", "bic", "ordre_cheques", "pied_de_page_factures", "mention_confidentialite",
-    "signature_comptes_rendus", "verrouillage_minutes",
+    "signature_comptes_rendus", "mot_de_passe_exige", "verrouillage_minutes",
+    "seuil_echecs_connexion",
 )
 
 # DÉCISION PROVISOIRE : champs nécessaires à une facture (brief §6.5) et au courrier.
@@ -35,7 +35,18 @@ def parametres_incomplets():
     return None
 
 
+# Un canal représentatif par service d'envoi (connecteurs.registre.service_du_canal).
+CANAUX_PAR_SERVICE = (("e-mail", "email"), ("courrier", "courrier_simple"), ("SMS", "sms"))
+
+
 def mode_des_envois():
-    if settings.CONNECTEURS_MODE_SIMULATION:
+    """Dit, service par service, ce qui part en simulation (rien ne quitte alors le poste)."""
+    from connecteurs import registre
+
+    simules = [nom for nom, canal in CANAUX_PAR_SERVICE if registre.simulation_active(canal)]
+    if not simules:
+        return None
+    if len(simules) == len(CANAUX_PAR_SERVICE):
         return Avertissement("info", "Mode simulation : aucun envoi ne quitte le poste.")
-    return None
+    return Avertissement("info", "Envois en simulation : " + ", ".join(simules)
+                         + " (rien ne quitte le poste par ces canaux).")

@@ -53,8 +53,11 @@ def collecter() -> list[Avertissement]:
     for fonction in list(_registre):
         try:
             sortie = fonction()
-        except Exception:  # un contrôle cassé ne doit pas masquer les autres
-            logger.exception("contrôle d'avertissement en échec : %s", fonction.__qualname__)
+        except Exception as erreur:  # un contrôle cassé ne doit pas masquer les autres
+            # Type d'erreur seulement : ni message ni trace, qui peuvent contenir une
+            # donnée de patient (brief §10, journaux techniques).
+            logger.error("contrôle d'avertissement en échec : %s (%s)", fonction.__qualname__,
+                         type(erreur).__name__)
             resultats.append(Avertissement(
                 "attention", "Un contrôle n'a pas pu s'exécuter (voir le journal technique)."))
             continue

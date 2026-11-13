@@ -53,21 +53,28 @@ def url_application(arguments: dict) -> str:
     return f"http://{arguments['host']}:{arguments['port']}/"
 
 
-def trouver_navigateur() -> str | None:
-    """Edge d'abord (brief §11), Chrome à défaut ; None si aucun n'est trouvé."""
+def candidats_navigateur(environ=None) -> list[Path]:
+    """Chrome d'abord (« on fait avec Chrome partout », décision du 13/11/2026), Edge en
+    repli ; chemins absolus des installations habituelles."""
+    environ = os.environ if environ is None else environ
     candidats = []
-    for variable in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
-        racine = os.environ.get(variable)
-        if racine:
-            candidats.append(Path(racine) / "Microsoft/Edge/Application/msedge.exe")
     for variable in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
-        racine = os.environ.get(variable)
+        racine = environ.get(variable)
         if racine:
             candidats.append(Path(racine) / "Google/Chrome/Application/chrome.exe")
-    for chemin in candidats:
+    for variable in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+        racine = environ.get(variable)
+        if racine:
+            candidats.append(Path(racine) / "Microsoft/Edge/Application/msedge.exe")
+    return candidats
+
+
+def trouver_navigateur() -> str | None:
+    """Chrome d'abord, Edge à défaut ; None si aucun n'est trouvé."""
+    for chemin in candidats_navigateur():
         if chemin.is_file():
             return str(chemin)
-    return shutil.which("msedge") or shutil.which("chrome")
+    return shutil.which("chrome") or shutil.which("msedge")
 
 
 def commande_fenetre(navigateur: str, url: str, profil: Path) -> list[str]:
@@ -91,9 +98,49 @@ def ouvrir_fenetre(url: str) -> None:
 
 
 def deja_en_service(arguments: dict) -> bool:
+    """Vrai si quelque chose écoute déjà sur le port (cette application ou une autre)."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(0.5)
         return s.connect_ex((arguments["host"], arguments["port"])) == 0
+
+
+# Code de sortie quand le port est pris par un autre programme (lu par le script de
+# démarrage à l'ouverture de session, qui affiche alors un message).
+CODE_PORT_PRIS = 3
+
+
+def est_cette_application(arguments: dict, *, delai_s: float = 2.0) -> bool:
+    """Interroge la sonde `/sante/` : vrai seulement si c'est bien cette application.
+
+    Requête directe sur la boucle locale, sans mandataire (un proxy système ne doit pas
+    s'interposer), sans cookie ; toute réponse inattendue vaut « autre programme ».
+    """
+    import json
+    import urllib.error
+    import urllib.request
+
+    from apps.socle.middleware import CHEMIN_SANTE, IDENTIFIANT_APPLICATION
+
+    url = url_application(arguments).rstrip("/") + CHEMIN_SANTE
+    ouvreur = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with ouvreur.open(url, timeout=delai_s) as reponse:  # noqa: S310 - boucle locale
+            if reponse.status != 200:
+                return False
+            donnees = json.loads(reponse.read(4096).decode("utf-8"))
+    except (urllib.error.URLError, OSError, ValueError, UnicodeDecodeError):
+        return False
+    return isinstance(donnees, dict) and donnees.get("application") == IDENTIFIANT_APPLICATION
+
+
+def message_port_pris(port: int) -> str:
+    suivant = port + 1 if port < 65535 else 8766
+    return (f"Le port {port} est déjà occupé par un autre programme que cette application : "
+            "la fenêtre n'est pas ouverte, pour ne pas afficher ce programme à sa place.\n"
+            f"Choisissez un autre port, par exemple : définissez la variable "
+            f"d'environnement ORTHO_PORT={suivant} (ou lancez « manage.py lancer --port "
+            f"{suivant} »), puis relancez. Si l'application démarre à l'ouverture de session, "
+            "relancez ensuite « manage.py installer_demarrage » pour retenir ce port.")
 
 
 def appliquer_migrations() -> None:
@@ -138,6 +185,9 @@ class Command(BaseCommand):
         arguments = arguments_serveur(port)
         url = url_application(arguments)
         if deja_en_service(arguments):
+            if not est_cette_application(arguments):
+                raise CommandError(message_port_pris(arguments["port"]),
+                                   returncode=CODE_PORT_PRIS)
             self.stdout.write(f"L'application tourne déjà sur {url}")
             if not sans_navigateur:
                 ouvrir_fenetre(url)

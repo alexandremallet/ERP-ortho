@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block titre %}Changer mon mot de passe{% endblock %}
+{% block contenu %}
+  <h1>Changer mon mot de passe</h1>
+  {% if sans_mot_de_passe %}
+    <p class="message message-info">{{ sans_mot_de_passe }}</p>
+    <p><a class="bouton" href="{% url 'socle:parametres' %}">Ouvrir les paramètres</a></p>
+  {% else %}
+  <p class="aide">Compte : <strong>{{ user.get_username }}</strong>. Après le changement, les
+    autres sessions ouvertes avec ce compte sont fermées.</p>
+  {% if message_attente %}<p class="message message-error" role="alert">{{ message_attente }}</p>{% endif %}
+  <form method="post" action="{% url 'socle:mot_de_passe' %}" novalidate>
+    {% csrf_token %}
+    {% include "socle/_formulaire.html" %}
+    <button type="submit" class="bouton bouton-principal">Changer le mot de passe</button>
+  </form>
+  {% endif %}
+{% endblock %}

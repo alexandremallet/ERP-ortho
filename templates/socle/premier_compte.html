@@ -1,11 +1,18 @@
 {% extends "socle/base_seule.html" %}
-{% block titre %}Créer le premier compte{% endblock %}
+{% block titre %}{% if compte_existant %}Définir le mot de passe{% else %}Créer le premier compte{% endif %}{% endblock %}
 {% block carte %}
-  <h2>Créer le premier compte</h2>
-  <p>Aucun compte n'existe encore sur ce poste. Ce compte pourra ensuite créer le second.</p>
+  {% if compte_existant %}
+    <h2>Définir le mot de passe</h2>
+    <p>Le mot de passe est maintenant demandé à l'ouverture. Choisissez le nom du compte et
+      son mot de passe : ils serviront à chaque connexion. Ce compte pourra ensuite créer le
+      second.</p>
+  {% else %}
+    <h2>Créer le premier compte</h2>
+    <p>Aucun compte n'existe encore sur ce poste. Ce compte pourra ensuite créer le second.</p>
+  {% endif %}
   <form method="post" novalidate>
     {% csrf_token %}
     {% include "socle/_formulaire.html" %}
-    <button type="submit" class="bouton bouton-principal">Créer le compte</button>
+    <button type="submit" class="bouton bouton-principal">{% if compte_existant %}Enregistrer le mot de passe{% else %}Créer le compte{% endif %}</button>
   </form>
 {% endblock %}

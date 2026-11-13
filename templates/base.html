@@ -3,8 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  {# HTMX remplace aussi les réponses 409 et 422 : erreurs de saisie de l'édition en ligne. #}
-  <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"409","swap":true,"error":false},{"code":"422","swap":true,"error":false},{"code":"[45]..","swap":false,"error":true}],"includeIndicatorStyles":false,"historyCacheSize":0}'>
+  {% comment %}HTMX remplace aussi les réponses 409 et 422 : erreurs de saisie de l'édition en ligne.
+     allowEval:false : ni hx-on, ni « js: », ni filtres d'événement évalués (la politique de
+     contenu refuse eval de toute façon ; voir apps/socle/securite.py).{% endcomment %}
+  <meta name="htmx-config" content='{"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"409","swap":true,"error":false},{"code":"422","swap":true,"error":false},{"code":"[45]..","swap":false,"error":true}],"includeIndicatorStyles":false,"historyCacheSize":0,"allowEval":false}'>
   <title>{% block titre %}Accueil{% endblock %} · Gestion orthophonique</title>
   <link rel="stylesheet" href="{% static 'css/socle.css' %}">
   <link rel="stylesheet" href="{% static 'css/referentiels.css' %}">
@@ -40,6 +42,8 @@
           <a href="{{ u_medecins }}" {% if request.path == u_medecins %}aria-current="page"{% endif %}>Médecins à appeler</a>
           <a href="{{ u_parametres }}" {% if request.path == u_parametres %}aria-current="page"{% endif %}>Paramètres</a>
           <a href="{{ u_journal }}" {% if request.path == u_journal %}aria-current="page"{% endif %}>Journal</a>
+          {% if user.is_superuser %}{% url 'socle:comptes' as u_comptes %}<a href="{{ u_comptes }}" {% if request.path == u_comptes %}aria-current="page"{% endif %}>Comptes</a>{% endif %}
+          {% url 'socle:mot_de_passe' as u_mdp %}<a href="{{ u_mdp }}" {% if request.path == u_mdp %}aria-current="page"{% endif %}>Mon mot de passe</a>
           {% url 'paiements:creances' as u_creances %}
           {% if u_creances %}<a href="{{ u_creances }}" {% if u_creances in request.path %}aria-current="page"{% endif %}>Créances et encaissements</a>{% endif %}
           {% url 'sauvegarde:ecran' as u_sauvegarde %}
