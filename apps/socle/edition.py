@@ -19,6 +19,7 @@ message d'erreur et la valeur saisie conservée, 409 si l'objet n'est plus modif
 (`modifiable=lambda objet: …`, par exemple une facture émise), 404 pour un modèle ou un
 champ non déclaré.
 """
+import json
 import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -139,6 +140,18 @@ def est_vide(valeur) -> bool:
 
 # --- Rendu ---------------------------------------------------------------------------
 
+CLE_LIBELLE, CLE_AIDE = "_libelle_ecran", "_aide_ecran"
+
+
+def _affichage_ecran(request) -> dict:
+    """Libellé et aide de l'écran, renvoyés par le contrôle (voir ``rendre_champ``).
+
+    Ce texte ne sert qu'à réafficher le champ ; il est échappé par le gabarit et borné.
+    """
+    libelle = (request.POST.get(CLE_LIBELLE) or "").strip()[:200]
+    aide = (request.POST.get(CLE_AIDE) or "").strip()[:500]
+    return {"libelle": libelle or None, "aide": aide}
+
 def rendre_champ(objet: models.Model, nom_champ: str, *, form=None, etat: str = "",
                  erreurs: Iterable[str] = (), persistant: models.Model | None = None,
                  libelle: str | None = None, aide: str = "") -> str:
@@ -165,6 +178,12 @@ def rendre_champ(objet: models.Model, nom_champ: str, *, form=None, etat: str = 
     }
     if erreurs:
         attrs["aria-invalid"] = "true"
+    if libelle or aide:
+        # Libellé et aide propres à l'écran : renvoyés avec la saisie pour que le fragment
+        # rendu après l'enregistrement (ou le refus) les garde. Sans cela, le libellé du
+        # modèle remplaçait celui de l'écran et l'aide disparaissait.
+        attrs["hx-vals"] = json.dumps({CLE_LIBELLE: libelle or "", CLE_AIDE: aide or ""},
+                                      ensure_ascii=False)
     if config.modifiable and not config.modifiable(persistant or objet):
         attrs["disabled"] = True
     reference = persistant or objet
@@ -193,17 +212,19 @@ def vue_edition(request, app_label: str, modele: str, pk: int, champ: str) -> Ht
         raise Http404("Champ non éditable.")
     gestionnaire = config.modele._default_manager
     objet = get_object_or_404(gestionnaire, pk=pk)
+    ecran = _affichage_ecran(request)
 
     if config.modifiable and not config.modifiable(objet):
         html = rendre_champ(objet, champ, etat="erreur",
-                            erreurs=["Cet élément n'est plus modifiable."])
+                            erreurs=["Cet élément n'est plus modifiable."], **ecran)
         return HttpResponse(html, status=409)
 
     form = formulaire(objet, champ, data=request.POST)
     if not form.is_valid():
         # is_valid() peut avoir modifié l'objet en mémoire : l'état affiché vient de la base.
         persistant = gestionnaire.get(pk=pk)
-        html = rendre_champ(objet, champ, form=form, etat="erreur", persistant=persistant)
+        html = rendre_champ(objet, champ, form=form, etat="erreur", persistant=persistant,
+                            **ecran)
         return HttpResponse(html, status=422)
 
     if form.has_changed():
@@ -212,4 +233,4 @@ def vue_edition(request, app_label: str, modele: str, pk: int, champ: str) -> Ht
             tracer("modification", objet, utilisateur=request.user, champ=champ)
         logger.info("edition objet=%s#%s champ=%s", objet._meta.label_lower, objet.pk, champ)
     objet = gestionnaire.get(pk=pk)
-    return HttpResponse(rendre_champ(objet, champ, etat="ok"))
+    return HttpResponse(rendre_champ(objet, champ, etat="ok", **ecran))

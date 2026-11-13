@@ -66,12 +66,6 @@ def test_rejet_exige_un_motif(page, url):
     expect(page.locator(".s2000-suivi")).to_contain_text("Rejet fictif : numéro de prescripteur")
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Défaut du socle (apps/socle/edition.py, vue_edition) : le fragment renvoyé après "
-    "l'enregistrement est rendu sans le libellé ni l'aide passés à {% champ %} dans le "
-    "gabarit ; « Note libre » devient « Note » et l'aide « aucune donnée clinique » "
-    "disparaît. Même défaut pour toute édition en ligne générique avec libelle=/aide= "
-    "(bilans, socle). Hors périmètre : à corriger dans apps/socle."))
 def test_libelle_et_aide_de_l_ecran_conserves_apres_enregistrement(page, url):
     saisie = _saisies_pretes()[0]
     page.goto(url(f"/soins2000/actes/{saisie.acte_id}/"))

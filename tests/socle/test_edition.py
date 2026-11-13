@@ -151,3 +151,35 @@ def test_objet_non_modifiable_409(connecte):
     finally:
         edition.enregistrer_modele(ParametresCabinet, champs=config.champs,
                                    importants=config.importants)
+
+
+def test_libelle_et_aide_de_l_ecran_conserves_apres_enregistrement(connecte):
+    """Le libellé et l'aide donnés par l'écran restent après l'enregistrement et après un refus."""
+    objet = ParametresCabinet.charger()
+    fragment = edition.rendre_champ(objet, "ville", libelle="Commune du cabinet",
+                                    aide="Telle qu'elle figure sur les factures.")
+    assert "hx-vals" in fragment and "_libelle_ecran" in fragment
+    ecran = {"_libelle_ecran": "Commune du cabinet",
+             "_aide_ecran": "Telle qu'elle figure sur les factures."}
+    reponse = connecte.post(_url("ville"), {"ville": "Villefictive", **ecran},
+                            HTTP_HX_REQUEST="true")
+    html = reponse.content.decode()
+    assert reponse.status_code == 200
+    assert ">Commune du cabinet</label>" in html
+    assert "Telle qu&#x27;elle figure sur les factures." in html
+    assert "hx-vals" in html  # le fragment renvoyé les porte encore pour la saisie suivante
+
+    refus = connecte.post(_url("email"), {"email": "pas-une-adresse",
+                                          "_libelle_ecran": "Adresse du cabinet"},
+                          HTTP_HX_REQUEST="true")
+    assert refus.status_code == 422
+    assert ">Adresse du cabinet</label>" in refus.content.decode()
+
+
+def test_libelle_de_l_ecran_echappe_et_borne(connecte):
+    reponse = connecte.post(_url("ville"), {"ville": "Villefictive",
+                                            "_libelle_ecran": "<script>x</script>" + "a" * 400},
+                            HTTP_HX_REQUEST="true")
+    html = reponse.content.decode()
+    assert "<script>x" not in html
+    assert "a" * 201 not in html

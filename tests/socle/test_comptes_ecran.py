@@ -227,3 +227,13 @@ def test_changement_refuse(connecte, utilisateur, valeurs):
 
 def test_menu_plus_propose_mon_mot_de_passe(connecte):
     assert 'href="/mot-de-passe/"' in connecte.get("/").content.decode()
+
+
+def test_menu_plus_propose_les_envois_et_la_messagerie(connecte):
+    page = connecte.get("/").content.decode()
+    assert 'href="/envois/"' in page
+    assert 'href="/envois/messagerie/"' in page
+    # « Envois » n'est pas marqué courant quand on est sur l'écran de la messagerie.
+    messagerie = connecte.get("/envois/messagerie/").content.decode()
+    assert 'href="/envois/messagerie/" aria-current="page"' in messagerie
+    assert 'href="/envois/" aria-current="page"' not in messagerie
