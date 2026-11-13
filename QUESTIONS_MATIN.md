@@ -100,10 +100,18 @@ j'applique la décision et je déplace la question dans « Traitées ».
 ### Q8 quinquies — Ordonnances : une incohérence du brief et deux règles manquantes
 - **Incohérence.** Le courrier demande une ordonnance de régularisation datée du jour où le
   médecin la rédige, donc après l'acte. Tant que la CPAM n'a pas dit qu'elle l'accepte
-  (brief §14, première question), cette ordonnance sera classée « datée après l'acte » au
-  contrôle et l'acte restera en attente : le courrier n'aboutit à rien. Le paramètre
-  `regularisation_posterieure_acceptee` est à « non » par prudence. **C'est la question à
-  poser à la CPAM en priorité** ; dès la réponse, un seul paramètre à changer.
+  (brief §14, première question), cette ordonnance est classée « datée après l'acte » et
+  l'acte reste en attente. Le paramètre `regularisation_posterieure_acceptee` est à « non »
+  par prudence. **C'est la question à poser à la CPAM en priorité.**
+- **Ce que fait l'application en attendant** (corrigé cette nuit) : l'acte reçoit une tâche
+  « en attente de la décision de la CPAM », et la facture totale au payeur t'est proposée
+  dès la réception de l'ordonnance — toujours sur ta confirmation. Le jour où tu passes le
+  paramètre à « oui », les ordonnances déjà reçues sont recontrôlées d'elles-mêmes et les
+  actes se débloquent.
+- **À confirmer.** Proposer la facture totale dès la réception de l'ordonnance de
+  régularisation (fait), ou seulement après le second délai ?
+- **Acte déjà basculé vers le payeur.** Si tu cliques « Contrôler » sur son ordonnance avant
+  que la facture soit émise, l'acte repart vers l'Assurance Maladie. Faut-il l'empêcher ?
 - **Défauts de date.** Une ordonnance datée après l'acte ou le jour même ne se corrige qu'en
   l'antidatant : le courrier ne le demande donc jamais. Un patient qui n'a que ce défaut ne
   figure pas dans le courrier.
