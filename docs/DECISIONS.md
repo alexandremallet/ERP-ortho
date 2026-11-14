@@ -66,7 +66,58 @@ tant que le document du brief n'a pas été mis à jour. Chaque ligne cite la r�
 | --- | --- | --- |
 | D50 | Modèle de compte rendu : `templates/bilans/crbo.docx`. | Hors git : il porte les coordonnées réelles du cabinet. Référence de mise en page seulement. |
 
-### Restent ouverts
+## 14/11/2026
+
+Réponses d'origine : `docs/archives/QUESTIONS_MATIN-2026-11-14-avec-reponses.md`, et le
+message de l'utilisateur du 14/11 (« je veux de l'IA partout »).
+
+### Assistant IA
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D60 | « Je veux de l'IA partout, pour que le travail de l'utilisateur soit uniquement de la vérification. » L'assistant prépare, l'utilisateur vérifie et valide. | `apps/assistant`, compétences dans chaque application |
+| D61 | Modèle : Gemma 4, sur un ordinateur du réseau de la maison (`http://192.168.1.134:1234`, API compatible OpenAI). Lève le point du brief §14 « lecture d'images par un service d'IA » : oui, mais seulement par ce modèle local ; aucune adresse d'Internet n'est acceptée. | `connecteurs/ia.py`, `ParametresIA` |
+| D62 | Une sauvegarde est faite avant cette phase. | repère git `avant-ia-2026-11-14`, `C:\Temp\ortho-sauvegardes\` |
+
+### Factures, relances, envois
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D63 | Confirmation de D30 : une facture fausse est marquée annulée puis refaite sous le numéro suivant. | `apps/facturation` |
+| D64 | Rappel tous les 30 jours après la dernière étape. | `ParametresRelances.rappel_periode_jours` = 30 |
+| D65 | « Petite somme » : moins de 20 €. | `ParametresRelances` (seuil) |
+| D66 | Payeur sans e-mail ni portable : une tâche « Trouver le téléphone ou l'e-mail de Mme X » ; ensuite, même pour une petite somme, un courrier payant part si la case est cochée exprès. | `apps/relances`, `apps/referentiels/coordonnees.py` |
+| D67 | Après un décès : le notaire reçoit une « déclaration de créance à la succession », par e-mail et par courrier ; ensuite mêmes règles que pour un payeur (relances, mise en demeure, petites sommes, absence d'e-mail). | `apps/relances` |
+| D68 | Pas d'envoi le dimanche pour tout ce qui part vers une famille ou un établissement (factures et relances). Les courriers aux médecins et les comptes rendus ne sont pas concernés. | `apps/documents/envois.py`, `apps/facturation`, `apps/relances` |
+
+### Actes
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D69 | Pas d'accès direct : l'option est masquée partout (réglage désactivé par défaut). | `apps/actes` |
+| D70 | Reprise du tableur : on part de zéro ; l'outil est gardé pour plus tard (« je le ferai à la fin »). | `apps/facturation/reprise.py`, non proposé à l'écran |
+
+### Cadre
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D71 | Les décisions sont ajoutées à la fin du document du brief, dans une section datée ; le reste du texte ne change pas. | doc Claude du brief |
+| D72 | Surface : Chrome est installé ; Python sera installé par l'utilisateur en suivant le mode d'emploi ; le logiciel est apporté par Google Drive ; il s'ouvre au démarrage de Windows ; toutes les copies d'avant mise à jour sont gardées. | `deploiement/`, `docs/INSTALLATION.md` |
+| D73 | Propositions d'amélioration A à G acceptées : « ? » d'explication, écran « Ma journée », assistant de mise en route, tableau de bord, recherche unique, bouton clair / sombre, éditeur des messages avec aperçu. | voir `NUIT_JOURNAL.md` |
+
+### En suspens à la demande de l'utilisateur
+
+Vrais e-mails sur la Surface (question 11), pièces à fournir (12), déplacement sans mention
+« à domicile » (13), signature sur le compte rendu (14). Rien ne change en attendant.
+
+### À faire préciser
+
+Courrier au médecin pour un patient à domicile (réponse : « il faut changer, "je ne suis
+pas en mesure de réaliser" » — sens à confirmer) ; sauvegarde « tout en clair » (la
+sauvegarde part sur un support externe, qui n'est pas le disque chiffré de la Surface : à
+confirmer) ; deux indemnités de déplacement (« je ne comprends pas » : à reformuler).
+
+### Restent ouverts (13/11, pour mémoire)
 
 Voir `QUESTIONS_MATIN.md` : correction d'une facture fausse (confirmation de D30), acte
 facturé, accès direct, courrier au médecin pour un patient à domicile, reprise du tableur,

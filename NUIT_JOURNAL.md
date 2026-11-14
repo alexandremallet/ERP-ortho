@@ -1,5 +1,41 @@
 # Journal de nuit
 
+## Plan de la session du 14/11/2026 — « de l'IA partout »
+
+**Demande** : que le travail de l'utilisateur soit surtout de la vérification. Modèle local
+Gemma 4 sur le réseau de la maison (`http://192.168.1.134:1234`). Sauvegarde avant de commencer.
+
+**État au départ** : brief inchangé (révision 50) ; 2411 tests verts ; branche
+`nuit-2026-11-14` ouverte. **Sauvegarde faite** : repère git `avant-ia-2026-11-14` et copie
+complète vérifiée `C:\Temp\ortho-sauvegardes\ERP-avant-IA-2026-11-14.bundle`.
+
+**Ce que j'ai mesuré sur Gemma (données fictives)** : il rend des réponses structurées, il lit
+les images, mais il est lent (7 à 8 mots par seconde). Sans son « raisonnement », une réponse
+prend de 1 à 30 secondes. Conséquence : l'assistant travaille en arrière-plan et dépose des
+**propositions à vérifier** ; il ne bloque jamais l'écran.
+
+**Principes (non négociables)**
+- L'assistant propose, l'utilisateur vérifie : rien n'est envoyé, facturé ni enregistré comme
+  « vérifié » sans un geste de sa part. Une ordonnance scannée n'est jamais modifiée.
+- Les données ne vont que vers une adresse du réseau privé ou du poste ; une adresse
+  d'Internet est refusée par le logiciel.
+- Éteint par défaut ; s'allume dans un écran de réglages ; se coupe d'un clic. Sans le réseau
+  de la maison (tablette en 5G), tout continue de marcher à la main et les demandes attendent.
+- Tests : faux modèle seulement. Journal : type de demande et durée, jamais le contenu.
+
+**Lots**
+1. Socle de l'assistant (connecteur, file d'attente, propositions, écran de réglages) —
+   en parallèle : décisions du 14/11 sur les relances et les envois ; accès direct masqué et
+   écran « Ma journée ».
+2. Compétences : lecture de l'ordonnance photographiée ; demande de bilan lue dans un e-mail
+   collé ; photo de l'agenda ; compte rendu pré-rempli depuis des notes dictées.
+3. Compétences : lignes du relevé bancaire à expliquer ; fiche contact depuis un texte collé ;
+   barre « Demander à l'assistant » (recherche unique) ; aide à la rédaction des messages.
+4. Propositions acceptées (A à G) restantes : « ? » d'explication, mise en route, tableau de
+   bord, bouton clair / sombre.
+
+---
+
 ## Où on en est — 13/11/2026, fin de session
 
 **En une phrase :** toutes tes décisions du 13/11 sont dans le logiciel, l'interface est
