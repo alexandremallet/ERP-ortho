@@ -723,8 +723,8 @@ def test_lignes_en_double_et_plafond(tilleuls):
     beaucoup = _lignes(*[(f"{1 + n % 28}/12", f"Lieu imaginaire {n}", None, "x", False)
                          for n in range(45)])
     assert len(beaucoup["lignes"]) == 45
-    assert valider_schema(beaucoup, ia.SCHEMA_AGENDA)  # le schéma refuse plus de 40 lignes
-    assert len(ia.projets_agenda(beaucoup, AUJOURD_HUI)) == ia.LIGNES_AGENDA_MAX == 40
+    assert valider_schema(beaucoup, ia.SCHEMA_AGENDA)  # le schéma refuse plus de 25 lignes
+    assert len(ia.projets_agenda(beaucoup, AUJOURD_HUI)) == ia.LIGNES_AGENDA_MAX == 25
     assert "rends une liste vide" in ia.SYSTEME_AGENDA
     assert "recopie seulement ce qui est écrit" in ia.SYSTEME_AGENDA.lower()
 
@@ -932,3 +932,15 @@ def test_pages_sans_objet_de_l_assistant_introuvables(connecte, allume):  # noqa
     assert connecte.get(reverse("actes:agenda_page", args=[999])).status_code == 404
     assert connecte.post(reverse("actes:assistant_relancer", args=[999])).status_code == 404
     assert connecte.get(reverse("actes:agenda")).status_code == 200
+
+
+@pytest.mark.parametrize("nom, prenom, attendu", [
+    ("CHIMÉRINETTE Mireille", "Mireille", ("CHIMÉRINETTE", "Mireille")),   # vu sur le vrai modèle
+    ("Mireille CHIMÉRINETTE", "mireille", ("CHIMÉRINETTE", "mireille")),
+    ("DE LA FICTION Jean Paul", "Jean Paul", ("DE LA FICTION", "Jean Paul")),
+    ("TESTARD", "Hélène", ("TESTARD", "Hélène")),
+    ("Hélène", "Hélène", ("Hélène", "Hélène")),                             # rien à retirer
+    ("TESTARD Hélène", "", ("TESTARD Hélène", "")),
+])
+def test_prenom_repete_dans_le_nom(nom, prenom, attendu):
+    assert ia.sans_prenom_repete(nom, prenom) == attendu

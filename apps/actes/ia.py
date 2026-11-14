@@ -49,11 +49,13 @@ CODES = (CODE_EMAIL, CODE_AGENDA)
 
 LONGUEUR_EMAIL_MAX = 6000
 PATIENTS_MAX = 12
-LIGNES_AGENDA_MAX = 40
+# DÉCISION PROVISOIRE (14/11/2026) : 25 lignes au plus par page d'agenda. À 0,5 s par jeton
+# écrit, 40 lignes (≈ 1 600 jetons) prendraient 13 minutes, plus que le délai accordé au
+# serveur (10 minutes) : la lecture échouerait. 25 lignes (≈ 1 000 jetons) tiennent en
+# 8 minutes ; une page de 10 lignes prend environ 3 minutes.
+LIGNES_AGENDA_MAX = 25
 JETONS_EMAIL = 400
-# Plafond de la réponse (le modèle s'arrête de lui-même avant) : 40 lignes courtes. À
-# 0,5 s par jeton écrit, une page de 10 lignes (≈ 400 jetons) prend environ 3 minutes.
-JETONS_AGENDA = 1600
+JETONS_AGENDA = 1000
 LONGUEUR_TEXTE_LIGNE = 80
 LONGUEUR_PASSAGE = 160
 
@@ -264,6 +266,20 @@ def _formes_du_nom(nom: str, prenom: str) -> list[tuple[str, str]]:
     return formes
 
 
+def sans_prenom_repete(nom: str, prenom: str) -> tuple[str, str]:
+    """Essai réel du 14/11/2026 : le modèle rend parfois le prénom aussi dans le nom
+    (nom « CHIMÉRINETTE Mireille », prénom « Mireille »), et la fiche n'était plus
+    retrouvée. Le prénom répété à la fin (ou au début) du nom en est retiré."""
+    mots, mots_prenom = (nom or "").split(), [cle(m) for m in (prenom or "").split()]
+    if not mots_prenom or len(mots) <= len(mots_prenom):
+        return nom, prenom
+    if [cle(m) for m in mots[-len(mots_prenom):]] == mots_prenom:
+        return " ".join(mots[:-len(mots_prenom)]), prenom
+    if [cle(m) for m in mots[:len(mots_prenom)]] == mots_prenom:
+        return " ".join(mots[len(mots_prenom):]), prenom
+    return nom, prenom
+
+
 def rapprocher_patient(nom: str, prenom: str, naissance: date | None,
                        lieux: list[Lieu] | None) -> tuple[list[Patient], str]:
     """(patients trouvés, où) ; où = « lieu » (dans un des lieux donnés), « ailleurs »
@@ -436,7 +452,7 @@ def projets_email(donnees, reference: date, texte: str, lieux: list[Lieu] | None
 
     projets, vus = [], set()
     for rang, lu in enumerate(patients_lus[:PATIENTS_MAX], start=1):
-        nom, prenom = _texte(lu.get("nom"), 80), _texte(lu.get("prenom"), 80)
+        nom, prenom = sans_prenom_repete(_texte(lu.get("nom"), 80), _texte(lu.get("prenom"), 80))
         naissance = _naissance(lu.get("naissance"), reference)
         cle_patient = (cle(nom), cle(prenom))
         if cle_patient in vus:
@@ -698,7 +714,7 @@ def preparer_agenda(demande) -> RequeteIA:
 
 def projets_agenda(donnees, reference: date, lieux: list[Lieu] | None = None
                    ) -> list[ProjetProposition]:
-    """Une proposition par ligne lue : lignes barrées écartées, 40 au plus, deux lignes de
+    """Une proposition par ligne lue : lignes barrées écartées, 25 au plus, deux lignes de
     même date et même lieu n'en font qu'une.
 
     Garde-fou (le texte lu ne peut pas être vérifié contre l'image) : une ligne n'est
