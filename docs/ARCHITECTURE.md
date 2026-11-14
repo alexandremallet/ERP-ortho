@@ -199,6 +199,26 @@ file ou qu'une proposition est acceptée, la réponse porte l'en-tête
 bloc ne se redemande pas lui-même en boucle). Une zone de la page hôte se recharge avec
 `hx-get="…" hx-trigger="assistant-change from:body"`.
 
+### Compétences branchées (14/11/2026)
+
+| Code | Application | Ce que l'assistant prépare | Garde-fou vérifié par le code |
+| --- | --- | --- | --- |
+| `ordonnances.lecture` | `apps/ordonnances/ia.py` | Lit la photo de l'ordonnance : date, signature, « à domicile », zone ALD, texte, prescripteur | Dates et noms normalisés ; alerte si le nom lu n'est pas celui du dossier ; ne lance jamais le contrôle ; image à 1100 px |
+| `bilans.dictee.<bloc>` | `apps/bilans/ia.py` | Coche les rubriques du compte rendu depuis les notes dictées, une demande par bloc | Chaque case cite les notes mot pour mot, sinon elle est écartée ; bloc non envoyé si les notes n'en parlent pas |
+| `bilans.redaction` | `apps/bilans/ia.py` | Propose commentaires, conclusion, projet thérapeutique | Textes modifiables, acceptés un par un ; rien sur un bilan finalisé |
+| `actes.demande_email` | `apps/actes/ia.py` | Une demande de bilan par patient nommé dans un e-mail collé | Le nom du patient doit figurer dans l'e-mail ; lieu, demandeur et motif gardés seulement s'ils y sont écrits |
+| `actes.agenda_photo` | `apps/actes/ia.py` | Les visites lues sur une photo de l'agenda | Validation ligne par ligne ; cochée d'office seulement si le lieu correspond exactement et la date est complète |
+| `paiements.ligne_releve` | `apps/paiements/ia.py` | La facture payée par un virement que les règles n'ont pas reconnu | Choix parmi 8 candidats fournis par le logiciel ; citation du libellé exigée ; montant différent → répartition à la main |
+| `referentiels.contact_texte` | `apps/referentiels/ia.py` | Les champs d'une fiche contact depuis un texte collé | Chaque valeur doit figurer dans le texte collé et passer les contrôles de forme |
+| `socle.question` | `apps/socle/ia.py` | L'écran où aller pour une question posée dans la recherche | Destination parmi une liste fermée ; le modèle ne répond jamais lui-même sur les données |
+| `documents.reformuler` | `apps/documents/reformulation.py` | Un modèle de message réécrit (plus courtois, plus ferme, plus court) | Variables et nombres identiques, longueur bornée, aucun mot médical ajouté ; rien n'est enregistré sans « Enregistrer » |
+
+Leçon des essais réels sur le modèle de l'utilisateur (Gemma 4 local, données fictives) :
+quand le texte ne dit rien, le modèle remplit quand même et déduit. Toute compétence doit
+donc borner ses réponses (`enum`), exiger une citation vérifiable de la source, et accepter
+la réponse « rien ». Le serveur écrit de 1,5 à 7 mots par seconde : une lecture d'image
+prend environ trois minutes, d'où la file d'attente en arrière-plan.
+
 ## Commandes
 
 ```

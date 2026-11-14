@@ -222,6 +222,28 @@ L'accueil montre maintenant les chiffres du mois : facturé, encaissé, en atten
 
 **En attendant :** a et a.
 
+### 25 — Les textes des messages et la recherche
+
+Deux nouveautés : l'écran **Plus → Messages** (le texte de chaque e-mail ou courrier à
+gauche, l'aperçu à droite avec un patient inventé, et l'assistant qui peut le rendre « plus
+courtois », « plus ferme » ou « plus court ») ; et la **recherche** en haut de chaque écran
+(un nom de patient, un numéro de facture, un médecin, un écran — ou une question posée à
+l'assistant, qui t'emmène au bon écran).
+
+- **25.1 La lettre au notaire** (déclaration de créance) a pour objet « Succession de
+  EXEMPLE Paul… — déclaration de créance », sans le numéro de facture. **a.** J'ajoute la
+  référence « NOM Prénom – n° de facture », comme dans les autres messages. **b.** Laisse
+  ainsi (la lettre liste déjà les factures).
+- **25.2 Mots médicaux dans les messages aux familles.** L'écran prévient si un message
+  destiné à une famille ou à un EHPAD contient un mot comme « déglutition », « dysphagie »
+  ou « diagnostic » (une famille ne doit pas recevoir d'information de santé par e-mail
+  ordinaire). **a.** Garde cette alerte. **b.** Elle me gêne : retire-la.
+- **25.3 Entrée dans la recherche.** Tu tapes « dupont » puis Entrée. **a.** La liste
+  complète des résultats s'ouvre (aujourd'hui). **b.** La première fiche trouvée s'ouvre
+  directement.
+
+**Mes recommandations :** 25.1 **a**, 25.2 **a**, 25.3 **a**. **En attendant :** b, a, a.
+
 ## En suspens, à ta demande
 
 Tu m'as demandé de laisser ces quatre questions de côté. Elles restent ici pour mémoire ;
@@ -331,26 +353,26 @@ Ce sont des choix que j'ai faits pour avancer. Ils sont faciles à changer : dis
 
 | Sujet | Ta décision | État |
 | --- | --- | --- |
-| De l'IA partout | Modèle Gemma 4 de la maison ; ton travail doit être surtout de la vérification | En cours — voir `NUIT_JOURNAL.md` |
+| De l'IA partout | Modèle Gemma 4 de la maison ; ton travail doit être surtout de la vérification | Fait : neuf aides de l'assistant et l'écran « À vérifier » — voir les questions 20 à 23 |
 | Sauvegarde avant cette phase | Demandée | Fait : repère git `avant-ia-2026-11-14` et copie dans `C:\Temp\ortho-sauvegardes\` |
 | Facture fausse (question 1) | a : on l'annule et on la refait | Déjà en place |
 | Acte déjà facturé (question 2) | Pas de réponse | Reste comme recommandé : il faut d'abord annuler la facture |
-| Accès direct (question 3) | « Non, pas d'accès direct » | En cours : l'option disparaît des écrans |
+| Accès direct (question 3) | « Non, pas d'accès direct » | Fait : l'option a disparu des écrans (un réglage permet de la remettre) |
 | Anciennes factures du tableur (question 5) | On part de zéro ; à refaire à la fin | L'outil est gardé, rien ne l'utilise |
 | Rythme des rappels (question 6) | a : tous les 30 jours | Déjà en place |
-| Petite somme (question 6 bis) | 20 € | En cours |
-| Petite somme sans e-mail (question 6 ter) | Une tâche « trouver le tél ou le mail de Mme X », puis courrier coché exprès | En cours |
-| Notaire (question 7) | Déclaration de créance à la succession, par e-mail et par courrier ; ensuite mêmes règles que pour un patient | En cours. Je rédige un texte sobre : tu pourras le modifier |
-| Dimanche (question 8) | b : ni facture ni relance le dimanche | En cours |
-| Document du projet (question 9) | a : ajouter une section de décisions à la fin | À faire en fin de session, avec les décisions d'aujourd'hui |
+| Petite somme (question 6 bis) | 20 € | Fait |
+| Petite somme sans e-mail (question 6 ter) | Une tâche « trouver le tél ou le mail de Mme X », puis courrier coché exprès | Fait |
+| Notaire (question 7) | Déclaration de créance à la succession, par e-mail et par courrier ; ensuite mêmes règles que pour un patient | Fait, avec un texte sobre que tu peux modifier — voir question 18 |
+| Dimanche (question 8) | b : ni facture ni relance le dimanche | Fait — voir question 19 |
+| Document du projet (question 9) | a : ajouter une section de décisions à la fin | Fait : section 16 ajoutée au document (révision 51) |
 | Surface (question 10) | Chrome installé ; tu installes Python ; par Google Drive ; ouverture au démarrage ; toutes les copies gardées | Rien à changer : l'installateur fait déjà ainsi |
-| A — « ? » d'explication | Oui | À faire |
-| B — Écran « Ma journée » | Oui | En cours |
-| C — Assistant de première mise en route | Oui | À faire |
-| D — Tableau de bord du mois | Oui | À faire |
-| E — Recherche unique | Oui | À faire, avec la barre « Demander à l'assistant » |
-| F — Bouton clair / sombre | Oui | À faire |
-| G — Texte des messages avec aperçu | Oui | À faire |
+| A — « ? » d'explication | Oui | Fait : dans 38 écrans, plus la page « Lexique » |
+| B — Écran « Ma journée » | Oui | Fait — voir question 17 |
+| C — Assistant de première mise en route | Oui | Fait : Plus → Mise en route |
+| D — Tableau de bord du mois | Oui | Fait : sur l'accueil — voir question 24 |
+| E — Recherche unique | Oui | Fait : en haut de chaque écran, avec « Demander à l'assistant » |
+| F — Bouton clair / sombre | Oui | Fait : bouton « Clair » en bas de la barre |
+| G — Texte des messages avec aperçu | Oui | Fait : Plus → Messages — voir question 25 |
 
 ## Traitées — tes réponses du 13/11/2026 et ce que j'en fais
 

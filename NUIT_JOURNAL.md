@@ -1,5 +1,21 @@
 # Journal de nuit
 
+## Au réveil — 14/11/2026
+
+- **Fait** : l'assistant (ton modèle Gemma) est branché partout où il aide — ordonnance photographiée, compte rendu dicté, e-mail de demande, photo d'agenda, relevé bancaire, fiche contact, question dans la recherche, reformulation des messages — avec un écran unique **À vérifier**. Tes réponses du 14/11 sont appliquées (20 €, notaire, dimanche, pas d'accès direct). Les sept améliorations A à G sont livrées. 19 commits sur `nuit-2026-11-14`, rien n'est poussé.
+- **Tests** : suite complète sur l'état final, 3419 réussis, 1 sauté, 1 échec attendu ; 2 échecs corrigés et relancés seuls. Une dernière suite de contrôle tournait à la fin de la session : son résultat est noté dans le déroulé plus bas.
+- **Essais réels sur Gemma, données inventées** : sept compétences sur neuf essayées et justes après réglages ; la photo d'agenda et les textes proposés du compte rendu n'ont pas été essayés sur le vrai modèle.
+- **Ce qu'il faut savoir** : ton modèle est lent (3 minutes par ordonnance, jusqu'à 15 pour un compte rendu) : il travaille en arrière-plan. Sans garde-fou il invente ; chaque proposition doit donc citer sa source, et le logiciel écarte le reste. Il est **éteint par défaut** : il s'allume dans Plus → Assistant.
+- **Sauvegarde d'avant** : repère git `avant-ia-2026-11-14` et `C:\Temp\ortho-sauvegardes\ERP-avant-IA-2026-11-14.bundle`.
+- **Démonstration** : `http://127.0.0.1:8791` sur ce poste, jeu fictif, assistant allumé avec sept demandes inventées en cours de traitement.
+- **Restant** : `docs/BRIEF.md` resynchronisé (révision 51) attend ton accord pour être commité ; interrupteur des vrais e-mails sur la Surface (question 11) ; points de sécurité R1 à R16 ; bouton « Quitter ».
+- **Décisions provisoires** : 25 lignes par photo d'agenda ; l'assistant remplace une case déjà cochée ; ordonnance sans zones → « Hors ALD » proposé ; conservation 30 jours. Toutes sont dans les questions.
+- **Questions qui t'attendent** : 12 dans `QUESTIONS_MATIN.md` (4, 15 à 25), plus 4 en suspens à ta demande. Les plus utiles : 16 (sauvegarde en clair), 20 à 23 (assistant).
+
+<!-- fin du résumé du 14/11 -->
+
+---
+
 ## Plan de la session du 14/11/2026 — « de l'IA partout »
 
 **Demande** : que le travail de l'utilisateur soit surtout de la vérification. Modèle local
@@ -44,20 +60,29 @@ prend de 1 à 30 secondes. Conséquence : l'assistant travaille en arrière-plan
 | Section « Décisions » ajoutée au document du projet (révision 51) ; copie locale resynchronisée | Fait ; `docs/BRIEF.md` **non commité** (accord demandé par `CLAUDE.md`) | diff : seule la section ajoutée |
 | Accès direct masqué ; écran « Ma journée » | Fait, commité | suite complète sur copie isolée |
 | Relances et envois : seuil 20 €, tâche « trouver le téléphone ou l'e-mail », déclaration de créance au notaire, rien le dimanche | Fait, commité | suite complète : 2473 réussis |
-| Socle de l'assistant (connecteur, file d'attente, propositions, réglages, réduction d'image) | Fait, commité | suite complète : 2624 réussis ; essai réel : 1,4 s, adresse d'Internet refusée |
-| Accueil : tableau de bord du mois, mise en route, bouton clair / sombre, lexique | Fait, commité | suite complète : 2880 réussis |
-| Assistant : compte rendu pré-rempli depuis des notes dictées, textes proposés | Fait, commité ; correctif « citation exigée » à commiter | trois essais réels (voir plus bas) |
-| Assistant : lecture de l'ordonnance photographiée | Fait, commité ; image portée à 1100 px à commiter | suite complète : 2961 réussis ; deux essais réels |
-| Assistant : demandes de bilan depuis un e-mail collé, photo de l'agenda | Livré | suite complète en cours ; essai réel à faire |
-| Assistant : écran unique « À vérifier », pastille du menu, conservation limitée, erreur définitive, information seule | Livré, branché | suite complète en cours |
-| Assistant : lignes du relevé bancaire, fiche contact depuis un texte collé | En cours (agent) | — |
-| À venir : recherche unique et barre « Demander à l'assistant » ; messages avec aperçu ; bulles « ? » à poser dans les autres écrans | — | — |
+| Socle de l'assistant (connecteur, file d'attente, propositions, réglages, réduction d'image) | Fait, commité | 2624 réussis ; essai réel : 1,4 s, adresse d'Internet refusée |
+| Accueil : tableau de bord du mois, mise en route, bouton clair / sombre, lexique | Fait, commité | 2880 réussis |
+| Assistant : compte rendu pré-rempli depuis des notes dictées, textes proposés | Fait, commité | trois essais réels |
+| Assistant : lecture de l'ordonnance photographiée | Fait, commité | 2961 réussis ; deux essais réels |
+| Assistant : écran unique « À vérifier », pastille du menu, conservation limitée | Fait, commité | 3139 réussis |
+| Assistant : demandes de bilan depuis un e-mail collé, photo de l'agenda | Fait, commité | deux essais réels de l'e-mail ; la photo d'agenda n'a pas été essayée sur le vrai modèle |
+| Assistant : lignes du relevé bancaire, fiche contact depuis un texte collé | Fait, commité | 3232 réussis ; un essai réel de chaque |
+| Recherche unique et question à l'assistant | Livré | essai réel ; suite finale en cours |
+| Messages : éditeur avec aperçu en direct, reformulation par l'assistant | Livré | essai réel ; suite finale en cours |
+| Bulles « ? » posées dans 38 écrans | Livré | suite finale en cours |
 
 **Essais réels sur Gemma (tout est fictif)**
 
-- Lecture d'ordonnance, deux images inventées : date, médecin, patient, texte, signature, « à domicile » lus juste. À 800 px, la partie ALD d'une ordonnance à deux zones et un nom étaient mal lus ; à 1100 px tout est juste, en 3 minutes par ordonnance. Réglage retenu : 1100 px.
-- Compte rendu dicté, notes inventées. Premier essai : quand les notes ne disaient rien d'une partie, le modèle cochait tout, et il déduisait (« mange seule » → mise en bouche altérée). Correctif : chaque case doit citer les notes mot pour mot, et le logiciel écarte toute case dont la citation n'y figure pas. Troisième essai : 16 cases proposées, toutes justes et justifiées ; une seule déduction discutable (« défaut de mastication », question 22.2). Durée : de 3 min 30 à 15 minutes selon la charge du serveur.
+- Lecture d'ordonnance, deux images inventées : à 800 px, la partie ALD d'une ordonnance à deux zones et un nom étaient mal lus ; à 1100 px tout est juste, en 3 minutes par ordonnance. Réglage retenu : 1100 px.
+- Compte rendu dicté, notes inventées. Premier essai : quand les notes ne disaient rien d'une partie, le modèle cochait tout, et il déduisait. Correctif : chaque case doit citer les notes mot pour mot, et le logiciel écarte toute case dont la citation n'y figure pas. Troisième essai : 16 cases proposées, toutes justes et justifiées ; une déduction discutable (« défaut de mastication », question 22.2). Durée : de 3 min 30 à 15 minutes selon la charge du serveur.
+- E-mail collé : deux demandes préparées, patiente connue reconnue (après correction du prénom répété dans le nom), inconnu « à identifier », rien pour un e-mail sans demande ; 1 à 2 min 30.
+- Fiche contact depuis une signature d'e-mail : 11 champs justes en 46 s (un numéro rangé deux fois, corrigé).
+- Ligne du relevé « VIR SEPA M ET MME INVENT ORTHO MAMIE » : bonne facture proposée en 16 s, signalée « à confirmer ».
+- Question à l'assistant : bon écran en 15 à 18 s pour trois questions, « je ne sais pas » pour une question sans rapport.
+- Reformulation « plus courtois » d'une relance : variables conservées, 42 s.
 - Le serveur est lent et irrégulier (de 1,5 à 7 mots par seconde) : tout passe par une file d'attente en arrière-plan.
+
+**Fragilité connue des tests** : deux tests de `tests/assistant` échouent s'ils sont lancés juste après `tests/facturation/test_factures.py` (un test « transactionnel » vide la base). Dans l'ordre normal de la suite, ils passent.
 
 <!-- fin du déroulé du 14/11 -->
 ---
