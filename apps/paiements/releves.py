@@ -12,6 +12,7 @@ Rien n'est rapproché ici.
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -28,6 +29,8 @@ from regles.argent import CENTIME
 from regles.releves import OperationReleve, ReleveIllisible, lire_csv, lire_ofx
 
 from .models import FormatReleve, LigneReleve, ParametresPaiements, ReleveBancaire, StatutLigne
+
+logger = logging.getLogger("ortho.paiements")
 
 # Plus grand montant d'un DecimalField(max_digits=9, decimal_places=2).
 _MONTANT_MAX = Decimal("9999999.99")
@@ -215,4 +218,18 @@ def importer_releve(contenu: bytes | str, *, nom: str, format: str | None = None
             except (OSError, ValueError):
                 pass
         raise
+    demander_a_l_assistant(rapport.releve, utilisateur)
     return rapport
+
+
+def demander_a_l_assistant(releve, utilisateur=None) -> int:
+    """Après l'import : l'assistant cherche la facture des lignes restées sans proposition
+    (seulement s'il est allumé). L'import est déjà enregistré : il n'échoue jamais ici."""
+    try:
+        from . import ia
+
+        return ia.demander_pour_releve(releve, utilisateur)
+    except Exception as exc:
+        logger.warning("assistant mise en file impossible releve=%s (%s)",
+                       getattr(releve, "pk", None), type(exc).__name__)
+        return 0

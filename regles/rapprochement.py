@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from enum import Enum
+from itertools import combinations
 
 from regles.argent import CENTIME, ZERO, exiger_decimal
 
@@ -56,6 +57,9 @@ class CreanceOuverte:
     nom_payeur: str = ""
     numero_facture: str = ""
     noms_etablissement: tuple[str, ...] = ()
+    # Qui doit payer (contact payeur ou établissement), pour regrouper plusieurs factures
+    # d'un même débiteur (``candidats_ligne``) ; None si inconnu. Ajout de l'assistant.
+    cle_payeur: Hashable | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.debiteur, TypeDebiteur):
@@ -415,3 +419,163 @@ def repartir_paiement(
         allocations.append((creance.identifiant, impute))
         reste -= impute
     return Repartition(tuple(allocations), reste if reste > 0 else ZERO)
+
+
+# --- Candidats d'une ligne sans proposition (assistant) -----------------------------------
+#
+# Une ligne du relevé restée sans proposition des règles ci-dessus tombe dans la file « à
+# expliquer ». Pour aider l'utilisatrice, l'assistant (un modèle de langage) lit son
+# libellé et choisit parmi une COURTE liste de factures plausibles, préparée ici sans
+# aucune intelligence : montant égal, somme de deux ou trois factures d'un même débiteur,
+# ou montant inférieur au reste dû (paiement partiel). Rien n'est rapproché ici.
+
+
+class SorteCandidat(Enum):
+    MONTANT_EGAL = "montant_egal"
+    SOMME = "somme"
+    PARTIEL = "partiel"
+
+
+_RANG_SORTE = {SorteCandidat.MONTANT_EGAL: 0, SorteCandidat.SOMME: 1, SorteCandidat.PARTIEL: 2}
+
+
+@dataclass(frozen=True)
+class Candidat:
+    """Facture (ou créance sans facture) que la ligne pourrait payer.
+
+    ``creances`` : identifiants des créances visées (toutes les créances ouvertes d'une
+    facture, ou de deux ou trois factures pour une somme), plus anciennes d'abord.
+    ``total`` : reste dû de ces créances ; ``ecart`` : total moins montant de la ligne
+    (zéro, ou positif pour un paiement partiel). ``indices`` : nombre de noms ou de numéros
+    de facture des créances qui figurent dans le libellé (en mots entiers).
+    """
+
+    sorte: SorteCandidat
+    creances: tuple[Hashable, ...]
+    total: Decimal
+    ecart: Decimal
+    indices: int
+
+
+@dataclass(frozen=True)
+class _Unite:
+    """Une facture (ses créances ouvertes) ou une créance sans facture."""
+
+    creances: tuple[CreanceOuverte, ...]
+    solde: Decimal
+    date: date
+    position: int
+    cle_payeur: Hashable | None
+
+
+def _unites(creances: list[CreanceOuverte]) -> list[_Unite]:
+    """Créances payeur ou établissement à solde positif, regroupées par facture. Les
+    créances CPAM sont exclues : un virement de l'Assurance Maladie relève de la règle de
+    combinaison (§7 Rapprochement, règle 2) et son libellé ne cite pas les patients."""
+    groupes: dict[str, list[tuple[int, CreanceOuverte]]] = {}
+    seules: list[tuple[int, CreanceOuverte]] = []
+    for position, creance in enumerate(creances):
+        if creance.debiteur not in _DEBITEURS_FACTURES or creance.solde <= 0:
+            continue
+        if creance.numero_facture.strip():
+            groupes.setdefault(creance.numero_facture, []).append((position, creance))
+        else:
+            seules.append((position, creance))
+    unites = []
+    for membres in [*groupes.values(), *([s] for s in seules)]:
+        liste = tuple(c for _, c in sorted(membres, key=lambda m: (m[1].date, m[0])))
+        payeurs = {c.cle_payeur for c in liste}
+        unites.append(_Unite(
+            creances=liste,
+            solde=sum((c.solde for c in liste), ZERO),
+            date=min(c.date for c in liste),
+            position=min(p for p, _ in membres),
+            cle_payeur=payeurs.pop() if len(payeurs) == 1 else None,
+        ))
+    return unites
+
+
+def _indices(libelle_normalise: str, creances: Iterable[CreanceOuverte]) -> int:
+    """Nombre de noms (patient, payeur, établissement) et de numéros de facture distincts
+    des créances qui figurent en mots entiers dans le libellé."""
+    trouves = set()
+    for creance in creances:
+        for nom in (creance.nom_patient, creance.nom_payeur, *creance.noms_etablissement):
+            if _contient_mots(libelle_normalise, nom):
+                trouves.add(("nom", normaliser_libelle(nom)))
+        if creance.numero_facture and _contient_numero(libelle_normalise, creance.numero_facture):
+            trouves.add(("facture", creance.numero_facture))
+    return len(trouves)
+
+
+def contient_mots(texte: str, fragment: str) -> bool:
+    """Vrai si ``fragment`` figure dans ``texte`` en mots entiers, sans tenir compte des
+    accents, de la casse ni de la ponctuation (« Dupond-J.P. » contient « dupond j p »)."""
+    return _contient_mots(normaliser_libelle(texte), fragment)
+
+
+def contient_numero(texte: str, numero: str) -> bool:
+    """Numéro de facture en mots entiers dans ``texte``, ou sous sa forme compacte
+    (« 20260012 » pour « 2026-0012 »)."""
+    return _contient_numero(normaliser_libelle(texte), numero)
+
+
+def candidats_ligne(
+    ligne: LigneReleve,
+    creances: Iterable[CreanceOuverte],
+    *,
+    maximum: int = 8,
+    taille_somme_max: int = 3,
+    factures_par_payeur_max: int = 12,
+) -> tuple[Candidat, ...]:
+    """Liste courte de factures plausibles pour une ligne d'encaissement, la plus
+    vraisemblable d'abord ; vide pour un débit ou si rien ne s'en approche.
+
+    1. Montant égal au reste dû d'une facture (ou d'une créance sans facture).
+    2. Somme : deux à ``taille_somme_max`` factures d'un même débiteur (``cle_payeur``)
+       dont les restes dus font le montant (les ``factures_par_payeur_max`` plus
+       anciennes de chaque débiteur sont examinées).
+    3. Paiement partiel : montant de la ligne inférieur au reste dû.
+       # DÉCISION PROVISOIRE : aucun plancher (un virement de 10 € sur une facture de
+       # 88,37 € reste un candidat) ; l'écart le plus faible passe d'abord.
+
+    Classement : d'abord les candidats dont un nom ou un numéro figure dans le libellé,
+    puis par sorte (égal, somme, partiel), par écart, par ancienneté. Au plus ``maximum``.
+    """
+    if maximum < 1 or taille_somme_max < 2 or factures_par_payeur_max < 2:
+        raise ValueError("maximum ≥ 1, taille_somme_max ≥ 2, factures_par_payeur_max ≥ 2")
+    montant = exiger_decimal(ligne.montant, "montant")
+    if montant <= 0:
+        return ()
+    libelle = normaliser_libelle(ligne.libelle)
+    unites = _unites(list(creances))
+    trouves: list[tuple[tuple, Candidat]] = []
+
+    def ajouter(sorte: SorteCandidat, membres: tuple[_Unite, ...]) -> None:
+        toutes = tuple(c for u in membres for c in u.creances)
+        total = sum((u.solde for u in membres), ZERO)
+        candidat = Candidat(sorte, tuple(c.identifiant for c in toutes), total,
+                            total - montant, _indices(libelle, toutes))
+        cle_tri = (candidat.indices == 0, _RANG_SORTE[sorte], candidat.ecart,
+                   min(u.date for u in membres), min(u.position for u in membres))
+        trouves.append((cle_tri, candidat))
+
+    for unite in unites:
+        if unite.solde == montant:
+            ajouter(SorteCandidat.MONTANT_EGAL, (unite,))
+        elif unite.solde > montant:
+            ajouter(SorteCandidat.PARTIEL, (unite,))
+
+    par_payeur: dict[Hashable, list[_Unite]] = {}
+    for unite in unites:
+        if unite.cle_payeur is not None and unite.solde < montant:
+            par_payeur.setdefault(unite.cle_payeur, []).append(unite)
+    for membres in par_payeur.values():
+        membres = sorted(membres, key=lambda u: (u.date, u.position))[:factures_par_payeur_max]
+        for taille in range(2, taille_somme_max + 1):
+            for combinaison in combinations(membres, taille):
+                if sum((u.solde for u in combinaison), ZERO) == montant:
+                    ajouter(SorteCandidat.SOMME, combinaison)
+
+    trouves.sort(key=lambda t: t[0])
+    return tuple(c for _, c in trouves[:maximum])

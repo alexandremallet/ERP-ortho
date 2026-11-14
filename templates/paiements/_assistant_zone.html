@@ -1,0 +1,7 @@
+{% comment %}Zone UNIQUE de la page qui écoute « assistant-change » (et interroge toutes les
+4 s tant qu'une demande est en cours) ; sa réponse remplace hors bande le fragment
+« L'assistant propose » de chaque ligne listée dans `ids`.{% endcomment %}
+<div id="paiements-assistant-zone" hidden
+     hx-get="{% url 'paiements:assistant_zone' %}?lignes={{ ids }}"
+     hx-trigger="assistant-change from:body delay:400ms{% if en_cours %}, every 4s{% endif %}"
+     hx-swap="outerHTML"></div>

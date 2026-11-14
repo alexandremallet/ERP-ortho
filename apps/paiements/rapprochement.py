@@ -116,7 +116,24 @@ def _fait_creance(creance: Creance) -> regles.CreanceOuverte:
         nom_payeur=creance.payeur.nom if creance.payeur_id else "",
         numero_facture=_numero_facture(creance),
         noms_etablissement=_noms_etablissement(creance),
+        cle_payeur=_cle_payeur(creance),
     )
+
+
+def _cle_payeur(creance: Creance) -> str | None:
+    """Qui doit payer : « c<contact> » pour un payeur, « e<entité> » ou « l<lieu> » pour un
+    établissement (regroupement de plusieurs factures d'un même débiteur, assistant)."""
+    if creance.debiteur == Debiteur.PAYEUR:
+        return f"c{creance.payeur_id}" if creance.payeur_id else None
+    if creance.debiteur == Debiteur.ETABLISSEMENT:
+        facture = creance.facture if creance.facture_id else None
+        if facture is not None and facture.entite_id:
+            return f"e{facture.entite_id}"
+        if facture is not None and facture.lieu_id:
+            return f"l{facture.lieu_id}"
+        if creance.acte_id and creance.acte.visite_id:
+            return f"l{creance.acte.visite.lieu_id}"
+    return None
 
 
 @dataclass
@@ -213,19 +230,30 @@ def _verrouiller_ligne(ligne: LigneReleve) -> LigneReleve:
     return ligne
 
 
-def _marquer_rapprochee(ligne: LigneReleve, note: str = "") -> None:
+def _perimer_assistant(ligne: LigneReleve, utilisateur=None) -> None:
+    """La ligne n'est plus à rapprocher : ce que l'assistant proposait pour elle est
+    périmé, sa demande éventuelle annulée. Ne fait jamais échouer le rapprochement."""
+    from . import ia
+
+    ia.perimer(ligne, utilisateur)
+
+
+def _marquer_rapprochee(ligne: LigneReleve, note: str = "", utilisateur=None) -> None:
     ligne.statut = StatutLigne.RAPPROCHEE
     if note:
         ligne.note = note
     ligne.save(update_fields=["statut", "note", "modifie_le"])
+    _perimer_assistant(ligne, utilisateur)
 
 
 def valider(ligne: LigneReleve, proposition: PropositionAffichable | list,
-            utilisateur) -> Paiement | RemiseCheques:
+            utilisateur, *, origine: str = "manuelle") -> Paiement | RemiseCheques:
     """Valide un rapprochement complet : la ligne solde exactement les créances choisies.
 
     ``proposition`` : une ``PropositionAffichable`` (rendue par ``propositions``) ou une
-    liste de créances. Les soldes sont relus : une proposition périmée est refusée. Rend
+    liste de créances (``origine`` : « manuelle », ou « assistant » pour une proposition
+    de l'assistant acceptée, noté au journal). Les soldes sont relus : une proposition
+    périmée est refusée. Rend
     le ``Paiement`` créé ; pour une proposition de remise de chèques, délègue à
     ``rapprocher_remise`` et rend la remise. Pour un paiement partiel ou un trop-perçu,
     utiliser ``rapprocher_manuellement``.
@@ -237,7 +265,7 @@ def valider(ligne: LigneReleve, proposition: PropositionAffichable | list,
             return rapprocher_remise(ligne, proposition.remise, utilisateur)
         creances, type_ = list(proposition.creances), proposition.type
     else:
-        creances, type_ = list(proposition), "manuelle"
+        creances, type_ = list(proposition), origine
     if not creances:
         raise EtatInvalide("Choisissez au moins une créance.")
     with transaction.atomic():
@@ -258,7 +286,7 @@ def valider(ligne: LigneReleve, proposition: PropositionAffichable | list,
             utilisateur=utilisateur, payeur_id=operations.payeur_commun(creances),
             ligne_releve=ligne, action="rapprochement_valide",
         )
-        _marquer_rapprochee(ligne)
+        _marquer_rapprochee(ligne, utilisateur=utilisateur)
         tracer("ligne_rapprochee", ligne, utilisateur=utilisateur, paiement=paiement.pk,
                type=type_, montant=ligne.montant)
     return paiement
@@ -284,7 +312,7 @@ def rapprocher_manuellement(ligne: LigneReleve, repartition, utilisateur, *, not
             repartition=paires, utilisateur=utilisateur, payeur_id=payeur_id,
             ligne_releve=ligne, note=note, action="rapprochement_manuel",
         )
-        _marquer_rapprochee(ligne)
+        _marquer_rapprochee(ligne, utilisateur=utilisateur)
         tracer("ligne_rapprochee", ligne, utilisateur=utilisateur, paiement=paiement.pk,
                type="manuelle", montant=ligne.montant)
     return paiement
@@ -304,7 +332,7 @@ def rapprocher_remise(ligne: LigneReleve, remise: RemiseCheques, utilisateur) ->
             raise MontantInvalide("Le total de la remise ne fait pas le montant de la ligne.")
         remise.ligne_releve = ligne
         remise.save(update_fields=["ligne_releve", "modifie_le"])
-        _marquer_rapprochee(ligne)
+        _marquer_rapprochee(ligne, utilisateur=utilisateur)
         tracer("remise_rapprochee", remise, utilisateur=utilisateur, ligne=ligne.pk, total=total)
     return remise
 
@@ -319,6 +347,8 @@ def _changer_statut(ligne: LigneReleve, statut: str, note: str, utilisateur, dep
         ligne.note = (note or "").strip()
         ligne.save(update_fields=["statut", "note", "modifie_le"])
         tracer("ligne_releve_statut", ligne, utilisateur=utilisateur, de=ancien, vers=statut)
+        if statut not in STATUTS_RAPPROCHABLES:
+            _perimer_assistant(ligne, utilisateur)
     return ligne
 
 

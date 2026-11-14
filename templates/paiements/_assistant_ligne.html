@@ -1,0 +1,43 @@
+{% comment %}Proposition de l'assistant pour une ligne du relevé (apps/paiements/ia.py).
+Rafraîchie hors bande par la zone unique de la page ({% zone_assistant_releve %}).
+Variables : ligne, propositions, ouverte, echec, sans_resultat, rapprochable, message, suite, oob.{% endcomment %}
+{% load paiements_ecrans %}
+<div class="assistant-ligne" id="assistant-ligne-{{ ligne.pk }}"{% if oob %} hx-swap-oob="true"{% endif %} aria-live="polite">
+  {% if message %}<p class="assistant-message">{{ message }}</p>{% endif %}
+  {% for p in propositions %}
+    <div class="assistant-ligne-proposition">
+      <p class="assistant-ligne-texte">
+        <span class="assistant-ligne-titre">L'assistant propose :</span>
+        <strong class="assistant-valeur">{{ p.valeur_affichee }}</strong>
+        {% if p.explication %}<span class="assistant-explication">{{ p.explication }}</span>{% endif %}
+      </p>
+      <div class="assistant-ligne-boutons">
+        {% if p.partiel %}
+          <a class="bouton bouton-principal" href="{{ p.url_repartir }}">Répartir à la main</a>
+        {% else %}
+          <form method="post" action="{% url 'paiements:assistant_valider' p.pk %}">
+            {% csrf_token %}<input type="hidden" name="suite" value="{{ suite }}">
+            <button type="submit" class="bouton bouton-principal">Valider</button>
+          </form>
+        {% endif %}
+        <form method="post" action="{% url 'paiements:assistant_ignorer' p.pk %}"
+              hx-post="{% url 'paiements:assistant_ignorer' p.pk %}" hx-target="#assistant-ligne-{{ ligne.pk }}" hx-swap="outerHTML">
+          {% csrf_token %}<input type="hidden" name="suite" value="{{ suite }}">
+          <button type="submit" class="bouton">Ignorer</button>
+        </form>
+      </div>
+    </div>
+  {% empty %}
+    {% if ouverte %}
+      <p class="assistant-etat assistant-etat-{{ ouverte.statut }}"><span class="assistant-sablier" aria-hidden="true"></span>L'assistant cherche à quelle facture correspond ce virement… {{ patience }}</p>
+    {% elif rapprochable %}
+      {% if echec %}<p class="assistant-etat assistant-etat-echec">L'assistant n'a pas pu chercher : {{ echec.message_erreur|default:"échec" }}</p>
+      {% elif sans_resultat %}<p class="discret">L'assistant n'a reconnu aucune facture dans ce libellé.</p>{% endif %}
+      <form method="post" action="{% url 'paiements:assistant_demander' ligne.pk %}" class="assistant-ligne-demander"
+            hx-post="{% url 'paiements:assistant_demander' ligne.pk %}" hx-target="#assistant-ligne-{{ ligne.pk }}" hx-swap="outerHTML">
+        {% csrf_token %}<input type="hidden" name="suite" value="{{ suite }}">
+        <button type="submit" class="bouton">Demander à l'assistant</button>
+      </form>
+    {% endif %}
+  {% endfor %}
+</div>

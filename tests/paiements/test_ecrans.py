@@ -107,6 +107,12 @@ def test_toutes_les_pages_exigent_une_session(client, utilisateur):
         ("post", reverse("paiements:saisir_cheque")),
         ("post", reverse("paiements:creer_remise")),
         ("post", reverse("paiements:rapprocher_remise", args=[1])),
+        # Assistant (tests/paiements/test_assistant.py).
+        ("get", reverse("paiements:assistant_ligne", args=[1])),
+        ("post", reverse("paiements:assistant_demander", args=[1])),
+        ("get", reverse("paiements:assistant_zone")),
+        ("post", reverse("paiements:assistant_valider", args=[1])),
+        ("post", reverse("paiements:assistant_ignorer", args=[1])),
     ]
     assert len(adresses) == len(urls_paiements.urlpatterns)
     for methode, url in adresses:

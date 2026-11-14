@@ -292,3 +292,62 @@ def test_payeur_sans_email_deux_choix_et_courrier_coche_expres(page, url):
     relance = Relance.objects.filter(facture=facture).order_by("-pk").first()
     assert relance is not None and relance.statut == "a_confirmer"
     assert [e.canal for e in relance.envois.all()] == [CanalEnvoi.COURRIER_SIMPLE]
+
+
+# --- Assistant : « Expliquer une ligne du relevé » ----------------------------------------------
+
+
+@pytest.mark.parametrize("largeur, hauteur", [(1440, 960), (960, 1440)])
+def test_assistant_propose_la_facture_d_un_libelle_approximatif(nouvelle_page, url, largeur,
+                                                                 hauteur):
+    """Import d'un relevé fictif dont le libellé porte un nom tronqué par la banque : la
+    règle ne trouve rien, l'assistant (réponse simulée, aucun réseau) propose la facture,
+    « Valider » la rapproche."""
+    from pathlib import Path
+
+    from apps.assistant import essais, services
+    from apps.assistant.models import DemandeIA
+    from apps.paiements import ia
+    from apps.paiements.models import LigneReleve
+
+    from .tactile import cibles_trop_petites, defilement_horizontal
+
+    essais.allumer()
+    facture = _facture_a_payer()
+    tronque = facture.patient.nom.upper()[:-1]
+    assert len(tronque) >= 4, "nom fictif trop court pour l'essai"
+    libelle = f"VIR SEPA {tronque} REF FICTIVE"
+    contenu = ofx([(date(2026, 11, 10), f"{facture.total:.2f}", libelle,
+                    "INTERFACE-IA")]).encode("cp1252")
+    page = nouvelle_page(viewport={"width": largeur, "height": hauteur})
+    _importer(page, url, contenu, "selecteur")
+    ligne = LigneReleve.objects.get(identifiant_banque="INTERFACE-IA")
+    demande = DemandeIA.objects.get(competence=ia.CODE, objet_id=ligne.pk)
+    numero = next(c["n"] for c in demande.entree["candidats"]
+                  if facture.numero in c["factures"])
+
+    page.goto(url(f"/paiements/lignes/{ligne.pk}/rapprocher/"))
+    bloc = page.locator(f"#assistant-ligne-{ligne.pk}")
+    expect(bloc).to_contain_text("L'assistant cherche")
+    with essais.reponses_simulees({ia.CODE: {"mots": tronque, "candidat": numero,
+                                             "niveau": "possible"}}):
+        services.traiter(demande)
+    # La zone de la page interroge toutes les 4 s tant qu'une demande est en cours.
+    expect(bloc).to_contain_text("L'assistant propose", timeout=12_000)
+    expect(bloc).to_contain_text(facture.numero)
+    expect(bloc).to_contain_text(f"« {tronque} »")
+    assert defilement_horizontal(page) == 0
+    petites = [c for c in cibles_trop_petites(page, 44) if "arbre" not in c]
+    assert [c for c in petites if "Valider" in c or "Ignorer" in c] == [], petites
+    if (largeur, hauteur) == (1440, 960):
+        sorties = Path(__file__).resolve().parents[2] / "sorties"
+        sorties.mkdir(exist_ok=True)
+        bloc.scroll_into_view_if_needed()
+        page.screenshot(path=str(sorties / "assistant-ligne-releve.png"), full_page=False)
+    with page.expect_navigation():
+        bloc.get_by_role("button", name="Valider").tap()
+    ligne.refresh_from_db()
+    assert ligne.statut == "rapprochee"
+    facture.refresh_from_db()
+    assert facture.statut == "payee"
+    expect(page.locator(".messages, .message").first).to_contain_text(facture.numero)

@@ -39,7 +39,7 @@ from apps.socle.models import Tache
 from regles.releves import ReleveIllisible
 
 from . import cheques as service_cheques
-from . import cpam, operations, rapprochement, releves, soldes, vues_donnees
+from . import cpam, ia, operations, rapprochement, releves, soldes, vues_donnees
 from .forms import (
     AnneeForm,
     AnnulationPaiementForm,
@@ -229,8 +229,32 @@ def _lire_repartition(post) -> tuple[list[tuple[int, Decimal]], dict[str, str], 
     return paires, valeurs, erreurs
 
 
+def _prerempli_par_l_assistant(request, ligne) -> tuple[dict[str, str], bool]:
+    """« Répartir à la main » depuis une proposition de l'assistant (``?assistant=<pk>``) :
+    montants pré-remplis sur les créances proposées, les plus anciennes d'abord, au plus
+    leur solde (règle de répartition existante). Rien n'est enregistré ici."""
+    from apps.assistant.models import Proposition
+    from regles.rapprochement import repartir_paiement
+
+    brut = request.GET.get("assistant", "")
+    if not brut.isdigit():
+        return {}, False
+    proposition = Proposition.objects.filter(
+        pk=int(brut), demande__competence=ia.CODE, objet_type=ia.OBJET_TYPE,
+        objet_id=ligne.pk, statut="proposee").first()
+    valeur = proposition.valeur if proposition is not None else None
+    if not isinstance(valeur, dict) or not isinstance(valeur.get("creances"), list):
+        return {}, False
+    ids = [pk for pk in valeur["creances"] if isinstance(pk, int)]
+    annotees = _creances_annotees(ids)
+    faits = [rapprochement._fait_creance(annotees[pk]) for pk in ids if pk in annotees]
+    repartition = repartir_paiement(Decimal(ligne.montant), faits)
+    return {str(pk): f"{montant:.2f}".replace(".", ",")
+            for pk, montant in repartition.allocations}, True
+
+
 def _rendre_rapprocher(request, ligne, recherche, *, valeurs=None, erreurs=(), note="",
-                       trop_percu_accepte=False, status=200):
+                       trop_percu_accepte=False, status=200, par_assistant=False):
     q = recherche.cleaned_data.get("q", "") if recherche.is_valid() else ""
     debiteur = recherche.cleaned_data.get("debiteur", "") if recherche.is_valid() else ""
     propositions = rapprochement.propositions(ligne)
@@ -252,6 +276,8 @@ def _rendre_rapprocher(request, ligne, recherche, *, valeurs=None, erreurs=(), n
         "trop_percu_accepte": trop_percu_accepte,
         "url_retour": url_revue(2, f"ligne-{ligne.pk}"),
         "onglet": "revue",
+        "par_assistant": par_assistant,
+        "lignes_assistant": [ligne],
     }, status=status)
 
 
@@ -267,7 +293,9 @@ def rapprocher(request, pk):
     recherche = RechercheCreancesForm({"q": source.get("q", ""),
                                        "debiteur": source.get("debiteur", "")})
     if request.method == "GET":
-        return _rendre_rapprocher(request, ligne, recherche)
+        valeurs, par_assistant = _prerempli_par_l_assistant(request, ligne)
+        return _rendre_rapprocher(request, ligne, recherche, valeurs=valeurs,
+                                  par_assistant=par_assistant)
 
     note = (request.POST.get("note") or "").strip()[:500]
     accepte = request.POST.get("accepter_trop_percu") == "on"
@@ -359,6 +387,108 @@ def remettre(request, pk):
     else:
         messages.success(request, f"Ligne du {date_fr(ligne.date)} remise à rapprocher.")
     return redirect(url_revue(2, f"ligne-{ligne.pk}"))
+
+
+# --- Assistant : « Expliquer une ligne du relevé » -------------------------------------------
+# L'assistant propose, l'utilisatrice valide (apps/paiements/ia.py). « Valider » passe par
+# le service de rapprochement existant ; un montant différent mène à la répartition à la
+# main. Libellés et noms : à l'écran seulement, jamais dans un journal.
+
+
+def _htmx(request) -> bool:
+    return request.headers.get("HX-Request") == "true"
+
+
+def _suite_assistant(request) -> str:
+    from apps.socle.middleware import url_sure
+
+    for candidate in (request.POST.get("suite"), request.GET.get("suite"),
+                      request.headers.get("HX-Current-URL")):
+        url = url_sure(request, candidate)
+        if url:
+            return url
+    return url_revue(2)
+
+
+def _proposition_assistant(pk):
+    from apps.assistant.models import Proposition
+
+    return get_object_or_404(Proposition.objects.select_related("demande"), pk=pk,
+                             demande__competence=ia.CODE, objet_type=ia.OBJET_TYPE)
+
+
+@require_GET
+def assistant_ligne(request, pk):
+    ligne = get_object_or_404(LigneReleve, pk=pk)
+    return HttpResponse(ia.rendre_ligne(ligne, request, suite=_suite_assistant(request)))
+
+
+@require_GET
+def assistant_zone(request):
+    """Zone unique de la page et, hors bande, le fragment de chaque ligne listée."""
+    ids = [int(i) for i in request.GET.get("lignes", "").split(",") if i.isdigit()][:200]
+    return HttpResponse(ia.rendre_zone(ids, request, avec_lignes=True,
+                                       suite=_suite_assistant(request)))
+
+
+@require_POST
+def assistant_demander(request, pk):
+    """« Demander à l'assistant » sur une ligne : mise en file, jamais d'attente ici."""
+    ligne = get_object_or_404(LigneReleve, pk=pk)
+    demande, message = ia.demander_explication(ligne, request.user)
+    suite = _suite_assistant(request)
+    if _htmx(request):
+        reponse = HttpResponse(ia.rendre_ligne(ligne, request, message=message, suite=suite))
+        if demande is not None:
+            reponse["HX-Trigger-After-Swap"] = "assistant-change"
+        return reponse
+    if demande is None:
+        messages.info(request, message)
+    else:
+        messages.success(request, "L'assistant cherche à quelle facture correspond ce "
+                                  "virement : sa proposition s'affichera sous la ligne.")
+    return redirect(suite)
+
+
+@require_POST
+def assistant_valider(request, pk):
+    """« Valider » une proposition de l'assistant : rapprochement par le service existant."""
+    from apps.assistant import services as assistant
+
+    proposition = _proposition_assistant(pk)
+    suite = _suite_assistant(request)
+    try:
+        assistant.accepter(proposition, request.user)
+    except ValidationError as erreur:
+        logger.info("assistant validation refusee proposition=%s", proposition.pk)
+        messages.error(request, " ".join(erreur.messages))
+        return redirect(suite)
+    ligne = proposition.objet()
+    if suite.startswith(reverse("paiements:rapprocher", args=[ligne.pk])):
+        suite = url_revue(2)  # la ligne n'est plus à rapprocher : retour à la revue
+    cible = proposition.valeur_affichee.removeprefix("Rapprocher cette ligne de ")
+    messages.success(request, f"Ligne du {date_fr(ligne.date)} ({euros(ligne.montant)}) "
+                              f"rapprochée : {cible}.")
+    return redirect(suite)
+
+
+@require_POST
+def assistant_ignorer(request, pk):
+    from apps.assistant import services as assistant
+
+    proposition = _proposition_assistant(pk)
+    suite = _suite_assistant(request)
+    message = ""
+    try:
+        assistant.ignorer(proposition, request.user)
+    except ValidationError as erreur:
+        message = " ".join(erreur.messages)
+    ligne = LigneReleve.objects.filter(pk=proposition.objet_id).first()
+    if _htmx(request) and ligne is not None:
+        return HttpResponse(ia.rendre_ligne(ligne, request, message=message, suite=suite))
+    if message:
+        messages.info(request, message)
+    return redirect(suite)
 
 
 # --- Étape 3 : chèques et remises -------------------------------------------------------------

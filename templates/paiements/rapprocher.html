@@ -10,6 +10,8 @@
     <div class="fait-total"><dt>Montant</dt><dd>{{ ligne.montant|euros }}</dd></div>
     <div><dt>Statut</dt><dd>{% badge_ligne ligne %}</dd></div>
   </dl>
+  {% assistant_ligne ligne %}
+  {% zone_assistant_releve lignes_assistant %}
 
   {% if propositions %}
     <section class="groupe-champs">
@@ -46,6 +48,7 @@
     <input type="hidden" name="q" value="{{ recherche.q.value|default:'' }}">
     <input type="hidden" name="debiteur" value="{{ recherche.debiteur.value|default:'' }}">
     <h2>Répartir le montant sur les créances</h2>
+    {% if par_assistant %}<p class="rappel">Montants pré-remplis d'après la proposition de l'assistant : vérifiez-les, puis touchez « Enregistrer le rapprochement ». Rien n'est enregistré avant.</p>{% endif %}
     <p class="aide">Indiquez le montant reçu pour chaque créance : au plus son solde. Un montant inférieur au solde laisse la créance ouverte pour le reste (paiement partiel) ; ce qui n'est réparti sur aucune créance devient un trop-perçu à traiter.</p>
     {% if creances %}
       <table class="tableau tableau-compact tableau-repartition">

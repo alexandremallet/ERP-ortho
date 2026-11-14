@@ -68,12 +68,14 @@
         {% badge_ligne ligne %}
       </header>
       {% if ligne.note %}<p class="discret">Note : {{ ligne.note }}</p>{% endif %}
+      {% assistant_ligne ligne %}
       {% include "relances/_actions_ligne.html" %}
     </article>
   {% empty %}
     <p class="vide">Rien à expliquer.</p>
   {% endfor %}
 </section>
+{% zone_assistant_releve file_a_expliquer %}
 
 <details class="lignes-ignorees">
   <summary>Lignes ignorées ({{ ignorees|length }})</summary>

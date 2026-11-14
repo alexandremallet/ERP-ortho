@@ -5,6 +5,10 @@
 - `{{ numero|tel }}` : numéro pour un lien `tel:` (chiffres et « + » seulement) ;
 - `{% badge_ligne ligne %}` : statut d'une ligne du relevé ;
 - `{{ type|libelle_proposition }}` : « Correspondance directe », « Virement CPAM groupé »…
+- `{% assistant_ligne ligne %}` : ce que l'assistant propose pour une ligne du relevé
+  (ou « Demander à l'assistant ») ; rien si l'assistant est éteint ;
+- `{% zone_assistant_releve lignes %}` : UNE fois par page, la zone qui rafraîchit les
+  propositions de ces lignes (événement « assistant-change », suivi des demandes).
 """
 from decimal import Decimal, InvalidOperation
 
@@ -99,3 +103,25 @@ def montant_saisi(valeur):
         return f"{Decimal(valeur):.2f}".replace(".", ",")
     except (InvalidOperation, TypeError, ValueError):
         return ""
+
+
+def _page(context) -> str:
+    request = context.get("request")
+    return request.get_full_path() if request is not None else ""
+
+
+@register.simple_tag(takes_context=True)
+def assistant_ligne(context, ligne):
+    from .. import ia
+
+    if ligne is None or getattr(ligne, "pk", None) is None:
+        return ""
+    return ia.rendre_ligne(ligne, context.get("request"), suite=_page(context))
+
+
+@register.simple_tag(takes_context=True)
+def zone_assistant_releve(context, lignes):
+    from .. import ia
+
+    ids = [l.pk for l in (lignes or []) if getattr(l, "pk", None) is not None]
+    return ia.rendre_zone(ids, context.get("request"))

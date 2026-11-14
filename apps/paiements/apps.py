@@ -22,3 +22,10 @@ class PaiementsConfig(AppConfig):
 
         enregistrer_modele(ParametresPaiements, champs=CHAMPS_PARAMETRES,
                            importants=IMPORTANTS_PARAMETRES)
+
+        # Assistant : « Expliquer une ligne du relevé » (décision du 14/11/2026).
+        from apps.assistant.registre import enregistrer
+
+        from .ia import COMPETENCE
+
+        enregistrer(COMPETENCE)
