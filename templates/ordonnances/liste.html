@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load actes_ecrans %}
+{% load actes_ecrans glossaire %}
 {% block titre %}Ordonnances à traiter{% endblock %}
 {% block contenu %}
   {% include "ordonnances/_onglets.html" %}
@@ -43,7 +43,7 @@
   </section>
 
   <section id="a-corriger">
-    <h2>Non conformes ou ALD à préciser <span class="compte">{{ a_corriger|length }}</span></h2>
+    <h2>Non conformes ou ALD à préciser <span class="compte">{{ a_corriger|length }}</span> {% terme "ordonnance_conforme" %}{% terme "ald" %}</h2>
     {% if a_corriger %}
       <ul class="liste-cartes">
         {% for o in a_corriger %}

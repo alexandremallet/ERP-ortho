@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% load edition %}
+{% load edition glossaire %}
 {% block titre %}Paramètres des paiements{% endblock %}
 {% block contenu %}
   {% include "paiements/_onglets.html" %}
   <h1>Paramètres des paiements</h1>
   <p class="aide">Chaque champ s'enregistre seul quand vous le quittez. Le format du relevé CSV se fixera sur un relevé anonymisé de la banque (brief §14).</p>
   <section class="groupe-champs">
-    <h2>Rapprochement</h2>
+    <h2>Rapprochement {% terme "rapprochement" %}</h2>
     {% champ parametres "motifs_cpam" aide='Fragments du libellé des virements de la CPAM, en liste JSON : ["CPAM", "ASSURANCE MALADIE"].' %}
     {% champ parametres "max_creances_combinaison" aide="Les plus anciennes ; au-delà, la recherche de combinaison ne regarde pas." %}
     {% champ parametres "delai_verification_cpam_jours" aide="Au-delà, une tâche invite à vérifier le paiement dans Soins 2000." %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load facturation_ecrans relances_ecrans %}
+{% load facturation_ecrans relances_ecrans glossaire %}
 {% block titre %}Facture {{ facture.numero }}{% endblock %}
 {% block contenu %}
   {% include "facturation/_onglets.html" %}
@@ -34,7 +34,7 @@
     <h2 id="titre-lignes">Lignes</h2>
     {% if etablissement %}
     <table class="tableau tableau-compact">
-      <thead><tr><th>Date</th><th>Résident</th><th>Type de prestation</th><th>Cotation NGAP</th><th class="nombre">Montant de l'acte</th><th class="nombre">IF</th><th class="nombre">IK</th><th class="nombre">Total</th></tr></thead>
+      <thead><tr><th>Date</th><th>Résident</th><th>Type de prestation</th><th>Cotation NGAP {% terme "cotation" %}</th><th class="nombre">Montant de l'acte</th><th class="nombre">IF {% terme "if" %}</th><th class="nombre">IK {% terme "ik" %}</th><th class="nombre">Total</th></tr></thead>
       <tbody>
         {% for r in rangees %}
           <tr><td>{{ r.date }}</td><td>{{ r.resident }}</td><td>{{ r.prestation }}</td><td>{{ r.cotation }}</td>
@@ -45,7 +45,7 @@
     </table>
     {% else %}
     <table class="tableau tableau-compact">
-      <thead><tr><th>Date</th><th>Intitulé</th><th>Cotation</th><th>Prescripteur</th><th class="nombre">Tarif</th><th class="nombre">Part CPAM</th><th class="nombre">Montant dû</th></tr></thead>
+      <thead><tr><th>Date</th><th>Intitulé</th><th>Cotation</th><th>Prescripteur</th><th class="nombre">Tarif</th><th class="nombre">Part CPAM {% terme "part_obligatoire" %}</th><th class="nombre">Montant dû</th></tr></thead>
       <tbody>
         {% for l in f.lignes %}
           <tr><td>{{ l.date }}</td><td>{{ l.libelle }}</td><td>{{ l.cotation }}</td><td>{{ l.prescripteur }}</td>
@@ -107,7 +107,7 @@
 
   {% if feuille_soins %}
     <section class="groupe-champs" id="feuille-soins" aria-labelledby="titre-feuille">
-      <h2 id="titre-feuille">Feuille de soins papier</h2>
+      <h2 id="titre-feuille">Feuille de soins papier {% terme "feuille_soins" %}</h2>
       <p>Après paiement d'une facture du montant total, la feuille de soins est remplie et envoyée au payeur pour son remboursement.
         Statut actuel : <strong>{{ facture.get_statut_feuille_soins_display }}</strong>.</p>
       <form method="post" action="{% url 'facturation:feuille_soins' facture.pk %}" class="choix-boutons">

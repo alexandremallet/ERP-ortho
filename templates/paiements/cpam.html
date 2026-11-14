@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% load paiements_ecrans %}
+{% load paiements_ecrans glossaire %}
 {% block titre %}Créances CPAM en retard{% endblock %}
 {% block contenu %}
   {% include "paiements/_onglets.html" %}
-  <h1>Créances CPAM en retard</h1>
+  <h1>Créances CPAM en retard {% terme "cpam" %}</h1>
   <p class="aide">Une créance CPAM encore ouverte {{ delai }} jours après l'acte ouvre une tâche « vérifier dans Soins 2000 » (délai réglé dans les <a href="{% url 'paiements:parametres' %}">paramètres des paiements</a>). Elle se clôt d'elle-même au rapprochement du virement CPAM.</p>
   <section>
     <h2>À vérifier dans Soins 2000 ({{ en_retard|length }})</h2>

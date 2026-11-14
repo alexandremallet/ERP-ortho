@@ -1,5 +1,5 @@
-{% load paiements_ecrans %}
-<h2 id="titre-etape">3. Saisir les chèques reçus et les grouper par remise</h2>
+{% load paiements_ecrans glossaire %}
+<h2 id="titre-etape">3. Saisir les chèques reçus et les grouper par remise {% terme "remise_cheques" %}</h2>
 <p class="aide">Un chèque saisi règle aussitôt les créances cochées. Le jour du dépôt, groupez les chèques en une remise : elle apparaîtra en une seule ligne sur le relevé et s'y rapprochera.</p>
 <p><a class="bouton bouton-principal" href="{% url 'paiements:saisir_cheque' %}">Saisir un chèque reçu</a></p>
 

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load dossiers %}
+{% load dossiers glossaire %}
 {% block titre %}{{ patient.reference }}{% endblock %}
 {% block contenu %}
   <div class="entete-fiche">
@@ -38,7 +38,7 @@
       <p class="lien-fiche"><a href="{% url 'referentiels:creer_contact' %}?type=medecin">+ Nouveau médecin</a></p>
     </section>
     <section class="groupe-champs">
-      <h2>Prise en charge et situation</h2>
+      <h2>Prise en charge et situation {% terme "ald" %}{% terme "mesure_protection" %}</h2>
       {% champ_ref patient "ald" aide="« Inconnue » reste à préciser." %}
       {% champ_ref patient "ald_date" %}
       {% champ_ref patient "mesure_protection" %}

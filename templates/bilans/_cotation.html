@@ -2,6 +2,7 @@
   Type de bilan et cotation : modifiés depuis le compte rendu, ils mettent à jour l'acte
   (apps.actes.services.enregistrer_acte). Contexte : c (views.contexte_cotation).
 {% endcomment %}
+{% load glossaire %}
 <form class="cotation{% if c.etat == 'ok' %} rubrique-ok{% elif c.etat == 'erreur' %} rubrique-erreur{% endif %}" id="cotation"
       {% if c.modifiable %}method="post" action="{% url 'bilans:cotation' c.bilan.pk %}"
       hx-post="{% url 'bilans:cotation' c.bilan.pk %}" hx-trigger="change" hx-target="this" hx-swap="outerHTML" hx-sync="this:replace"{% endif %}>
@@ -12,7 +13,7 @@
         <label class="bouton-choix{% if c.acte.type == code %} retenu{% endif %}"><input type="radio" name="type" value="{{ code }}" {% if c.acte.type == code %}checked{% endif %}><span>{{ libelle }}</span></label>
       {% endfor %}
     </div>
-    <label class="libelle" for="cotation-nomenclature">Cotation — {{ c.cotation|default:"non chiffrée" }}</label>
+    <label class="libelle" for="cotation-nomenclature">Cotation — {{ c.cotation|default:"non chiffrée" }}</label> {% terme "cotation" %}
     <select name="nomenclature" id="cotation-nomenclature">
       {% for n in c.nomenclatures %}<option value="{{ n.pk }}" {% if n.pk == c.acte.nomenclature_id %}selected{% endif %}>{{ n.libelle }}</option>{% endfor %}
     </select>

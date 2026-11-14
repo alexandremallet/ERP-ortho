@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% load facturation_ecrans %}
+{% load facturation_ecrans glossaire %}
 {% block titre %}Créances ouvertes{% endblock %}
 {% block contenu %}
   {% include "facturation/_onglets.html" %}
-  <h1>Créances ouvertes</h1>
+  <h1>Créances ouvertes {% terme "creance" %}</h1>
   <p class="aide">Lecture seule : le rapprochement bancaire et les relances arrivent avec la revue hebdomadaire. Ancienneté comptée depuis l'émission de la facture, ou depuis l'acte s'il n'est pas encore facturé.</p>
   {% for g in groupes %}
     <section class="groupe-champs" id="debiteur-{{ g.debiteur }}" aria-labelledby="titre-{{ g.debiteur }}">
@@ -13,7 +13,7 @@
       </div>
       {% if g.lignes %}
         <table class="tableau tableau-compact">
-          <thead><tr><th>Patient</th><th>Acte du</th><th>Facture</th><th class="nombre">Montant</th><th>Échéance</th><th class="nombre">Ancienneté</th><th>Prochaine action</th></tr></thead>
+          <thead><tr><th>Patient</th><th>Acte du</th><th>Facture</th><th class="nombre">Montant</th><th>Échéance</th><th class="nombre">Ancienneté{% ifchanged "anciennete" %} {% terme "anciennete" %}{% endifchanged %}</th><th>Prochaine action</th></tr></thead>
           <tbody>
             {% for l in g.lignes %}
               {% with c=l.creance %}

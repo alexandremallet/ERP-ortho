@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load actes_ecrans %}
+{% load actes_ecrans glossaire %}
 {% block titre %}Tarifs et nomenclature{% endblock %}
 {% block contenu %}
   {% include "actes/_onglets.html" with actif="tarifs" %}
@@ -13,7 +13,7 @@
   <h2>Grilles</h2>
   {% if grilles %}
     <table class="tableau">
-      <thead><tr><th>Date d'effet</th><th class="nombre">Lettre-clé</th><th class="nombre">IFD</th><th class="nombre">IFN</th><th class="nombre">IFS</th><th class="nombre">Tarif km</th><th class="nombre">Abattement</th><th class="nombre">Actes</th><th>Validée le</th></tr></thead>
+      <thead><tr><th>Date d'effet</th><th class="nombre">Lettre-clé {% terme "amo" %}</th><th class="nombre">IFD {% terme "ifd" %}</th><th class="nombre">IFN</th><th class="nombre">IFS</th><th class="nombre">Tarif km</th><th class="nombre">Abattement</th><th class="nombre">Actes</th><th>Validée le</th></tr></thead>
       <tbody>
         {% for g in grilles %}
           <tr>

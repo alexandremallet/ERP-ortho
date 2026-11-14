@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load facturation_ecrans %}
+{% load facturation_ecrans glossaire %}
 {% block titre %}Facturation{% endblock %}
 {% block contenu %}
   {% include "facturation/_onglets.html" %}
@@ -32,7 +32,7 @@
           {% endif %}
         </p>
         <table class="tableau tableau-compact">
-          <thead><tr><th>Date de l'acte</th><th>Acte</th><th>Circuit</th><th>Brouillon</th><th class="nombre">Montant dû</th></tr></thead>
+          <thead><tr><th>Date de l'acte</th><th>Acte</th><th>Circuit{% ifchanged "circuit" %} {% terme "circuit" %}{% endifchanged %}</th><th>Brouillon</th><th class="nombre">Montant dû</th></tr></thead>
           <tbody>
             {% for c in g.creances %}
               <tr>

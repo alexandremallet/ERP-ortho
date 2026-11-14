@@ -43,8 +43,10 @@ def _ajouter_acte(page, recherche, reference):
 
 
 def _du(article, terme):
-    """Montant « dû par » ``terme`` (CPAM, Payeur, Établissement) affiché sur l'acte."""
-    return article.locator(f".montants-dus div:has(dt:text-is('{terme}')) dd").inner_text()
+    """Montant « dû par » ``terme`` (CPAM, Payeur, Établissement) affiché sur l'acte.
+    Le libellé commence par ``terme`` : il peut être suivi de la bulle « ? » qui l'explique."""
+    return article.locator(
+        f".montants-dus div:has(dt:text-matches('^{terme}(\\\\s|$)')) dd").inner_text()
 
 
 def test_fiche_visite_interrupteurs_fragments_hors_bande_et_porteur(page, url):

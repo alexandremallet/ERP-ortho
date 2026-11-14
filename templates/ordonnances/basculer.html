@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% load actes_ecrans %}
+{% load actes_ecrans glossaire %}
 {% block titre %}Facture totale au payeur{% endblock %}
 {% block contenu %}
   {% include "ordonnances/_onglets.html" %}
-  <h1>Facturer le payeur en totalité ?</h1>
+  <h1>Facturer le payeur en totalité ? {% terme "circuit_f" %}</h1>
   <section class="groupe-champs">
     <p><strong>{{ patient.reference }}</strong> · acte du {{ acte.date|date:"d/m/Y" }} · {{ acte.nomenclature.libelle }} · {{ acte.visite.lieu }}</p>
-    <p>Circuit actuel : {% pastille_circuit acte.circuit %}</p>
+    <p>Circuit actuel : {% pastille_circuit acte.circuit %} {% terme "circuit" %}</p>
     <p>{{ motif }} Confirmer fait passer l'acte au circuit F : le montant total{% if total %} ({{ total|euros }}){% endif %} sera facturé au payeur, avec demande d'attestation et relances.</p>
     <form method="post" action="{{ url_action }}">
       {% csrf_token %}

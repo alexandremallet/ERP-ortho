@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load actes_ecrans assistant %}
+{% load actes_ecrans assistant glossaire %}
 {% block titre %}Ordonnance n°{{ ordonnance.pk }}{% endblock %}
 {% block contenu %}
   {% include "ordonnances/_onglets.html" %}
@@ -32,7 +32,7 @@
       </section>
 
       <section class="groupe-champs export-soins" id="export">
-        <h2>Image pour Soins 2000</h2>
+        <h2>Image pour Soins 2000 {% terme "soins2000" %}</h2>
         {% if scan_image %}
           <div class="redressement" data-redressement data-src="{% url 'ordonnances:scan' ordonnance.pk %}" data-url-export="{% url 'ordonnances:exporter' ordonnance.pk %}">
             {% csrf_token %}
@@ -55,7 +55,7 @@
         {% if ordonnance.document_export %}
           <p>Image exportée le {{ ordonnance.document_export.cree_le|date:"d/m/Y H:i" }}{% if export_altere %} <span class="badge badge-alerte">fichier altéré</span>{% else %} — <a href="{% url 'ordonnances:image_export' ordonnance.pk %}" target="_blank" rel="noopener">voir l'image</a>{% endif %}.</p>
           <div class="chemin">
-            <label class="libelle" for="chemin-export">Dossier de l'image pour l'import SCOR</label>
+            <label class="libelle" for="chemin-export">Dossier de l'image pour l'import SCOR</label> {% terme "scor" %}
             <div class="actions-ligne"><input type="text" id="chemin-export" value="{{ dossier_export }}" readonly>
               <button type="button" class="bouton" data-copier="#chemin-export">Copier le chemin</button></div>
           </div>
@@ -97,7 +97,7 @@
             <h3>Non-conformités</h3>
             <ul class="non-conformites">{% for l in libelles %}<li>{{ l }}</li>{% endfor %}</ul>
           {% endif %}
-          {% if ordonnance.question_ald %}<p class="question-ald"><strong>Question ALD :</strong> l'ordonnance et la fiche du patient ne concordent pas, ou l'ALD de la fiche est inconnue ; la question sera posée au médecin.</p>{% endif %}
+          {% if ordonnance.question_ald %}<p class="question-ald"><strong>Question ALD :</strong> {% terme "ald" %} l'ordonnance et la fiche du patient ne concordent pas, ou l'ALD de la fiche est inconnue ; la question sera posée au médecin.</p>{% endif %}
           {% if libelles_sans_acte %}<p class="aide">Sans acte lié : {{ libelles_sans_acte|join:" ; " }}.</p>{% endif %}
         {% endif %}
       </section>

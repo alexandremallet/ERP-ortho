@@ -1,9 +1,10 @@
 {% extends "base.html" %}
+{% load glossaire %}
 {% block titre %}Revue hebdomadaire{% endblock %}
 {% block contenu %}
   {% include "paiements/_onglets.html" %}
   <div class="entete-revue">
-    <h1>Revue hebdomadaire</h1>
+    <h1>Revue hebdomadaire {% terme "revue_hebdomadaire" %}</h1>
     <p class="etat-semaine">
       Semaine du {{ etat.debut_semaine|date:"d/m/Y" }}
       {% if etat.terminee %}<span class="badge badge-ok">Revue terminée</span>

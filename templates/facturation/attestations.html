@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% load facturation_ecrans %}
+{% load facturation_ecrans glossaire %}
 {% block titre %}Attestations de droits{% endblock %}
 {% block contenu %}
   {% include "facturation/_onglets.html" %}
-  <h1>Demandes d'attestation de droits</h1>
+  <h1>Demandes d'attestation de droits {% terme "attestation_droits" %}</h1>
   <p class="aide">Suivies en parallèle des actes facturés en totalité (ni carte Vitale ni attestation). Une attestation obtenue avant le paiement permet, après confirmation, de basculer l'acte vers l'Assurance Maladie : la facture du montant total est alors annulée (elle garde son numéro).</p>
 
   <nav class="onglets onglets-secondaires" aria-label="Statut des demandes">

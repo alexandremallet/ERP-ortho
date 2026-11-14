@@ -1,5 +1,5 @@
-{% load paiements_ecrans relances_ecrans %}
-<h2 id="titre-etape">4. Valider les relances dues</h2>
+{% load paiements_ecrans relances_ecrans glossaire %}
+<h2 id="titre-etape">4. Valider les relances dues {% terme "relance" %}</h2>
 {% if not deverrouillee %}
   <div class="alerte-bloc verrou-relances" role="status">
     <p><strong>Étape verrouillée tant que le relevé de la semaine n'est pas importé : un virement de la semaine annule la relance.</strong>

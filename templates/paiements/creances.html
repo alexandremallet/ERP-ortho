@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% load paiements_ecrans %}
+{% load paiements_ecrans glossaire %}
 {% block titre %}Créances par ancienneté{% endblock %}
 {% block contenu %}
   {% include "paiements/_onglets.html" %}
-  <h1>Créances ouvertes par ancienneté</h1>
+  <h1>Créances ouvertes par ancienneté {% terme "anciennete" %}</h1>
   <p class="aide">Solde restant dû par débiteur et par tranche d'ancienneté (jours depuis l'émission de la facture, ou depuis l'acte s'il n'est pas facturé), au {{ synthese.aujourd_hui|date:"d/m/Y" }}. Touchez une ligne pour voir ses créances.</p>
   {% if lignes %}
     <div class="defilement-horizontal">

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load actes_ecrans %}
+{% load actes_ecrans glossaire %}
 {% block titre %}Visites{% endblock %}
 {% block contenu %}
   {% include "actes/_onglets.html" with actif="visites" %}
@@ -40,7 +40,7 @@
 
   {% if page.object_list %}
     <table class="tableau tableau-visites">
-      <thead><tr><th>Date</th><th>Lieu</th><th class="nombre">Actes</th><th class="nombre">Total</th><th>Alertes</th></tr></thead>
+      <thead><tr><th>Date</th><th>Lieu</th><th class="nombre">Actes</th><th class="nombre">Total</th><th>Alertes {% terme "a_domicile" %}</th></tr></thead>
       <tbody>
         {% for v in page.object_list %}
           <tr>

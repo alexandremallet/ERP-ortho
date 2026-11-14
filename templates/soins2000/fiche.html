@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% load actes_ecrans edition %}
+{% load actes_ecrans edition glossaire %}
 {% block titre %}Fiche de saisie Soins 2000{% endblock %}
 {% block contenu %}
   {% include "soins2000/_entete.html" with actif="fiche" %}
   <div class="s2000-titre">
-    <h1>Fiche de saisie Soins 2000 · {{ acte.patient.reference }}</h1>
+    <h1>Fiche de saisie Soins 2000 · {{ acte.patient.reference }} {% terme "soins2000" %}</h1>
     <span class="s2000-statut s2000-statut-{{ saisie.statut }}" id="statut-saisie">{{ saisie.get_statut_display }}</span>
   </div>
   <p class="s2000-resume">
@@ -17,7 +17,7 @@
       <ul class="s2000-manques">{% for m in manques %}<li>{{ m }}</li>{% endfor %}</ul>
     </section>
   {% endif %}
-  {% if sans_carte %}<p class="aide">Carte Vitale non lue le jour de l'acte : voir la consigne de l'étape 14.</p>{% endif %}
+  {% if sans_carte %}<p class="aide">Carte Vitale {% terme "carte_vitale" %} non lue le jour de l'acte : voir la consigne de l'étape 14.</p>{% endif %}
 
   <div class="s2000-actions-haut">
     {% if image %}

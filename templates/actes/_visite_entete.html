@@ -1,10 +1,10 @@
-{% load actes_ecrans %}<header class="visite-entete" id="visite-entete" data-porteur="{{ visite.acte_porteur_id|default_if_none:'' }}" data-deplacement-en-attente="{% if visite.deplacement_en_attente %}oui{% else %}non{% endif %}"{% if oob %} hx-swap-oob="true"{% endif %}>
+{% load actes_ecrans glossaire %}<header class="visite-entete" id="visite-entete" data-porteur="{{ visite.acte_porteur_id|default_if_none:'' }}" data-deplacement-en-attente="{% if visite.deplacement_en_attente %}oui{% else %}non{% endif %}"{% if oob %} hx-swap-oob="true"{% endif %}>
   <h1>{{ visite.lieu }} <span class="date-visite">— {{ visite.date|date:"l j F Y" }}</span></h1>
   <dl class="faits">
     <div><dt>Distance aller-retour</dt>
       <dd>{% if visite.lieu.km_aller_retour is not None %}{{ visite.lieu.km_aller_retour }} km{% else %}<span class="a-renseigner">inconnue</span>{% endif %}
         {% if url_lieu %}<a class="lien-discret" href="{{ url_lieu }}">fiche du lieu</a>{% endif %}</dd></div>
-    <div><dt>Déplacement</dt>
+    <div><dt>Déplacement {% terme "deplacement" %}</dt>
       <dd>{% if porteur %}{{ porteur.type_if }} {{ porteur.indemnite_forfaitaire|euros }} + IK {{ porteur.indemnite_kilometrique|euros }}{% elif visite.deplacement_en_attente %}<span class="a-renseigner">à venir{% if deplacement_a_venir is not None %} : {{ deplacement_a_venir|euros }}{% endif %}</span>{% else %}aucun{% endif %}</dd></div>
     <div><dt>Porté par</dt>
       <dd class="porteur-deplacement">{% if porteur %}<a href="#acte-{{ porteur.pk }}">{{ porteur.patient.reference }}</a>

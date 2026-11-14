@@ -1,8 +1,8 @@
 {# État des relances d'une facture, sur sa fiche (balise bloc_relances). #}
-{% load facturation_ecrans relances_ecrans %}
+{% load facturation_ecrans relances_ecrans glossaire %}
 {% if afficher %}
 <section class="groupe-champs" id="relances" aria-labelledby="titre-relances">
-  <h2 id="titre-relances">Relances</h2>
+  <h2 id="titre-relances">Relances {% terme "relance" %}</h2>
   {% if relances %}
     <ul class="liste-relances">
       {% for r in relances %}

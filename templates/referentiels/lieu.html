@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load dossiers %}
+{% load dossiers glossaire %}
 {% block titre %}{{ lieu.nom_affichage }}{% endblock %}
 {% block contenu %}
   <div class="entete-fiche">
@@ -20,7 +20,7 @@
       {% champ_ref lieu "type" %}
     </section>
     <section class="groupe-champs">
-      <h2>Facturation et déplacement</h2>
+      <h2>Facturation et déplacement {% terme "dotation_globale" %}</h2>
       {% champ_ref lieu "mode_facturation" %}
       {% champ_ref lieu "email_facturation" %}
       {% champ_ref lieu "km_aller_retour" aide="Depuis l'adresse professionnelle." %}
@@ -42,7 +42,7 @@
   </div>
 
   <section class="groupe-champs" id="entites">
-    <h2>Entités de facturation</h2>
+    <h2>Entités de facturation {% terme "entite_facturation" %}</h2>
     <p class="aide">Quand le site facture séparément plusieurs entités (EHPAD, SMR…).</p>
     {% for entite in entites %}
       <div class="sous-groupe{% if entite.est_archive %} sous-groupe-archive{% endif %}" id="entite-{{ entite.pk }}">

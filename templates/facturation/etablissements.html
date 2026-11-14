@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load facturation_ecrans %}
+{% load facturation_ecrans glossaire %}
 {% block titre %}Factures d'établissement{% endblock %}
 {% block contenu %}
   {% include "facturation/_onglets.html" %}
@@ -17,7 +17,7 @@
 
   {% if lieux is not None and not lieu %}
     <section class="groupe-champs zone-facturation" aria-labelledby="titre-lieux">
-      <h2 id="titre-lieux">Établissements en dotation globale — {{ periode_texte }}</h2>
+      <h2 id="titre-lieux">Établissements en dotation globale — {{ periode_texte }} {% terme "dotation_globale" %}</h2>
       {% if lieux %}
         <table class="tableau tableau-compact">
           <thead><tr><th>Établissement</th><th>Facturation</th><th class="nombre">Actes à facturer</th></tr></thead>
@@ -81,7 +81,7 @@
 
     {% if a_rattacher %}
       <section class="groupe-champs zone-facturation" id="a-rattacher" aria-labelledby="titre-a-rattacher">
-        <h2 id="titre-a-rattacher">À rattacher à une entité <span class="badge badge-alerte">{{ a_rattacher|length }}</span></h2>
+        <h2 id="titre-a-rattacher">À rattacher à une entité <span class="badge badge-alerte">{{ a_rattacher|length }}</span> {% terme "entite_facturation" %}</h2>
         <p class="alerte-bloc" role="alert">Ce lieu facture plusieurs entités (EHPAD, SMR) : ces actes n'entrent dans aucune facture tant que leur patient n'est pas rattaché à l'une d'elles. Choisissez l'entité de facturation sur la fiche du patient, puis préparez de nouveau les factures.</p>
         <table class="tableau tableau-compact">
           <thead><tr><th>Date</th><th>Résident</th><th>Acte</th><th class="nombre">Total</th><th>Action</th></tr></thead>

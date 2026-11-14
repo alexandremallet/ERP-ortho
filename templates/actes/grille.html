@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load actes_ecrans %}
+{% load actes_ecrans glossaire %}
 {% block titre %}Grille du {{ grille.date_effet|date:"d/m/Y" }}{% endblock %}
 {% block contenu %}
   {% include "actes/_onglets.html" with actif="tarifs" %}
@@ -21,11 +21,11 @@
 
   <h2>Paramètres</h2>
   <dl class="faits">
-    <div><dt>Valeur de la lettre-clé AMO</dt><dd>{{ grille.valeur_lettre_cle_amo|euros }}</dd></div>
-    <div><dt>IFD</dt><dd>{{ grille.ifd|euros }}</dd></div>
-    <div><dt>IFN</dt><dd>{{ grille.ifn|euros }} (coefficients {{ grille.coefficients_ifn|join:", " }})</dd></div>
-    <div><dt>IFS</dt><dd>{{ grille.ifs|euros }} ({{ grille.duree_ifs_jours }} jours après hospitalisation)</dd></div>
-    <div><dt>Tarif kilométrique</dt><dd>{{ grille.tarif_km|euros }} par km, abattement {{ grille.abattement_km }} km</dd></div>
+    <div><dt>Valeur de la lettre-clé AMO {% terme "amo" %}</dt><dd>{{ grille.valeur_lettre_cle_amo|euros }}</dd></div>
+    <div><dt>IFD {% terme "ifd" %}</dt><dd>{{ grille.ifd|euros }}</dd></div>
+    <div><dt>IFN {% terme "ifn" %}</dt><dd>{{ grille.ifn|euros }} (coefficients {{ grille.coefficients_ifn|join:", " }})</dd></div>
+    <div><dt>IFS {% terme "ifs" %}</dt><dd>{{ grille.ifs|euros }} ({{ grille.duree_ifs_jours }} jours après hospitalisation)</dd></div>
+    <div><dt>Tarif kilométrique {% terme "ik" %}</dt><dd>{{ grille.tarif_km|euros }} par km, abattement {{ grille.abattement_km }} km</dd></div>
     <div><dt>Part obligatoire des actes</dt><dd>{% widthratio grille.taux_part_obligatoire 1 100 %} %</dd></div>
     <div><dt>Part obligatoire des indemnités</dt><dd>{% widthratio grille.taux_part_obligatoire_indemnites 1 100 %} %</dd></div>
   </dl>
@@ -33,7 +33,7 @@
   <h2>Tarifs par acte</h2>
   <table class="tableau tableau-tarifs">
     <thead>
-      <tr><th rowspan="2">Acte</th><th colspan="4">Initial</th><th colspan="4">Renouvellement</th></tr>
+      <tr><th rowspan="2">Acte</th><th colspan="4">Initial</th><th colspan="4">Renouvellement {% terme "bilan_renouvellement" %}</th></tr>
       <tr><th class="nombre">Coef.</th><th class="nombre">Tarif</th><th class="nombre">Part oblig.</th><th class="nombre">Ticket mod.</th>
           <th class="nombre">Coef.</th><th class="nombre">Tarif</th><th class="nombre">Part oblig.</th><th class="nombre">Ticket mod.</th></tr>
     </thead>

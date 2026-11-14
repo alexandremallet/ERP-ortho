@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% load paiements_ecrans relances_ecrans %}
+{% load paiements_ecrans relances_ecrans glossaire %}
 {% block titre %}Mise en demeure — facture {{ facture.numero }}{% endblock %}
 {% block contenu %}
   {% include "paiements/_onglets.html" %}
-  <h1>Mise en demeure — facture {{ facture.numero }} {% badge_relance relance %}</h1>
+  <h1>Mise en demeure — facture {{ facture.numero }} {% badge_relance relance %} {% terme "mise_en_demeure" %}</h1>
   <p>{{ facture.nom_affiche }} · solde mis en demeure : <strong>{{ relance.montant|euros }}</strong>{% if relance.date_lettre %} · lettre datée du {{ relance.date_lettre|date:"d/m/Y" }}{% endif %}{% if relance.date_limite %} · paiement demandé au plus tard le {{ relance.date_limite|date:"d/m/Y" }}{% endif %}</p>
   {% if erreur %}<p class="alerte-bloc" role="alert">{{ erreur }}</p>{% endif %}
 

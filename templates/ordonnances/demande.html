@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load dossiers %}
+{% load dossiers glossaire %}
 {% block titre %}Demande au Dr {{ medecin }}{% endblock %}
 {% block contenu %}
   {% include "ordonnances/_onglets.html" %}
@@ -20,7 +20,7 @@
         {% if not fiche_appel.numero %}{% if fiche_appel.numeros_annuaire %}{% for site, numero in fiche_appel.numeros_annuaire %}<a class="bouton bouton-appel numero-appel numero-annuaire" href="tel:{{ numero|tel }}">{{ site }} {{ numero }} (Annuaire Santé)</a> {% endfor %}{% else %}<span class="a-renseigner">Aucun numéro connu : complétez la fiche du médecin.</span>{% endif %}{% endif %}
       </p>
       {% if fiche_appel.patients %}<p>Patients concernés : <strong>{{ fiche_appel.patients|join:", " }}</strong></p>{% endif %}
-      <p class="aide">À remplir pendant l'appel : chaque champ s'enregistre seul sur la fiche du médecin. Une seule adresse suffit (e-mail, Apicrypt, MSSanté ou adresse postale) : elle prépare l'envoi ci-dessous, qui reste à confirmer.</p>
+      <p class="aide">À remplir pendant l'appel : chaque champ s'enregistre seul sur la fiche du médecin. Une seule adresse suffit (e-mail, Apicrypt {% terme "apicrypt" %}, MSSanté {% terme "mssante" %} ou adresse postale) : elle prépare l'envoi ci-dessous, qui reste à confirmer.</p>
       <div class="grille-champs">
         {% champ_ref medecin "email" %}
         {% champ_ref medecin "adresse_apicrypt" %}
@@ -77,7 +77,7 @@
           {% if l.peut_repondre_ald %}
             <form method="post" action="{% url 'ordonnances:repondre_ald' l.point.pk %}" class="reponse-ald">
               {% csrf_token %}
-              <span class="libelle">Réponse sur l'ALD :</span>
+              <span class="libelle">Réponse sur l'ALD :</span>{% ifchanged "ald" %} {% terme "ald" %}{% endifchanged %}
               <button type="submit" name="ald" value="oui" class="bouton">Oui, en rapport avec une ALD</button>
               <button type="submit" name="ald" value="non" class="bouton">Non</button>
             </form>

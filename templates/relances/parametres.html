@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load edition relances_ecrans %}
+{% load edition relances_ecrans glossaire %}
 {% block titre %}Paramètres des relances{% endblock %}
 {% block contenu %}
   {% include "paiements/_onglets.html" %}
@@ -80,7 +80,7 @@
   </section>
 
   <section class="groupe-champs">
-    <h2>Petites sommes et mise en demeure</h2>
+    <h2>Petites sommes et mise en demeure {% terme "mise_en_demeure" %}</h2>
     {% champ parametres "seuil_mise_en_demeure" aide="Sous ce reste à payer, l'application ne propose ni courrier payant ni mise en demeure (lettre recommandée, payante) : seulement les moyens gratuits. Exemple : 20,00 → une facture dont il reste 15 € à payer n'est relancée que par e-mail et par téléphone ; un courrier payant ne part que si vous cochez exprès « Envoyer exceptionnellement par courrier (payant) »." %}
     {% champ parametres "delai_mise_en_demeure_jours" aide="Délai laissé pour payer, écrit dans la mise en demeure, compté à partir du jour où vous l'envoyez. Exemple : 15 → lettre envoyée le 4 mai, paiement attendu au plus tard le 19 mai." %}
   </section>

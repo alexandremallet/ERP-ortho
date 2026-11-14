@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% load paiements_ecrans %}
+{% load paiements_ecrans glossaire %}
 {% block titre %}Trop-perçus{% endblock %}
 {% block contenu %}
   {% include "paiements/_onglets.html" %}
-  <h1>Trop-perçus</h1>
+  <h1>Trop-perçus {% terme "trop_percu" %}</h1>
   <p class="aide">Excédent d'un paiement sur les créances qu'il règle : à rembourser au payeur, ou à imputer sur une autre de ses créances ouvertes.</p>
   <section>
     <h2>À traiter ({{ a_traiter|length }})</h2>

@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% load actes_ecrans %}
+{% load actes_ecrans glossaire %}
 {% block titre %}Liste du soir · Soins 2000{% endblock %}
 {% block contenu %}
   {% include "soins2000/_entete.html" with actif="liste" %}
   <div class="s2000-titre">
-    <h1>Liste du soir : actes à passer dans Soins 2000</h1>
+    <h1>Liste du soir : actes à passer dans Soins 2000 {% terme "soins2000" %}</h1>
     <p class="s2000-compteur" id="compteur-prets"><strong>{{ prets }}</strong> prêt{{ prets|pluralize }} à facturer</p>
   </div>
   <p class="aide">L'application prépare la saisie ; la lecture de la carte, la facturation et la télétransmission se font dans Soins 2000.</p>

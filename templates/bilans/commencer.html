@@ -1,8 +1,9 @@
 {% extends "base.html" %}
+{% load glossaire %}
 {% block titre %}Compte rendu à rédiger{% endblock %}
 {% block contenu %}
   {% include "bilans/_onglets.html" %}
-  <h1>Compte rendu — {{ acte.patient.reference }}</h1>
+  <h1>Compte rendu — {{ acte.patient.reference }} {% terme "crbo" %}</h1>
   <p>{{ acte.get_type_display }} du {{ acte.date|date:"d/m/Y" }} — {{ acte.visite.lieu }} · {{ acte.nomenclature.libelle }}</p>
   {% if est_bilan %}
     <form method="post" action="{% url 'bilans:acte' acte.pk %}">{% csrf_token %}

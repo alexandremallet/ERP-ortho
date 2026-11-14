@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% load dossiers %}
+{% load dossiers glossaire %}
 {% block titre %}Médecins à appeler{% endblock %}
 {% block contenu %}
   <h1>Médecins à appeler</h1>
-  <p class="aide">Médecins sans e-mail ni adresse Apicrypt, du plus grand nombre de patients concernés au plus petit. Saisissez pendant l'appel : chaque champ s'enregistre seul.</p>
+  <p class="aide">Médecins sans e-mail ni adresse Apicrypt {% terme "apicrypt" %}, du plus grand nombre de patients concernés au plus petit. Saisissez pendant l'appel : chaque champ s'enregistre seul.</p>
   <p class="aide etat-annuaire">{{ etat_annuaire.en_texte }}</p>
   {% if medecins %}
     <ul class="liste-appels">

@@ -1,6 +1,6 @@
 {% comment %}Champs de la fiche d'un contact. Assistant allumé : seule zone de la page qui écoute « assistant-change »
 (rechargée après une proposition acceptée, un peu après le bloc des propositions).{% endcomment %}
-{% load dossiers %}
+{% load dossiers glossaire %}
 <div class="grille-groupes" id="contact-champs-{{ contact.pk }}"{% if assistant_actif %}
    hx-get="{% url 'referentiels:contact_champs' contact.pk %}" hx-trigger="assistant-change from:body delay:400ms" hx-swap="outerHTML"{% endif %}>
   <section class="groupe-champs">
@@ -36,7 +36,7 @@
     {% champ_ref contact "ville" %}
   </section>
   <section class="groupe-champs">
-    <h2>Identifiants professionnels</h2>
+    <h2>Identifiants professionnels {% terme "rpps" %}{% terme "adeli" %}</h2>
     {% champ_ref contact "rpps" aide="11 chiffres." %}
     {% champ_ref contact "adeli" aide="9 chiffres." %}
   </section>

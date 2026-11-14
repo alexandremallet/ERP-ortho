@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load dossiers %}
+{% load dossiers glossaire %}
 {% block titre %}Demandes aux médecins{% endblock %}
 {% block contenu %}
   {% include "ordonnances/_onglets.html" %}
@@ -91,7 +91,7 @@
 
   <section id="medecins-a-appeler">
     <h2>Médecins à appeler</h2>
-    <p class="aide">Médecins sans e-mail ni adresse Apicrypt dont une demande attend, du plus grand nombre d'actes en attente au plus petit.</p>
+    <p class="aide">Médecins sans e-mail ni adresse Apicrypt {% terme "apicrypt" %} dont une demande attend, du plus grand nombre d'actes en attente au plus petit.</p>
     {% if a_appeler %}
       <ul class="liste-cartes">
         {% for m in a_appeler %}
@@ -112,7 +112,7 @@
   </section>
 
   <section id="sans-adeli">
-    <h2>Fiches médecin sans numéro ADELI</h2>
+    <h2>Fiches médecin sans numéro ADELI {% terme "adeli" %}</h2>
     <p class="aide">Même sans correction en cours, la demande d'ADELI se prépare et se suit comme une demande de correction. Rien ne part sans aperçu ni confirmation.</p>
     {% if sans_adeli %}
       <ul class="liste-cartes">
