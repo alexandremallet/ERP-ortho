@@ -29,7 +29,7 @@ from django.core.exceptions import ValidationError
 from apps.assistant import services as assistant
 from apps.assistant.images import reduire
 from apps.assistant.models import STATUTS_OUVERTS, DemandeIA, ParametresIA, Proposition
-from apps.assistant.registre import Competence, ProjetProposition
+from apps.assistant.registre import Competence, ErreurDefinitive, ProjetProposition
 from apps.socle import horloge
 from apps.socle.journal import tracer
 from connecteurs.ia import TYPES_IMAGES, ErreurIA, RequeteIA
@@ -296,19 +296,11 @@ def demander_lecture(ordonnance: Ordonnance, utilisateur=None) -> DemandeIA | No
 
 # --- preparer --------------------------------------------------------------------------------
 
-
-def _abandon_sans_nouvel_essai(demande: DemandeIA, message: str) -> ErreurIA:
-    """Erreur qui termine la demande sans nouvel essai (refaire la même lecture ne
-    changerait rien et occuperait la file).
-
-    Le socle ne connaît pas (encore) d'erreur « définitive » : il compte les essais sur
-    la demande qu'il nous passe. On lui signale que c'est le dernier essai permis ; si le
-    socle change, la demande échoue simplement après ses essais habituels, sans appel
-    au modèle."""
-    parametres = (ParametresIA.objects.filter(pk=ParametresIA.PK_UNIQUE).first()
-                  or ParametresIA())
-    demande.essais = max(demande.essais, parametres.essais_max - 1)
-    return ErreurIA(message)
+# Essai réel du 14/11/2026 sur deux ordonnances fictives : à 800 px, le modèle ne lit plus
+# les petits caractères (titres des zones d'une ordonnance bizone, numéro RPPS) et écorche
+# un nom ; à 1100 px il lit tout juste, pour environ une minute de plus. La justesse passe
+# avant la vitesse : la lecture se fait en arrière-plan.
+COTE_IMAGE = 1100
 
 
 def preparer(demande: DemandeIA) -> RequeteIA:
@@ -318,15 +310,15 @@ def preparer(demande: DemandeIA) -> RequeteIA:
 
     ordonnance = demande.objet()
     if ordonnance is None:
-        raise _abandon_sans_nouvel_essai(demande, "Cette ordonnance n'existe plus.")
+        raise ErreurDefinitive("Cette ordonnance n'existe plus.")
     type_mime = type_image(ordonnance.document)
     if type_mime is None:
-        raise _abandon_sans_nouvel_essai(demande, MESSAGE_PAS_UNE_PHOTO)
+        raise ErreurDefinitive(MESSAGE_PAS_UNE_PHOTO)
     try:
         contenu = ouvrir(ordonnance.document).read_bytes()
     except (DocumentAltere, OSError):
-        raise _abandon_sans_nouvel_essai(demande, MESSAGE_FICHIER_ALTERE) from None
-    image = reduire(contenu, type_mime)
+        raise ErreurDefinitive(MESSAGE_FICHIER_ALTERE) from None
+    image = reduire(contenu, type_mime, cote_max=COTE_IMAGE)
     return RequeteIA(systeme=CONSIGNE, utilisateur=QUESTION, images=(image,), schema=SCHEMA,
                      max_jetons=MAX_JETONS)
 
@@ -355,7 +347,8 @@ def _proposer_case(projets: list, champ: str, lu, actuel, affichee: str,
 
 def _info(champ: str, libelle: str, texte: str, explication: str = MESSAGE_INFORMATION):
     return ProjetProposition(champ=INFO + champ, libelle=libelle, valeur=None,
-                             valeur_affichee=texte, explication=explication)
+                             valeur_affichee=texte, explication=explication,
+                             information=True)  # on ne peut que la marquer « Vu »
 
 
 def medecins_correspondants(nom: str, prenom: str, rpps: str | None):
@@ -846,5 +839,25 @@ def etat_lectures(ordonnances) -> dict[int, tuple[int, bool]]:
             if comptes.get(pk) or pk in en_cours}
 
 
-COMPETENCE = Competence(code=CODE, libelle=LIBELLE, preparer=preparer, interpreter=interpreter,
-                        accepter=accepter, exemple=exemple)
+def titre_ordonnance(ordonnance) -> str:
+    """Titre affiché dans l'écran « À vérifier » (à l'écran seulement : jamais dans une
+    adresse ni dans un journal)."""
+    jour = ordonnance.date_ordonnance
+    return f"Ordonnance de {ordonnance.patient}" + (f" du {jour:%d/%m/%Y}" if jour else "")
+
+
+def url_ordonnance(ordonnance) -> str:
+    from django.urls import reverse
+
+    return reverse("ordonnances:fiche", args=[ordonnance.pk])
+
+
+# Présentation « propre » : une lecture d'ordonnance se vérifie à côté de l'image, sur la
+# fiche ; l'écran « À vérifier » y mène.
+COMPETENCE = Competence(
+    code=CODE, libelle=LIBELLE, preparer=preparer, interpreter=interpreter,
+    accepter=accepter, exemple=exemple, titre_objet=titre_ordonnance,
+    url_objet=url_ordonnance, presentation="propre",
+    description="Lit la photo de l'ordonnance et propose de remplir son contrôle : date, "
+                "signature, mention « à domicile », partie ALD, prescripteur. Vous "
+                "vérifiez à côté de l'image, puis vous lancez le contrôle.")

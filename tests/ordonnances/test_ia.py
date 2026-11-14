@@ -155,7 +155,7 @@ def test_preparer_reduit_l_image_consigne_et_schema(allume, ordonnance):
     with images.reducteur_impose(reducteur):
         with essais.reponses_simulees({ia.CODE: lecture()}) as client:
             demande = assistant.traiter(demande)
-    assert recu == [(IMAGE, "image/png", 800)]
+    assert recu == [(IMAGE, "image/png", ia.COTE_IMAGE)] and ia.COTE_IMAGE == 1100
     (requete,) = client.requetes
     assert requete.images == (ImageIA(b"\x89PNG-reduite", "image/png"),)
     assert requete.systeme == ia.CONSIGNE and requete.schema == ia.SCHEMA
@@ -175,7 +175,7 @@ def test_pdf_message_simple_sans_nouvel_essai(allume, importer, patient):
     assert client.requetes == []  # le modèle n'est pas dérangé
     assert demande.statut == "echec"
     assert demande.message_erreur == ia.MESSAGE_PAS_UNE_PHOTO
-    assert demande.essais == ParametresIA.charger().essais_max
+    assert demande.essais == 1  # erreur définitive du socle : un seul passage
     assert assistant.traiter_file() == 0  # aucun nouvel essai en file
 
 

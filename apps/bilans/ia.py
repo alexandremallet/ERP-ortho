@@ -57,19 +57,34 @@ LONGUEURS_REDACTION = {"commentaire_specifique": 600, "conclusion": 600,
                        "projet_therapeutique": 400}
 JETONS_REDACTION = 400
 ETAT_CORRECT = "correcte"
-LONGUEUR_MOTS = 80
+LONGUEUR_MOTS = 160
 LONGUEUR_TEXTE_DICTEE = 300
 LONGUEUR_LIBRE = 200
 MESSAGE_CORRIGER = ("Pour changer ce choix, ignorez la proposition et touchez directement "
                     "la rubrique dans le formulaire.")
 
+# Essai réel du 14/11/2026 (notes fictives) : sans citation exigée, le modèle coche tout
+# quand les notes ne disent rien d'un bloc, et déduit (« mange seule » → mise en bouche
+# altérée). La réponse commence donc par « mots » : la citation exacte des notes pour
+# chaque rubrique ; `projets_dictee` écarte toute case dont la citation n'est pas dans les
+# notes, mot pour mot.
 SYSTEME_DICTEE = (
     "Tu aides une orthophoniste à remplir un bilan de déglutition à partir de ses notes. "
-    "Réponds en JSON selon le schéma, avec les codes donnés. "
-    "Ne remplis que ce que les notes disent explicitement ; sinon null ou []. "
-    "N'invente rien. "
-    "mots : pour chaque rubrique remplie, les mots exacts des notes (6 au plus)."
+    "Réponds en JSON selon le schéma. "
+    "D'abord « mots » : pour chaque rubrique, recopie mot pour mot le ou les passages des "
+    "notes qui en parlent, séparés par « / » (15 mots au plus) ; null si les notes n'en "
+    "parlent pas. "
+    "Ensuite « rubriques » : remplis seulement les rubriques qui ont un passage, avec les "
+    "codes donnés ; les autres restent null ou []. "
+    "Ne déduis rien, n'invente rien. Si etat vaut correcte, choix reste []."
 )
+# Précision propre à un bloc, ajoutée à son message (courte : chaque jeton d'entrée coûte).
+CONSIGNES_BLOC = {
+    "diagnostic": "Défauts : seulement ceux que les notes nomment comme défaut, trouble ou "
+                  "diagnostic retenu.",
+    "observations_repas": "Une rubrique est alteree seulement si les notes décrivent une "
+                          "difficulté.",
+}
 SYSTEME_REDACTION = (
     "Tu rédiges trois textes courts du compte rendu d'un bilan de déglutition, pour une "
     "orthophoniste qui les relira. Style professionnel sobre, phrases courtes, 1 à 3 "
@@ -195,21 +210,23 @@ def schema_reponse(bloc: sch.Bloc) -> dict:
     return {
         "type": "object",
         "properties": {
+            # D'abord la citation des notes pour chaque rubrique (ou null) : le modèle doit
+            # montrer le passage avant de cocher ; une case sans citation vraie est écartée.
+            "mots": {
+                "type": "object",
+                "properties": {r.code: {"type": ["string", "null"], "maxLength": LONGUEUR_MOTS}
+                               for r in rubriques},
+                "required": [r.code for r in rubriques],
+                "additionalProperties": False,
+            },
             "rubriques": {
                 "type": "object",
                 "properties": {r.code: schema_valeur(r) for r in rubriques},
                 "required": [r.code for r in rubriques],
                 "additionalProperties": False,
             },
-            # Facultatif : les mots des notes qui justifient chaque rubrique remplie.
-            "mots": {
-                "type": "object",
-                "properties": {r.code: {"type": ["string", "null"], "maxLength": LONGUEUR_MOTS}
-                               for r in rubriques},
-                "additionalProperties": False,
-            },
         },
-        "required": ["rubriques"],
+        "required": ["mots", "rubriques"],
         "additionalProperties": False,
     }
 
@@ -219,7 +236,7 @@ def jetons_max(bloc: sch.Bloc) -> int:
     s'arrête de lui-même avant : ce n'est qu'un garde-fou contre une réponse sans fin)."""
     total = 40
     for r in rubriques_dictee(bloc):
-        total += 20  # nom de la rubrique, null, et ses « mots »
+        total += 45  # nom de la rubrique (deux fois), null, et sa citation des notes
         if r.type == sch.TEXTE:
             total += 80
             continue
@@ -236,7 +253,11 @@ def jetons_max(bloc: sch.Bloc) -> int:
 def consigne(bloc: sch.Bloc, notes: str) -> tuple[str, str]:
     """(système, message) d'une demande de dictée. Les notes d'abord : le début du message,
     identique pour tous les blocs, est déjà lu par le serveur au deuxième bloc."""
-    return SYSTEME_DICTEE, f"Notes :\n{notes.strip()}\n\n{description_bloc(bloc)}"
+    message = f"Notes :\n{notes.strip()}\n\n{description_bloc(bloc)}"
+    precision = CONSIGNES_BLOC.get(bloc.code)
+    if precision:
+        message += "\n" + precision
+    return SYSTEME_DICTEE, message
 
 
 # --- Le bloc est-il concerné par les notes ? -----------------------------------------------
@@ -263,8 +284,8 @@ SYNONYMES = {
         penche respire respiratoire encombre encombree somnolent somnolente eveille eveillee
         vigilant reveille sonde gastro tracheo dents dentier prothese edente mange
         alimentation alimente toux tousse paralysie""",
-    "motricite_bucco_faciale": """levre levres bouche langue joue joues machoire praxie
-        praxies motricite tonus force mouvement mouvements bisou sourire""",
+    "motricite_bucco_faciale": """levre levres langue joue joues machoire praxie
+        praxies motricite tonus tonicite amplitude bisou sourire""",
     "observations_repas": """repas mange manger avale avaler boit boire verre gorgee
         bouchee bouchees cuillere solide solides liquide liquides eau compote yaourt mache
         macher mastique fausse fausses route routes tousse toux voix mouillee raclement
@@ -298,7 +319,7 @@ def racines(texte: str) -> set[str]:
 def vocabulaire_bloc(bloc: sch.Bloc) -> frozenset[str]:
     sources = [bloc.libelle, SYNONYMES.get(bloc.code, "")]
     for r in rubriques_dictee(bloc):
-        sources += [r.libelle, r.code.replace("_", " "), *r.praxies]
+        sources += [r.libelle, r.code.replace("_", " ")]
         for c in (*r.choix, *r.etat):
             sources += [c.libelle, c.code.replace("_", " ")]
     mots = {m for s in sources for m in _mots(s)
@@ -418,17 +439,34 @@ def texte_valeur(rubrique: sch.Rubrique, valeur, *, avec_commentaire: bool = Tru
     return " ; ".join(l for l in lignes if l)
 
 
+def _sans_ponctuation(texte: str) -> str:
+    """Texte normalisé, ponctuation retirée : « ralentie. » et « ralentie » se valent."""
+    return " ".join(_mots(texte))
+
+
 def mots_dans_notes(mots, notes: str) -> str:
-    """Les mots cités par l'assistant, seulement s'ils figurent VRAIMENT dans les notes
-    (une citation inventée n'est pas affichée)."""
+    """Les passages cités par l'assistant qui figurent VRAIMENT dans les notes, mot pour
+    mot (une citation inventée n'est jamais affichée, et sa case est écartée).
+
+    Essai réel du 14/11/2026 : le modèle réunit parfois plusieurs passages dans une même
+    citation (« mastication est ralentie, voix devient mouillée »). La citation entière
+    est cherchée d'abord ; sinon chacun de ses morceaux (séparés par / ; … ou une virgule)
+    d'au moins deux mots ; seuls les morceaux trouvés sont gardés."""
     if not isinstance(mots, str):
         return ""
     cites = mots.strip().strip("«»\"'“”").strip()
     if not cites:
         return ""
-    if normaliser_texte(cites) not in normaliser_texte(notes):
-        return ""
-    return cites[:LONGUEUR_MOTS]
+    dans = " " + _sans_ponctuation(notes) + " "
+    if f" {_sans_ponctuation(cites)} " in dans and _sans_ponctuation(cites):
+        return cites[:LONGUEUR_MOTS]
+    trouves = []
+    for morceau in re.split(r"\s*(?:/|;|…|\.\.\.|,)\s*", cites):
+        morceau = morceau.strip().strip("«»\"'“”").strip()
+        net = _sans_ponctuation(morceau)
+        if len(net.split()) >= 2 and f" {net} " in dans and morceau not in trouves:
+            trouves.append(morceau)
+    return " … ".join(trouves)[:LONGUEUR_MOTS]
 
 
 def _bilan_de(demande):
@@ -458,16 +496,19 @@ def projets_dictee(bilan, bloc: sch.Bloc, donnees) -> list[ProjetProposition]:
         partiel = _lire(rubrique, lues.get(rubrique.code))
         if partiel is None:
             continue
+        cites = mots_dans_notes(mots.get(rubrique.code), notes)
+        if not cites:
+            continue  # aucune citation vraie des notes : le modèle a déduit ou inventé
+        if isinstance(partiel, dict) and partiel.get("etat") == ETAT_CORRECT:
+            # « correcte » exclut toute difficulté cochée et toute précision.
+            partiel = {"etat": ETAT_CORRECT, **({"choix": []} if rubrique.multiple else {})}
         actuelle = actuelles.get(rubrique.code)
         complete = fusionner(rubrique, actuelle, partiel)
         if sch.valider_rubrique(rubrique, complete):
             continue
         if sch.normaliser(rubrique, complete) == actuelle:
             continue  # déjà saisi à l'identique
-        explications = []
-        cites = mots_dans_notes(mots.get(rubrique.code), notes)
-        if cites:
-            explications.append(f"Dans vos notes : « {cites} »")
+        explications = [f"Dans vos notes : « {cites} »"]
         if actuelle not in (None, "", {}):
             ancien = texte_valeur(rubrique, actuelle, avec_commentaire=False)
             if ancien:
@@ -554,6 +595,7 @@ def exemple_dictee(demande) -> dict:
     lues, mots = {}, {}
     for rubrique in rubriques_dictee(bloc):
         lues[rubrique.code] = valeur_vide(rubrique)
+        mots[rubrique.code] = None
         if rubrique.type == sch.TEXTE:
             continue
         propres = racines(rubrique.libelle) - {m[:5] for m in _TROP_GENERAUX}
@@ -586,7 +628,7 @@ def exemple_dictee(demande) -> dict:
         else:
             lues[rubrique.code] = choix
         mots[rubrique.code] = passage[:LONGUEUR_MOTS]
-    return {"rubriques": lues, "mots": mots}
+    return {"mots": mots, "rubriques": lues}
 
 
 # --- Compétence « rédaction » -------------------------------------------------------------------
@@ -786,6 +828,18 @@ def demander_redaction(bilan, utilisateur):
 # --- Enregistrement --------------------------------------------------------------------------
 
 
+def titre_bilan(bilan) -> str:
+    """Titre affiché dans l'écran « À vérifier » (à l'écran seulement)."""
+    acte = bilan.acte
+    return f"Compte rendu de {acte.patient} du {acte.date:%d/%m/%Y}"
+
+
+def url_bilan(bilan) -> str:
+    from django.urls import reverse
+
+    return reverse("bilans:bilan", args=[bilan.pk])
+
+
 def brancher() -> None:
     """Déclare les compétences (appelé par BilansConfig.ready)."""
     schema = sch.schema()
@@ -794,8 +848,14 @@ def brancher() -> None:
         enregistrer(Competence(
             code=code_dictee(code), libelle=f"Remplir : {bloc.libelle}",
             preparer=preparer_dictee, interpreter=interpreter_dictee,
-            accepter=accepter_dictee, exemple=exemple_dictee))
+            accepter=accepter_dictee, exemple=exemple_dictee,
+            titre_objet=titre_bilan, url_objet=url_bilan, presentation="propre",
+            description=("Remplit cette partie du compte rendu à partir de vos notes "
+                         "dictées ; chaque case proposée cite vos notes.")))
     enregistrer(Competence(
         code=CODE_REDACTION, libelle="Proposer les textes du compte rendu",
         preparer=preparer_redaction, interpreter=interpreter_redaction,
-        accepter=accepter_redaction, exemple=exemple_redaction))
+        accepter=accepter_redaction, exemple=exemple_redaction,
+        titre_objet=titre_bilan, url_objet=url_bilan, presentation="propre",
+        description=("Propose les commentaires, la conclusion et le projet thérapeutique "
+                     "à partir des cases cochées ; vous les relisez un par un.")))

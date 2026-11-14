@@ -375,24 +375,9 @@ def oublier_propositions(bilan: Bilan, utilisateur) -> None:
     réapparaît si le compte rendu est rouvert plus tard)."""
     try:
         from apps.assistant import services as assistant
-        from apps.assistant.models import (
-            STATUTS_OUVERTS,
-            DemandeIA,
-            Proposition,
-            StatutProposition,
-        )
     except ImportError:  # pragma: no cover - assistant absent
         return
-    filtre = {"objet_type": Bilan._meta.label_lower, "objet_id": bilan.pk}
-    for demande in DemandeIA.objects.filter(statut__in=STATUTS_OUVERTS, **filtre):
-        try:
-            assistant.annuler(demande, utilisateur)
-        except ValidationError:
-            pass
-    # Le socle n'offre pas (encore) de service « périmer » : mise à jour directe, sans
-    # contenu au journal.
-    Proposition.objects.filter(statut=StatutProposition.PROPOSEE, **filtre).update(
-        statut=StatutProposition.PERIMEE, decidee_le=horloge.maintenant())
+    assistant.perimer(bilan, utilisateur=utilisateur)
 
 
 def modifier_cotation(bilan: Bilan, utilisateur, *, nomenclature: Nomenclature | None = None,

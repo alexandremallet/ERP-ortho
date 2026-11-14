@@ -73,16 +73,25 @@ def _donnees(bilan):
     return BilanDeglutition.objects.get(bilan=bilan).donnees
 
 
+# Passage présent dans toutes les notes fictives de ce fichier : la citation par défaut.
+CITATION = "assise au fauteuil"
+
+
 def _vide(bloc_code, **valeurs):
-    """Réponse conforme au schéma du bloc : tout vide sauf `valeurs`."""
+    """Réponse conforme au schéma du bloc : tout vide sauf `valeurs`.
+
+    Chaque rubrique remplie cite les notes (`CITATION` par défaut, ou `mots={…}`) : une
+    case sans citation vraie n'est jamais proposée."""
     bloc = _bloc(bloc_code)
     rubriques = {r.code: ia.valeur_vide(r) for r in ia.rubriques_dictee(bloc)}
-    mots = valeurs.pop("mots", {})
+    donnes = valeurs.pop("mots", {})
+    mots = {code: None for code in rubriques}
+    mots.update({code: CITATION for code in valeurs if code in rubriques})
+    mots.update(donnes)
     rubriques.update(valeurs)
-    reponse = {"rubriques": rubriques}
-    if mots:
-        reponse["mots"] = mots
-    assert valider_schema(reponse, ia.schema_reponse(bloc)) == []
+    reponse = {"mots": mots, "rubriques": rubriques}
+    if set(rubriques) == {r.code for r in ia.rubriques_dictee(bloc)}:
+        assert valider_schema(reponse, ia.schema_reponse(bloc)) == []
     return reponse
 
 
@@ -157,9 +166,9 @@ def test_taille_des_consignes_par_bloc():
         bloc = _bloc(code)
         systeme, message = ia.consigne(bloc, "")
         tailles[code] = len(systeme) + len(ia.description_bloc(bloc))
-        assert tailles[code] <= 1200, (code, tailles[code])
-        assert 150 <= ia.jetons_max(bloc) <= 500
-    assert len(ia.SYSTEME_DICTEE) <= 320
+        assert tailles[code] <= 1400, (code, tailles[code])
+        assert 150 <= ia.jetons_max(bloc) <= 900
+    assert len(ia.SYSTEME_DICTEE) <= 600
     # Même consigne système pour tous les blocs, notes en tête du message : le serveur
     # réutilise ce début déjà lu.
     messages = [ia.consigne(_bloc(c), NOTES)[1] for c in ia.BLOCS_DICTEE]
@@ -342,7 +351,45 @@ def test_les_mots_des_notes_ne_s_affichent_que_s_ils_y_sont(brouillon):
                                                      reponse)}
     assert projets["installation"].explication == "Dans vos notes : « assise au fauteuil »"
     assert projets["installation"].valeur_affichee == "Assis au fauteuil"
-    assert projets["vigilance"].explication == ""  # citation absente des notes : écartée
+    assert "vigilance" not in projets  # citation absente des notes : la case est écartée
+
+
+@pytest.mark.parametrize("citation, attendu", [
+    ("assise au fauteuil", "assise au fauteuil"),
+    ("« Assise au fauteuil. »", "Assise au fauteuil."),                  # ponctuation, casse
+    # Deux passages qui se suivent dans les notes : la citation entière est trouvée.
+    ("vigilance normale / toux aux liquides", "vigilance normale / toux aux liquides"),
+    ("toux aux liquides / assise au fauteuil", "toux aux liquides … assise au fauteuil"),
+    ("vigilance normale, très éveillée, toux aux liquides",                # un morceau inventé
+     "vigilance normale … toux aux liquides"),
+    ("très éveillée", ""), ("fauteuil", "fauteuil"), ("", ""), (None, ""),
+    ("sise au fauteu", ""),                                                # pas des mots entiers
+    ("normale", "normale"), ("éveillée, normale", ""),                    # morceau d'un seul mot
+])
+def test_citation_verifiee_mot_pour_mot(citation, attendu):
+    assert ia.mots_dans_notes(citation, NOTES) == attendu
+
+
+def test_sans_citation_des_notes_rien_n_est_propose(brouillon):
+    """Constat sur le vrai modèle (14/11/2026) : sans rien dans les notes, il cochait tout.
+    Une case sans citation, ou dont la citation n'est pas dans les notes, est écartée."""
+    bilan = Bilan.objects.get(pk=brouillon.pk)
+    tout = ["tonicite", "amplitude", "precision", "vitesse"]
+    bloc = _bloc("motricite_bucco_faciale")
+    for mots in ({}, {"motricite_levres": None, "motricite_langue": ""},
+                 {"motricite_levres": "lèvres hypotoniques", "motricite_langue": "langue lente"}):
+        reponse = _vide("motricite_bucco_faciale", motricite_levres=tout, motricite_langue=tout,
+                        mots={"motricite_levres": None, "motricite_langue": None, **mots})
+        assert ia.projets_dictee(bilan, bloc, reponse) == []
+
+
+def test_correcte_ne_coche_aucune_difficulte(brouillon):
+    """Le vrai modèle a rendu « correcte » avec une difficulté cochée : on garde « correcte »."""
+    bilan = Bilan.objects.get(pk=brouillon.pk)
+    reponse = _vide("observations_repas", deglutition_solides={
+        "etat": "correcte", "choix": ["deglutitions_multiples"]})
+    (projet,) = ia.projets_dictee(bilan, _bloc("observations_repas"), reponse)
+    assert projet.valeur == {"etat": "correcte", "choix": []}
 
 
 def test_la_cotation_n_est_jamais_proposee(brouillon, utilisateur, allume):  # noqa: F811
