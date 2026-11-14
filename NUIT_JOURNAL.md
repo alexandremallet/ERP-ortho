@@ -2,12 +2,12 @@
 
 ## Au réveil — 14/11/2026
 
-- **Fait** : l'assistant (ton modèle Gemma) est branché partout où il aide — ordonnance photographiée, compte rendu dicté, e-mail de demande, photo d'agenda, relevé bancaire, fiche contact, question dans la recherche, reformulation des messages — avec un écran unique **À vérifier**. Tes réponses du 14/11 sont appliquées (20 €, notaire, dimanche, pas d'accès direct). Les sept améliorations A à G sont livrées. 19 commits sur `nuit-2026-11-14`, rien n'est poussé.
-- **Tests** : suite complète sur l'état final, 3419 réussis, 1 sauté, 1 échec attendu ; 2 échecs corrigés et relancés seuls. Une dernière suite de contrôle tournait à la fin de la session : son résultat est noté dans le déroulé plus bas.
+- **Fait** : l'assistant (ton modèle Gemma) est branché partout où il aide — ordonnance photographiée, compte rendu dicté, e-mail de demande, photo d'agenda, relevé bancaire, fiche contact, question dans la recherche, reformulation des messages — avec un écran unique **À vérifier**. Tes réponses du 14/11 sont appliquées (20 €, notaire, dimanche, pas d'accès direct). Les sept améliorations A à G sont livrées. 21 commits sur `nuit-2026-11-14`, rien n'est poussé.
+- **Tests** : suite complète de contrôle sur l'état enregistré — 3421 réussis, 1 sauté, 1 échec attendu, aucun échec. Un dernier correctif d'une ligne (lien de l'écran « À vérifier ») a été vérifié sur les tests concernés (452 réussis).
 - **Essais réels sur Gemma, données inventées** : sept compétences sur neuf essayées et justes après réglages ; la photo d'agenda et les textes proposés du compte rendu n'ont pas été essayés sur le vrai modèle.
 - **Ce qu'il faut savoir** : ton modèle est lent (3 minutes par ordonnance, jusqu'à 15 pour un compte rendu) : il travaille en arrière-plan. Sans garde-fou il invente ; chaque proposition doit donc citer sa source, et le logiciel écarte le reste. Il est **éteint par défaut** : il s'allume dans Plus → Assistant.
 - **Sauvegarde d'avant** : repère git `avant-ia-2026-11-14` et `C:\Temp\ortho-sauvegardes\ERP-avant-IA-2026-11-14.bundle`.
-- **Démonstration** : `http://127.0.0.1:8791` sur ce poste, jeu fictif, assistant allumé avec sept demandes inventées en cours de traitement.
+- **Démonstration** : `http://127.0.0.1:8791` sur ce poste, jeu fictif, assistant allumé ; il a traité sept demandes inventées et 34 propositions attendent dans « À vérifier ».
 - **Restant** : `docs/BRIEF.md` resynchronisé (révision 51) attend ton accord pour être commité ; interrupteur des vrais e-mails sur la Surface (question 11) ; points de sécurité R1 à R16 ; bouton « Quitter ».
 - **Décisions provisoires** : 25 lignes par photo d'agenda ; l'assistant remplace une case déjà cochée ; ordonnance sans zones → « Hors ALD » proposé ; conservation 30 jours. Toutes sont dans les questions.
 - **Questions qui t'attendent** : 12 dans `QUESTIONS_MATIN.md` (4, 15 à 25), plus 4 en suspens à ta demande. Les plus utiles : 16 (sauvegarde en clair), 20 à 23 (assistant).
@@ -67,9 +67,11 @@ prend de 1 à 30 secondes. Conséquence : l'assistant travaille en arrière-plan
 | Assistant : écran unique « À vérifier », pastille du menu, conservation limitée | Fait, commité | 3139 réussis |
 | Assistant : demandes de bilan depuis un e-mail collé, photo de l'agenda | Fait, commité | deux essais réels de l'e-mail ; la photo d'agenda n'a pas été essayée sur le vrai modèle |
 | Assistant : lignes du relevé bancaire, fiche contact depuis un texte collé | Fait, commité | 3232 réussis ; un essai réel de chaque |
-| Recherche unique et question à l'assistant | Livré | essai réel ; suite finale en cours |
-| Messages : éditeur avec aperçu en direct, reformulation par l'assistant | Livré | essai réel ; suite finale en cours |
-| Bulles « ? » posées dans 38 écrans | Livré | suite finale en cours |
+| Recherche unique et question à l'assistant | Fait, commité | essai réel ; suite de contrôle : 3421 réussis |
+| Messages : éditeur avec aperçu en direct, reformulation par l'assistant | Fait, commité | essai réel ; suite de contrôle : 3421 réussis |
+| Bulles « ? » posées dans 38 écrans | Fait, commité | suite de contrôle : 3421 réussis |
+| Démonstration relancée sur le code final, assistant allumé | Fait | sept demandes inventées traitées par Gemma en 17 minutes, 34 propositions à vérifier ; écrans vus en 1440 × 960 et 960 × 1440, aucun débordement |
+| Lien « Ouvrir » des demandes lues dans un e-mail (menait à un fragment sans mise en forme) | Corrigé, commité | vu sur la démonstration ; 452 tests relancés |
 
 **Essais réels sur Gemma (tout est fictif)**
 
