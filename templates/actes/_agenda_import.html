@@ -1,0 +1,30 @@
+{% comment %}
+  « Photographier ou importer une page de l'agenda » (assistant allumé seulement). La photo
+  est rangée comme document de l'application, puis lue par l'assistant ; rien n'est créé
+  sans validation ligne par ligne. Contexte : agenda (vues_assistant.contexte_import_agenda),
+  retour (« visites » pour revenir à l'écran des visites en cas d'erreur).
+{% endcomment %}
+{% load static %}
+<script src="{% static 'js/actes_assistant.js' %}" defer></script>
+<section class="assistant-bloc agenda-import" id="agenda" aria-labelledby="agenda-titre">
+  <h2 id="agenda-titre" class="assistant-titre">Lire une page de l'agenda papier</h2>
+  <p class="aide">Photographiez la page de l'agenda (ou choisissez une photo) : l'assistant propose les visites qu'il y lit, et vous vérifiez chaque ligne avant de les créer. L'agenda papier reste la référence : aucun horaire n'est imposé.</p>
+  <form method="post" enctype="multipart/form-data" action="{% url 'actes:agenda' %}" class="agenda-formulaire">
+    {% csrf_token %}{% if retour %}<input type="hidden" name="retour" value="{{ retour }}">{% endif %}
+    <label class="bouton bouton-principal bouton-grand agenda-choisir" for="agenda-photo">Photographier ou importer une page de l'agenda</label>
+    <input type="file" id="agenda-photo" name="photo" accept="image/*" capture="environment" class="agenda-fichier" data-envoi-auto>
+    <button type="submit" class="bouton">Envoyer la photo à l'assistant</button>
+  </form>
+  {% if agenda.pages %}
+    <h3 class="agenda-pages-titre">Pages d'agenda lues récemment</h3>
+    <ul class="liste-simple agenda-pages">
+      {% for page in agenda.pages %}
+        <li><a href="{% url 'actes:agenda_page' page.document_id %}">Photo du {{ page.demande.cree_le|date:"d/m/Y à H:i" }}</a>
+          {% if page.demande.ouverte %}<span class="badge badge-attente">{{ page.demande.etat_texte }}</span>
+          {% elif page.demande.statut == "echec" %}<span class="badge badge-alerte">lecture impossible</span>
+          {% elif page.a_verifier %}<span class="badge badge-attention">{{ page.a_verifier }} ligne{{ page.a_verifier|pluralize }} à vérifier</span>
+          {% else %}<span class="badge badge-ok">vérifiée</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</section>

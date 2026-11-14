@@ -1,0 +1,20 @@
+{% comment %}
+  « Coller un e-mail reçu » (écran des demandes, assistant allumé seulement) : l'assistant
+  prépare une demande par patient ; rien n'est créé sans « Créer la demande » ou « Tout
+  créer ». Contexte : a (apps/actes/vues_assistant.contexte_email).
+{% endcomment %}
+{% load static %}
+<script src="{% static 'js/actes_assistant.js' %}" defer></script>
+<section class="assistant-bloc assistant-email" id="assistant-email" aria-labelledby="assistant-email-titre">
+  <h2 id="assistant-email-titre" class="assistant-titre">Coller un e-mail reçu</h2>
+  <form method="post" action="{% url 'actes:assistant_email_lire' %}" class="assistant-email-formulaire">
+    {% csrf_token %}
+    <label class="libelle" for="assistant-email-texte">Texte de l'e-mail</label>
+    <p class="aide" id="assistant-email-aide">Collez ici le texte de l'e-mail de l'établissement ou de la famille. L'assistant prépare une demande par patient ; vous vérifiez.</p>
+    <textarea id="assistant-email-texte" name="texte" rows="6" maxlength="{{ a.longueur_max }}" aria-describedby="assistant-email-aide" placeholder="Bonjour, pourriez-vous passer pour un bilan…"></textarea>
+    <div class="assistant-ligne-boutons">
+      <button type="submit" class="bouton bouton-principal bouton-grand">Préparer les demandes avec l'assistant</button>
+    </div>
+  </form>
+  {% include "actes/_assistant_email_suivi.html" %}
+</section>

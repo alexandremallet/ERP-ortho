@@ -430,3 +430,185 @@ def test_ma_journee_trois_interrupteurs_au_doigt(nouvelle_page, url, taille):
     lien = page.locator(f"#carte-acte-{acte.pk} a.interrupteur-ordonnance")
     expect(lien).to_have_attribute("data-coche", "oui")
     expect(lien).to_have_attribute("href", f"/ordonnances/{ordonnance.pk}/")
+
+
+# =============================================================================================
+# Assistant (décision D60) : e-mail collé → demandes ; photo de l'agenda → visites.
+# Réponses simulées (aucun réseau) ; le travailleur de l'assistant est appelé par le test.
+# =============================================================================================
+
+
+def _cibles_trop_petites_dans(page, selecteur: str) -> list[str]:
+    from . import tactile
+
+    script = tactile._MESURE.replace(
+        "document.querySelectorAll(selecteur)",
+        f"document.querySelector({selecteur!r}).querySelectorAll(selecteur)")
+    return page.evaluate(script, 44)
+
+
+def _sans_debordement(page, selecteur: str) -> None:
+    assert page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth") <= 0
+    assert page.evaluate(
+        f"() => {{ const z = document.querySelector({selecteur!r});"
+        " return z.scrollWidth - z.clientWidth; }") <= 0
+
+
+def _lieu_le_plus_peuple():
+    from django.db.models import Count
+
+    from apps.referentiels.models import Lieu, TypeLieu
+
+    return (Lieu.objects.filter(archive_le__isnull=True).exclude(type=TypeLieu.DOMICILE)
+            .annotate(n=Count("patients")).order_by("-n", "pk").first())
+
+
+def _orientation() -> str:
+    from .conftest import HAUTEUR, LARGEUR
+
+    return "paysage" if LARGEUR > HAUTEUR else "portrait"
+
+
+def test_assistant_prepare_les_demandes_depuis_un_email(page, url):
+    from apps.actes import ia
+    from apps.actes.models import CanalDemande, Demande
+    from apps.assistant import essais
+    from apps.assistant import services as assistant
+    from apps.referentiels.models import Patient
+
+    essais.allumer()
+    lieu = _lieu_le_plus_peuple()
+    patients = list(Patient.objects.filter(lieu_de_vie=lieu, archive_le__isnull=True)
+                    .order_by("nom", "prenom")[:3])
+    assert len(patients) == 3
+    noms = " et ".join(f"{p.nom.upper()} {p.prenom}" for p in patients)
+    email = (f"Bonjour, ici l'infirmière coordinatrice de {lieu.nom_affichage}. Pourriez-vous "
+             f"passer pour un bilan de déglutition pour {noms} ? Merci. (e-mail fictif)")
+    avant = Demande.objects.count()
+
+    page.goto(url("/actes/demandes/"))
+    bloc = page.locator("#assistant-email")
+    expect(bloc.get_by_text("L'assistant prépare une demande par patient ; vous vérifiez.")
+           ).to_be_visible()
+    bloc.get_by_label("Texte de l'e-mail").fill(email)
+    with page.expect_navigation():
+        bloc.get_by_role("button", name="Préparer les demandes avec l'assistant").tap()
+    expect(page.locator("#assistant-email-suivi .assistant-sablier")).to_have_count(1)
+    assert Demande.objects.count() == avant
+
+    reponse = {"demandeur": None, "fonction": "infirmière coordinatrice",
+               "etablissement": lieu.nom_affichage,
+               "patients": [{"nom": p.nom.upper(), "prenom": p.prenom, "naissance": None}
+                            for p in patients],
+               "motif": "bilan de déglutition", "date_email": None,
+               "ordonnance_jointe": "non_dit"}
+    with essais.reponses_simulees({ia.CODE_EMAIL: reponse}):
+        assert assistant.traiter_file() == 1
+    cartes = page.locator("#assistant-email-suivi .assistant-carte")
+    expect(cartes).to_have_count(3, timeout=15_000)  # le suivi se rafraîchit seul
+    expect(cartes.first).to_contain_text(str(lieu))
+    expect(cartes.first).to_contain_text("Dans l'e-mail")
+    assert Demande.objects.count() == avant  # rien n'est créé avant le geste
+    _sans_debordement(page, "#detail")
+    assert _cibles_trop_petites_dans(page, "#assistant-email") == []
+    RACINE_SORTIES.mkdir(exist_ok=True)
+    bloc.screenshot(path=str(RACINE_SORTIES / f"assistant-email-cartes-{_orientation()}.png"))
+
+    # « Corriger » ouvre les champs pré-remplis.
+    cartes.first.locator("summary", has_text="Corriger").tap()
+    expect(cartes.first.locator("select[name=lieu]")).to_have_value(str(lieu.pk))
+    assert _cibles_trop_petites_dans(page, "#assistant-email") == []
+
+    # Une demande créée : enchaîne sur son écran habituel.
+    with page.expect_navigation():
+        cartes.nth(1).get_by_role("button", name="Créer la demande", exact=True).tap()
+    expect(page).to_have_url(re.compile(r"/actes/demandes/\d+/$"))
+    assert Demande.objects.count() == avant + 1
+
+    # « Tout créer » pour les deux autres.
+    page.goto(url("/actes/demandes/"))
+    expect(cartes).to_have_count(2)
+    with page.expect_navigation():
+        page.get_by_role("button", name=re.compile("Tout créer")).tap()
+    expect(cartes).to_have_count(0)
+    assert Demande.objects.count() == avant + 3
+    nouvelles = list(Demande.objects.order_by("-pk")[:3])
+    assert {d.patient_id for d in nouvelles} == {p.pk for p in patients}
+    assert {d.canal for d in nouvelles} == {CanalDemande.EMAIL}
+
+
+def test_assistant_lit_une_page_de_l_agenda(page, url):
+    from apps.actes import ia
+    from apps.actes.models import Acte, Visite
+    from apps.assistant import essais
+    from apps.assistant import services as assistant
+    from apps.assistant.images import reducteur_impose
+    from apps.referentiels.models import Lieu, Patient
+    from connecteurs.ia import ImageIA
+
+    essais.allumer()
+    tilleuls = Lieu.objects.get(nom_affichage=LIEU)
+    quatre_vents = Lieu.objects.get(nom_simple="Quatre Vents")
+    clos = Lieu.objects.get(nom_simple="Clos Imaginaire")
+    demain = date(2026, 11, 13)
+    assert not Visite.objects.filter(date=demain, lieu=quatre_vents).exists()
+    assert not Visite.objects.filter(date=date(2026, 11, 19), lieu=tilleuls).exists()
+    avant = (Visite.objects.count(), Acte.objects.count(), Patient.objects.count())
+
+    page.goto(url("/actes/visites/"))
+    bloc = page.locator("#agenda")
+    expect(bloc.get_by_text("Photographier ou importer une page de l'agenda")).to_be_visible()
+    assert bloc.locator("input[type=file]").get_attribute("capture") == "environment"
+    with page.expect_navigation():
+        bloc.locator("input[type=file]").set_input_files(
+            {"name": "agenda.png", "mimeType": "image/png", "buffer": png_fictif(1200, 900)})
+    expect(page).to_have_url(re.compile(r"/actes/agenda/\d+/$"))
+    expect(page.locator(".agenda-image img")).to_be_visible()
+
+    reponse = {"lignes": [
+        {"date": "jeudi 19 novembre", "lieu": LIEU, "heure": "9h30", "texte": "Tilleuls bilans",
+         "barree": False},
+        {"date": "demain", "lieu": "Quatre Vents", "heure": None, "texte": "Quatre Vents",
+         "barree": False},
+        {"date": "20/11", "lieu": "Lac imaginaire", "heure": None, "texte": "Lac ?",
+         "barree": False},
+        {"date": "21/11", "lieu": "Sources", "heure": None, "texte": "Sources", "barree": True},
+    ]}
+    with reducteur_impose(lambda contenu, mime, cote: ImageIA(contenu, mime)):
+        with essais.reponses_simulees({ia.CODE_AGENDA: reponse}):
+            assert assistant.traiter_file() == 1
+    lignes = page.locator("#agenda-tableau tr.ligne-agenda")
+    expect(lignes).to_have_count(3, timeout=15_000)  # la ligne barrée est écartée
+    cases = page.locator("#agenda-tableau input[name=creer]")
+    expect(cases.nth(0)).to_be_checked()          # lieu exact, date complète à venir
+    expect(cases.nth(1)).not_to_be_checked()      # « demain » : à vérifier
+    expect(cases.nth(2)).not_to_be_checked()      # lieu inconnu
+    expect(lignes.nth(0)).to_contain_text("9h30")
+
+    # Recherche d'un lieu dans la troisième ligne : la liste choisit le premier trouvé.
+    lignes.nth(2).locator("input[type=search]").fill("clos")
+    expect(lignes.nth(2).locator("select")).to_have_value(str(clos.pk))
+
+    _sans_debordement(page, "#detail")
+    assert _cibles_trop_petites_dans(page, "#agenda-tableau") == []
+    RACINE_SORTIES.mkdir(exist_ok=True)
+    page.screenshot(path=str(RACINE_SORTIES / f"assistant-agenda-tableau-{_orientation()}.png"),
+                    full_page=True)
+
+    # On décoche la première, on coche la deuxième : seule la visite cochée est créée.
+    cases.nth(0).locator("xpath=ancestor::label[1]").tap()
+    cases.nth(1).locator("xpath=ancestor::label[1]").tap()
+    expect(cases.nth(0)).not_to_be_checked()
+    expect(cases.nth(1)).to_be_checked()
+    with page.expect_navigation():
+        page.get_by_role("button", name="Créer les visites cochées").tap()
+    assert Visite.objects.filter(date=demain, lieu=quatre_vents).count() == 1
+    assert not Visite.objects.filter(date=date(2026, 11, 19), lieu=tilleuls).exists()
+    assert (Visite.objects.count(), Acte.objects.count(), Patient.objects.count()) == (
+        avant[0] + 1, avant[1], avant[2])
+    expect(page.locator("#agenda-tableau")).to_contain_text("visite créée")
+
+    # Portrait : rien ne déborde.
+    page.set_viewport_size({"width": 960, "height": 1440})
+    _sans_debordement(page, "#detail")
+    assert _cibles_trop_petites_dans(page, "#agenda-tableau") == []

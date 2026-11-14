@@ -114,10 +114,13 @@ def _page_visites(request, form_visite, status=200):
             annee, mois = filtre.cleaned_data["mois"]
             qs = qs.filter(date__year=annee, date__month=mois)
     page = Paginator(qs, VISITES_PAR_PAGE).get_page(request.GET.get("page"))
+    from .vues_assistant import contexte_import_agenda
+
     return render(
         request,
         "actes/visites.html",
-        {"page": page, "filtre": filtre, "form_visite": form_visite},
+        {"page": page, "filtre": filtre, "form_visite": form_visite,
+         "agenda": contexte_import_agenda()},
         status=status,
     )
 
@@ -619,6 +622,9 @@ def demandes(request):
             groupe["form_id"] = f"planifier-{groupe['lieu'].pk if groupe['lieu'] else 'sans-lieu'}"
         contexte["groupes"] = ordonnes
         contexte["seuil"] = seuil
+        from .vues_assistant import contexte_email
+
+        contexte["a"] = contexte_email()
     else:
         ordre = ("-visite__date", "-pk") if onglet != StatutDemande.ANNULEE else ("-annulee_le", "-pk")
         qs = _demandes_base().filter(statut=onglet).order_by(*ordre)

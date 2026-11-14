@@ -1,0 +1,48 @@
+{% comment %}
+  Suivi des e-mails confiés à l'assistant et cartes des demandes préparées. Se rafraîchit
+  toutes les 3 s tant qu'un e-mail est en lecture. Contexte : a (contexte_email).
+{% endcomment %}
+<div id="assistant-email-suivi" class="assistant-suivi"
+     {% if a.en_cours %}hx-get="{% url 'actes:assistant_email' %}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}
+     aria-live="polite">
+  {% if a.message %}<p class="assistant-message">{{ a.message }}</p>{% endif %}
+
+  {% for d in a.ouvertes %}
+    <div class="assistant-etat assistant-email-etat">
+      <span class="assistant-sablier" aria-hidden="true"></span>
+      <span>E-mail collé le {{ d.cree_le|date:"d/m à H:i" }} : {{ d.etat_texte }}</span>
+      <form method="post" action="{% url 'actes:assistant_abandonner' d.pk %}">{% csrf_token %}
+        <button type="submit" class="bouton">Laisser tomber</button></form>
+    </div>
+  {% endfor %}
+  {% if a.en_cours %}<p class="aide">{{ a.patience }}</p>{% endif %}
+
+  {% for d in a.echecs %}
+    <div class="assistant-etat assistant-etat-echec">
+      <span>L'assistant n'a pas pu lire l'e-mail collé le {{ d.cree_le|date:"d/m à H:i" }}{% if d.message_erreur %} : {{ d.message_erreur }}{% endif %}</span>
+      <form method="post" action="{% url 'actes:assistant_relancer' d.pk %}">{% csrf_token %}
+        <button type="submit" class="bouton">Réessayer</button></form>
+      <form method="post" action="{% url 'actes:assistant_abandonner' d.pk %}">{% csrf_token %}
+        <button type="submit" class="bouton">Laisser tomber</button></form>
+    </div>
+  {% endfor %}
+
+  {% if a.vide %}
+    <p class="assistant-message assistant-email-vide">L'assistant n'a trouvé aucune demande de bilan dans l'e-mail collé le {{ a.vide.cree_le|date:"d/m à H:i" }} : rien n'est proposé.</p>
+  {% endif %}
+
+  {% if a.cartes %}
+    <h3 class="assistant-email-sous-titre">Demandes préparées par l'assistant <span class="compteur">{{ a.cartes|length }}</span></h3>
+    <p class="aide">Vérifiez chaque demande : rien n'est créé tant que vous n'avez pas touché « Créer la demande ».</p>
+    <div class="assistant-cartes">
+      {% for c in a.cartes %}{% include "actes/_assistant_email_carte.html" %}{% endfor %}
+    </div>
+    {% if a.cartes|length > 1 %}
+      <div class="assistant-ligne-boutons">
+        <button type="button" class="bouton bouton-principal bouton-grand"
+                hx-post="{% url 'actes:assistant_email_tout_creer' %}"
+                hx-target="#assistant-email-suivi" hx-swap="outerHTML">Tout créer ({{ a.cartes|length }} demandes)</button>
+      </div>
+    {% endif %}
+  {% endif %}
+</div>

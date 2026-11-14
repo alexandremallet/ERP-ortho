@@ -343,3 +343,85 @@ form.en-ligne { margin: 0; display: inline-flex; }
 @media (max-width: 1023px) {
   .journee-visites { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ===========================================================================================
+   Assistant des demandes et des visites (apps/actes/vues_assistant.py) : e-mail collé →
+   cartes des demandes préparées ; photo de l'agenda → tableau de validation ligne par ligne.
+   Cibles tactiles ≥ 44 px ; rien ne déborde en 1440 × 960 ni en 960 × 1440.
+   ========================================================================================= */
+
+.assistant-email, .agenda-import { min-width: 0; }
+.assistant-email-formulaire { display: grid; gap: 8px; margin-bottom: var(--espace); }
+.assistant-email-formulaire textarea { width: 100%; box-sizing: border-box; min-height: 9em;
+  font: inherit; padding: 10px 12px; resize: vertical; }
+.assistant-email-formulaire .aide { margin: 0; }
+.assistant-email-sous-titre { margin: var(--espace) 0 4px; font-size: 1.05rem; }
+.assistant-etat form { margin: 0; }
+.assistant-etat { flex-wrap: wrap; }
+.assistant-etat .bouton, .assistant-suivi .bouton, .agenda-tableau .bouton,
+.agenda-import .bouton { min-height: var(--cible); }
+
+.assistant-cartes { display: grid; gap: var(--espace); margin: 8px 0 var(--espace);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); align-items: start; }
+.assistant-carte { min-width: 0; padding: 12px 14px; border-radius: var(--rayon);
+  background: var(--surface); border: 1px solid var(--bord); display: grid; gap: 8px; }
+.assistant-carte-titre { margin: 0; font-size: 1.15rem; display: flex; flex-wrap: wrap;
+  align-items: center; gap: 4px 10px; overflow-wrap: anywhere; }
+.assistant-carte-faits { margin: 0; display: grid; gap: 4px 12px;
+  grid-template-columns: max-content minmax(0, 1fr); }
+.assistant-carte-faits > div { display: contents; }
+.assistant-carte-faits dt { color: var(--texte-doux); font-size: 0.85rem; padding-top: 2px; }
+.assistant-carte-faits dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.assistant-carte .rappel, .assistant-carte .aide { margin: 0; }
+.assistant-carte .assistant-corriger form.assistant-correction { display: grid; gap: 8px;
+  align-items: stretch; }
+.assistant-correction .champ { margin: 0; min-width: 0; }
+.assistant-correction select, .assistant-correction input { width: 100%; box-sizing: border-box;
+  min-height: var(--cible); }
+.assistant-correction-ligne { display: grid; gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+
+.agenda-formulaire { display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-bottom: var(--espace); }
+.agenda-choisir { cursor: pointer; display: inline-flex; align-items: center; }
+.agenda-fichier { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.agenda-pages-titre { margin: var(--espace) 0 4px; font-size: 1rem; }
+.agenda-pages li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+
+/* Image et tableau côte à côte quand la place le permet, l'un sous l'autre sinon. */
+.agenda-verification { display: flex; flex-wrap: wrap; gap: var(--espace);
+  margin-top: var(--espace); align-items: flex-start; }
+.agenda-image { margin: 0; min-width: 0; flex: 1 1 260px; max-width: 420px; }
+.agenda-verification > .agenda-tableau { flex: 3 1 720px; }
+.tableau-agenda th:nth-child(2) { width: 30%; }
+.tableau-agenda th:nth-child(3) { width: 190px; }
+.tableau-agenda .badge { white-space: normal; }
+.agenda-image img { display: block; max-width: 100%; max-height: 80vh; height: auto;
+  border: 1px solid var(--bord); border-radius: var(--rayon); background: #fff; }
+.agenda-tableau { min-width: 0; }
+.tableau-agenda { width: 100%; table-layout: fixed; }
+.tableau-agenda th.colonne-case, .tableau-agenda td.colonne-case { width: 84px; text-align: center; }
+.tableau-agenda td { vertical-align: top; overflow-wrap: anywhere; }
+.agenda-lu strong, .agenda-lu .discret { display: block; }
+.agenda-date input, .agenda-lieu input, .agenda-lieu select { width: 100%; box-sizing: border-box;
+  min-height: var(--cible); margin-bottom: 4px; }
+.agenda-date .discret { display: block; }
+.ligne-agenda.ligne-close { opacity: 0.75; }
+.lien-badge { min-height: var(--cible); text-decoration: none; }
+.agenda-fermer { margin-top: 8px; }
+.bouton-agenda { min-height: 52px; }
+.agenda-case-texte { display: none; }
+
+@media (max-width: 1100px) {
+  .agenda-image { max-width: none; }
+  .agenda-image img { max-height: 50vh; }
+}
+@media (max-width: 1023px) {
+  .tableau-agenda, .tableau-agenda tbody, .tableau-agenda tr, .tableau-agenda td { display: block; width: 100%; box-sizing: border-box; }
+  .tableau-agenda thead { display: none; }
+  .tableau-agenda tr { border: 1px solid var(--bord); border-radius: var(--rayon); margin-bottom: 10px;
+    padding: 8px; }
+  .tableau-agenda th.colonne-case, .tableau-agenda td.colonne-case { width: 100%; text-align: left; }
+  .tableau-agenda .case-ligne { justify-content: flex-start; gap: 12px; }
+  .agenda-case-texte { display: inline; font-weight: 600; }
+}

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block titre %}Lire une page de l'agenda{% endblock %}
+{% block contenu %}
+  {% include "actes/_onglets.html" with actif="visites" %}
+  <h1>Lire une page de l'agenda papier</h1>
+  {% if agenda.disponible %}
+    {% include "actes/_agenda_import.html" %}
+  {% else %}
+    <p class="vide">L'assistant est éteint : les visites se créent à la main depuis l'écran <a href="{% url 'actes:visites' %}">Visites</a>. Il s'allume depuis l'écran Assistant.</p>
+  {% endif %}
+{% endblock %}

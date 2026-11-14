@@ -117,7 +117,10 @@ def test_les_ecrans_des_demandes_exigent_une_session(client, utilisateur, ehpad,
     ]
     from tests.actes.test_journee import NOMS_URL_JOURNEE
 
-    nouvelles = {m.name for m in urls_actes.urlpatterns} - URL_ANTERIEURES - NOMS_URL_JOURNEE
+    from tests.actes.test_ia import NOMS_URL_IA
+
+    nouvelles = ({m.name for m in urls_actes.urlpatterns} - URL_ANTERIEURES - NOMS_URL_JOURNEE
+                 - NOMS_URL_IA)
     verifiees = {u.rsplit("/actes/", 1)[-1] for _, u in adresses}
     assert len(nouvelles) == 15 and len(verifiees) >= 15  # chaque nouvelle URL est vérifiée ici
     for methode, url in adresses:

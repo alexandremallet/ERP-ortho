@@ -6,7 +6,7 @@ from datetime import date
 
 from django.urls import path, register_converter
 
-from . import journee, views
+from . import journee, views, vues_assistant
 
 app_name = "actes"
 
@@ -66,4 +66,24 @@ urlpatterns = [
          name="confirmer_annonce"),
     path("visites/<int:pk>/annonce/<int:envoi_pk>/annuler/", views.annuler_annonce,
          name="annuler_annonce"),
+    # Assistant (décision D60) : e-mail collé → demandes ; photo de l'agenda → visites.
+    path("demandes/assistant/", vues_assistant.assistant_email, name="assistant_email"),
+    path("demandes/assistant/lire/", vues_assistant.assistant_email_lire,
+         name="assistant_email_lire"),
+    path("demandes/assistant/<int:pk>/creer/", vues_assistant.assistant_email_creer,
+         name="assistant_email_creer"),
+    path("demandes/assistant/<int:pk>/ignorer/", vues_assistant.assistant_email_ignorer,
+         name="assistant_email_ignorer"),
+    path("demandes/assistant/tout-creer/", vues_assistant.assistant_email_tout_creer,
+         name="assistant_email_tout_creer"),
+    path("agenda/", vues_assistant.agenda, name="agenda"),
+    path("agenda/<int:pk>/", vues_assistant.agenda_page, name="agenda_page"),
+    path("agenda/<int:pk>/tableau/", vues_assistant.agenda_tableau, name="agenda_tableau"),
+    path("agenda/<int:pk>/image/", vues_assistant.agenda_image, name="agenda_image"),
+    path("agenda/<int:pk>/creer/", vues_assistant.agenda_creer, name="agenda_creer"),
+    path("agenda/<int:pk>/fermer/", vues_assistant.agenda_fermer, name="agenda_fermer"),
+    path("assistant/<int:pk>/relancer/", vues_assistant.assistant_relancer,
+         name="assistant_relancer"),
+    path("assistant/<int:pk>/abandonner/", vues_assistant.assistant_abandonner,
+         name="assistant_abandonner"),
 ]

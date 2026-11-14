@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% load static %}
+{% comment %}Vérification d'une page d'agenda lue par l'assistant : la photo à côté du tableau
+   de validation ligne par ligne. Contexte : a (vues_assistant.contexte_agenda).{% endcomment %}
+{% block titre %}Page d'agenda{% endblock %}
+{% block contenu %}
+  {% include "actes/_onglets.html" with actif="visites" %}
+  <script src="{% static 'js/actes_assistant.js' %}" defer></script>
+  <div class="entete-visites">
+    <h1>Page d'agenda photographiée le {{ a.demande.cree_le|date:"d/m/Y à H:i" }}</h1>
+    <a class="bouton" href="{% url 'actes:agenda' %}">Lire une autre page</a>
+  </div>
+  <div class="agenda-verification">
+    <figure class="agenda-image">
+      <a href="{% url 'actes:agenda_image' a.document_id %}" target="_blank" rel="noopener">
+        <img src="{% url 'actes:agenda_image' a.document_id %}" alt="Photo de la page d'agenda">
+      </a>
+      <figcaption class="discret">La page telle que photographiée : comparez avec chaque ligne. Touchez l'image pour l'agrandir.</figcaption>
+    </figure>
+    {% include "actes/_agenda_tableau.html" %}
+  </div>
+{% endblock %}

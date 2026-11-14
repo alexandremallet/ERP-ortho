@@ -35,6 +35,11 @@ class ActesConfig(AppConfig):
         from .models import Demande, ParametresDemandes, StatutDemande
 
         enregistrer_historique(demandes_du_patient)
+
+        # Assistant (décision D60) : e-mail collé → demandes ; photo de l'agenda → visites.
+        from . import ia
+
+        ia.brancher()
         enregistrer_modele(
             Demande,
             champs=("motif", "nomenclature_prevue", "date", "canal", "note",

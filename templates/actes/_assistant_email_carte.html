@@ -1,0 +1,91 @@
+{% comment %}Une demande préparée par l'assistant. Contexte : c (vues_assistant._carte).{% endcomment %}
+{% with p=c.p v=c.v f=c.f %}
+<article class="assistant-carte" id="carte-demande-{{ p.pk }}" data-proposition="{{ p.pk }}" aria-labelledby="carte-demande-{{ p.pk }}-titre">
+  <h4 class="assistant-carte-titre" id="carte-demande-{{ p.pk }}-titre">
+    {% if c.patient %}{{ c.patient.reference }}{% else %}{{ v.patient_lu }}{% endif %}
+    {% if v.patient_trouve == "lieu" or v.patient_trouve == "base" %}<span class="badge badge-ok">fiche trouvée</span>
+    {% elif v.patient_trouve == "ailleurs" and c.patient %}<span class="badge badge-attention">fiche enregistrée à {{ c.patient.lieu_de_vie }}</span>
+    {% elif v.patient_trouve == "plusieurs" %}<span class="badge badge-attention">plusieurs fiches possibles</span>
+    {% else %}<span class="badge badge-attention">à identifier</span>{% endif %}
+  </h4>
+  <dl class="assistant-carte-faits">
+    <div><dt>Lieu</dt><dd>
+      {% if c.lieu %}{{ c.lieu }}{% if v.domicile %} <span class="discret">(domicile du patient)</span>{% endif %}
+      {% elif v.lieu_a_choisir %}<span class="a-renseigner">Plusieurs lieux possibles : {% for l in c.candidats %}{{ l }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>
+      {% else %}<span class="a-renseigner">Lieu à préciser</span>{% if v.lieu_lu %} <span class="discret">(écrit : « {{ v.lieu_lu }} »)</span>{% endif %}{% endif %}
+    </dd></div>
+    <div><dt>Demandeur</dt><dd>
+      {% if c.demandeur %}{{ c.demandeur }} <span class="discret">{{ c.demandeur.get_type_display }}</span>
+      {% elif v.demandeur_lu %}{{ v.demandeur_lu }}{% if v.demandeur_fonction %} ({{ v.demandeur_fonction }}){% endif %} <span class="discret">— pas dans le logiciel : noté sur la demande</span>
+      {% else %}<span class="discret">—</span>{% endif %}
+    </dd></div>
+    <div><dt>Motif</dt><dd>{{ v.motif|default:"—" }}</dd></div>
+    <div><dt>Canal</dt><dd>E-mail</dd></div>
+    <div><dt>Date</dt><dd>{{ c.jour|date:"d/m/Y" }} <span class="discret">({{ v.date_explication }})</span></dd></div>
+    {% if v.patient_naissance %}<div><dt>Naissance</dt><dd>{{ v.patient_naissance }}</dd></div>{% endif %}
+  </dl>
+  {% if v.passage %}<p class="assistant-explication assistant-passage">Dans l'e-mail : « {{ v.passage }} »</p>{% endif %}
+  {% if c.doublon %}<p class="rappel assistant-doublon">Une demande est déjà ouverte pour ce patient depuis le {{ c.doublon.date|date:"d/m/Y" }} (<a href="{% url 'actes:demande' c.doublon.pk %}">l'ouvrir</a>). Vous pouvez quand même créer celle-ci.</p>{% endif %}
+  {% if v.ordonnance_jointe == "oui" %}<p class="aide">L'e-mail annonce une ordonnance jointe : vous pourrez la déposer sur la demande juste après.</p>{% endif %}
+  {% if c.erreurs %}<ul class="erreurs">{% for e in c.erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  <div class="assistant-ligne-boutons">
+    <button type="button" class="bouton bouton-principal"
+            hx-post="{% url 'actes:assistant_email_creer' p.pk %}"
+            hx-target="#assistant-email-suivi" hx-swap="outerHTML">Créer la demande</button>
+    <button type="button" class="bouton"
+            hx-post="{% url 'actes:assistant_email_ignorer' p.pk %}"
+            hx-target="#assistant-email-suivi" hx-swap="outerHTML">Ignorer</button>
+  </div>
+  <details class="assistant-corriger"{% if c.ouvert %} open{% endif %}>
+    <summary>Corriger</summary>
+    <form class="assistant-correction" hx-post="{% url 'actes:assistant_email_creer' p.pk %}"
+          hx-target="#assistant-email-suivi" hx-swap="outerHTML">
+      {% csrf_token %}<input type="hidden" name="corriger" value="1">
+      <div class="champ">
+        <label class="libelle" for="c{{ p.pk }}-lieu">Lieu</label>
+        <select id="c{{ p.pk }}-lieu" name="lieu">
+          <option value=""{% if c.lieu_vide_choisi %} selected{% endif %}>— lieu à préciser —</option>
+          {% for titre, options in c.options_lieu %}<optgroup label="{{ titre }}">{% for pk, libelle, choisi in options %}<option value="{{ pk }}"{% if choisi %} selected{% endif %}>{{ libelle }}</option>{% endfor %}</optgroup>{% endfor %}
+        </select>
+      </div>
+      <div class="champ">
+        <label class="libelle" for="c{{ p.pk }}-patient">Patient</label>
+        <select id="c{{ p.pk }}-patient" name="patient">
+          {% for valeur, libelle, choisi in c.options_patient %}<option value="{{ valeur }}"{% if choisi %} selected{% endif %}>{{ libelle }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="assistant-correction-ligne">
+        <div class="champ"><label class="libelle" for="c{{ p.pk }}-pnom">Nom du patient</label>
+          <input type="text" id="c{{ p.pk }}-pnom" name="patient_nom" value="{{ f.patient_nom|default:'' }}" maxlength="120"></div>
+        <div class="champ"><label class="libelle" for="c{{ p.pk }}-pprenom">Prénom</label>
+          <input type="text" id="c{{ p.pk }}-pprenom" name="patient_prenom" value="{{ f.patient_prenom|default:'' }}" maxlength="120"></div>
+        <div class="champ"><label class="libelle" for="c{{ p.pk }}-pnaissance">Naissance</label>
+          <input type="date" id="c{{ p.pk }}-pnaissance" name="patient_naissance" value="{{ f.patient_naissance|default:'' }}"></div>
+      </div>
+      <div class="champ">
+        <label class="libelle" for="c{{ p.pk }}-demandeur">Demandeur</label>
+        <select id="c{{ p.pk }}-demandeur" name="demandeur">
+          {% for valeur, libelle, choisi in c.options_demandeur %}<option value="{{ valeur }}"{% if choisi %} selected{% endif %}>{{ libelle }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="assistant-correction-ligne">
+        <div class="champ"><label class="libelle" for="c{{ p.pk }}-dnom">Nom du demandeur</label>
+          <input type="text" id="c{{ p.pk }}-dnom" name="demandeur_nom" value="{{ f.demandeur_nom|default:'' }}" maxlength="120"></div>
+        <div class="champ"><label class="libelle" for="c{{ p.pk }}-dprenom">Prénom</label>
+          <input type="text" id="c{{ p.pk }}-dprenom" name="demandeur_prenom" value="{{ f.demandeur_prenom|default:'' }}" maxlength="120"></div>
+        <div class="champ"><label class="libelle" for="c{{ p.pk }}-dtype">Fonction</label>
+          <select id="c{{ p.pk }}-dtype" name="demandeur_type">{% for valeur, libelle, choisi in c.options_type %}<option value="{{ valeur }}"{% if choisi %} selected{% endif %}>{{ libelle }}</option>{% endfor %}</select></div>
+      </div>
+      <div class="assistant-correction-ligne">
+        <div class="champ"><label class="libelle" for="c{{ p.pk }}-motif">Motif (court, sans détail médical)</label>
+          <input type="text" id="c{{ p.pk }}-motif" name="motif" value="{{ f.motif|default:'' }}" maxlength="120"></div>
+        <div class="champ"><label class="libelle" for="c{{ p.pk }}-date">Date de la demande</label>
+          <input type="date" id="c{{ p.pk }}-date" name="date" value="{{ f.date|default:'' }}"></div>
+      </div>
+      <div class="assistant-ligne-boutons">
+        <button type="submit" class="bouton bouton-principal">Créer la demande corrigée</button>
+      </div>
+    </form>
+  </details>
+</article>
+{% endwith %}

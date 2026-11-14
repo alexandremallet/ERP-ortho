@@ -28,6 +28,8 @@
     <p class="aide">Une seule visite par jour et par lieu : si elle existe déjà, elle s'ouvre. L'agenda papier reste la référence, aucun planning n'est imposé.</p>
   </section>
 
+  {% if agenda.disponible %}{% include "actes/_agenda_import.html" with retour="visites" %}{% endif %}
+
   <form method="get" class="filtre filtre-visites">
     <label class="libelle" for="{{ filtre.lieu.id_for_label }}">Lieu</label>{{ filtre.lieu }}
     <label class="libelle" for="{{ filtre.mois.id_for_label }}">Mois</label>{{ filtre.mois }}

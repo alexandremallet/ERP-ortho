@@ -97,7 +97,10 @@ def test_toutes_les_pages_exigent_une_session(client, utilisateur, creer_acte,  
 
     noms = {motif.name for motif in urls_actes.urlpatterns}
     assert NOMS_URL_DEMANDES <= noms and NOMS_URL_JOURNEE <= noms
-    assert len(adresses) == len(noms - NOMS_URL_DEMANDES - NOMS_URL_JOURNEE)
+    from tests.actes.test_ia import NOMS_URL_IA
+
+    assert NOMS_URL_IA <= noms
+    assert len(adresses) == len(noms - NOMS_URL_DEMANDES - NOMS_URL_JOURNEE - NOMS_URL_IA)
     for methode, url in adresses:
         reponse = getattr(client, methode)(url)
         assert reponse.status_code == 302, url

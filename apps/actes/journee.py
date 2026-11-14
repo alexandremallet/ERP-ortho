@@ -302,7 +302,15 @@ def _contexte_page(jour: date, fenetre=None) -> dict:
         "url_creer_visite": f"{reverse('actes:visites')}?{urlencode({'jour': jour.isoformat()})}",
         "blocs": blocs,
         "fenetre": fenetre,
+        # Bouton « Lire une page de l'agenda » : seulement si l'assistant est allumé (D60).
+        "assistant_agenda": _assistant_actif(),
     }
+
+
+def _assistant_actif() -> bool:
+    from apps.assistant import services as assistant
+
+    return assistant.actif()
 
 
 @require_GET

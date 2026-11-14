@@ -1,0 +1,90 @@
+{% comment %}
+  Tableau de validation, ligne par ligne, des visites lues sur une page d'agenda. Rafraîchi
+  toutes les 3 s tant que l'assistant lit la photo. Rien n'est créé sans « Créer les visites
+  cochées ». Contexte : a (vues_assistant.contexte_agenda).
+{% endcomment %}
+<div id="agenda-tableau" class="agenda-tableau"
+     {% if a.en_cours %}hx-get="{% url 'actes:agenda_tableau' a.document_id %}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}
+     aria-live="polite">
+  {% if a.message %}<p class="assistant-message">{{ a.message }}</p>{% endif %}
+  {% if a.en_cours %}
+    <div class="assistant-etat">
+      <span class="assistant-sablier" aria-hidden="true"></span>
+      <span>L'assistant lit la photo : {{ a.demande.etat_texte }}</span>
+    </div>
+    <p class="aide">{{ a.patience }}</p>
+    <form method="post" action="{% url 'actes:assistant_abandonner' a.demande.pk %}">{% csrf_token %}
+      <button type="submit" class="bouton">Laisser tomber</button></form>
+  {% elif a.echec %}
+    <div class="assistant-etat assistant-etat-echec">
+      <span>L'assistant n'a pas pu lire cette photo{% if a.demande.message_erreur %} : {{ a.demande.message_erreur }}{% endif %}</span>
+    </div>
+    <div class="assistant-ligne-boutons">
+      <form method="post" action="{% url 'actes:assistant_relancer' a.demande.pk %}">{% csrf_token %}
+        <button type="submit" class="bouton bouton-principal">Réessayer</button></form>
+      <form method="post" action="{% url 'actes:assistant_abandonner' a.demande.pk %}">{% csrf_token %}
+        <button type="submit" class="bouton">Laisser tomber</button></form>
+    </div>
+  {% elif a.demande.statut == "annulee" %}
+    <p class="vide">Lecture abandonnée : rien n'a été proposé.</p>
+  {% elif not a.lignes %}
+    <p class="vide">L'assistant n'a lu aucune visite sur cette page : rien n'est proposé. Les visites se créent aussi à la main depuis l'écran <a href="{% url 'actes:visites' %}">Visites</a>.</p>
+  {% else %}
+    <p class="aide">Comparez chaque ligne avec la photo, corrigez la date ou le lieu si besoin, puis cochez « Créer ». Une case est décochée quand la date ou le lieu est incertain. L'heure est seulement affichée : aucun horaire n'est enregistré.</p>
+    <form method="post" action="{% url 'actes:agenda_creer' a.document_id %}" id="agenda-formulaire">
+      {% csrf_token %}
+      <table class="tableau tableau-agenda">
+        <thead><tr><th class="colonne-case">Créer</th><th>Lu sur la page</th><th>Date</th><th>Lieu</th></tr></thead>
+        <tbody>
+          {% for l in a.lignes %}
+            <tr id="ligne-agenda-{{ l.p.pk }}" class="ligne-agenda{% if not l.ouverte %} ligne-close{% endif %}{% if l.doutes %} ligne-doute{% endif %}" data-proposition="{{ l.p.pk }}">
+              <td class="colonne-case">
+                {% if l.ouverte %}
+                  {% if l.existante %}<span class="badge badge-ok">déjà dans le logiciel</span>
+                  {% else %}<label class="case-ligne"><input type="checkbox" name="creer" value="{{ l.p.pk }}"{% if l.coche %} checked{% endif %} aria-label="Créer cette visite ({{ l.p.libelle|lower }})"><span class="agenda-case-texte" aria-hidden="true">Créer cette visite</span></label>{% endif %}
+                {% elif l.p.statut == "ignoree" %}<span class="badge">ignorée</span>
+                {% elif l.visite %}<a class="badge badge-ok lien-badge" href="{% url 'actes:visite' l.visite.pk %}">visite créée</a>
+                {% else %}<span class="badge badge-ok">faite</span>{% endif %}
+              </td>
+              <td class="agenda-lu">
+                <strong>{{ l.v.texte|default:"—" }}</strong>
+                <span class="discret">Date écrite : « {{ l.v.date_lue|default:"—" }} »{% if l.v.heure %} · heure : {{ l.v.heure }}{% endif %}{% if l.v.lieu_lu %} · lieu écrit : « {{ l.v.lieu_lu }} »{% endif %}</span>
+              </td>
+              <td class="agenda-date">
+                {% if l.ouverte %}
+                  <input type="date" name="date-{{ l.p.pk }}" value="{{ l.date|date:'Y-m-d' }}" aria-label="Date de la visite ({{ l.p.libelle|lower }})">
+                  {% if l.date %}<span class="discret">{{ l.date|date:"l j F" }}</span>{% endif %}
+                  {% if not l.v.date %}<span class="badge badge-attention">{{ l.v.date_explication|default:"date illisible" }}</span>
+                  {% elif not l.v.date_sure %}<span class="badge badge-attention">{{ l.v.date_explication|default:"date incertaine" }}</span>
+                  {% elif not l.v.date_complete %}<span class="badge badge-attention">date à vérifier (jour ou mois non écrit)</span>{% endif %}
+                {% else %}{{ l.date|date:"d/m/Y"|default:"—" }}{% endif %}
+              </td>
+              <td class="agenda-lieu">
+                {% if l.ouverte %}
+                  <input type="search" class="agenda-recherche-lieu" data-filtre-lieu="lieu-{{ l.p.pk }}" placeholder="Chercher un lieu" aria-label="Chercher un lieu ({{ l.p.libelle|lower }})" autocomplete="off">
+                  <select id="lieu-{{ l.p.pk }}" name="lieu-{{ l.p.pk }}" aria-label="Lieu de la visite ({{ l.p.libelle|lower }})">
+                    <option value=""{% if not l.lieu %} selected{% endif %}>— choisir un lieu —</option>
+                    {% for titre, options in l.options_lieu %}<optgroup label="{{ titre }}">{% for pk, libelle, choisi in options %}<option value="{{ pk }}"{% if choisi %} selected{% endif %}>{{ libelle }}</option>{% endfor %}</optgroup>{% endfor %}
+                  </select>
+                  {% if not l.v.lieu_id %}<span class="badge badge-attention">{% if l.candidats|length > 1 %}plusieurs lieux possibles{% else %}lieu inconnu{% endif %}</span>
+                  {% elif not l.v.lieu_exact %}<span class="badge badge-attention">{{ l.v.lieu_explication|default:"nom pas tout à fait identique" }} : à vérifier</span>{% endif %}
+                  {% if l.existante %}<a class="lien-discret" href="{% url 'actes:visite' l.existante.pk %}">Ouvrir la visite existante</a>{% endif %}
+                {% else %}{{ l.lieu|default:"—" }}{% endif %}
+                {% if l.erreurs %}<ul class="erreurs">{% for e in l.erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if a.a_verifier %}
+        <div class="assistant-ligne-boutons">
+          <button type="submit" class="bouton bouton-principal bouton-grand">Créer les visites cochées</button>
+        </div>
+      {% endif %}
+    </form>
+    {% if a.a_verifier %}
+      <form method="post" action="{% url 'actes:agenda_fermer' a.document_id %}" class="agenda-fermer">{% csrf_token %}
+        <button type="submit" class="bouton">Ignorer les lignes restantes</button></form>
+    {% endif %}
+  {% endif %}
+</div>
