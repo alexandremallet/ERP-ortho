@@ -32,6 +32,8 @@ plus tard on s'aperçoit que le payeur est en fait son fils.
 
 **Ma recommandation : a.** C'est ce que je mets en place en attendant.
 
+Réponse  : (a)
+
 ### 2 — Peut-on corriger un acte une fois qu'il est facturé ?
 
 Tu m'as demandé plus de précision : la voici.
@@ -66,6 +68,8 @@ il doit envoyer son compte rendu au médecin traitant.
 
 **En attendant :** l'option existe mais n'est jamais choisie d'office.
 
+Non pas d'acces direct
+
 ### 4 — Le courrier au médecin, pour un patient qui vit chez lui
 
 Il y a eu un malentendu : je ne parlais pas de la facture.
@@ -84,6 +88,8 @@ Pour un patient **à domicile**, il n'y a pas d'établissement. Que faut-il écr
 
 **En attendant :** a. La phrase se modifie toi-même dans l'écran **Ordonnances →
 Paramètres**.
+
+Réponse : il faut changer, "je ne suis pas en mesure de réaliser"
 
 ### 5 — Faut-il récupérer les anciennes factures du tableur ?
 
@@ -104,6 +110,8 @@ Tu as écrit que tout part de zéro, sans tableur.
 
 **En attendant :** l'outil existe mais rien ne l'utilise.
 
+On part de zero pour l'instant mais garde ca sous le coude car je le ferais a la fin
+
 ### 6 — Tous les combien de jours relancer quelqu'un qui ne paie pas ?
 
 Tu as décidé : on relance indéfiniment, par des moyens gratuits, jusqu'à ce que tu décides
@@ -118,6 +126,8 @@ d'arrêter. Il me manque le rythme.
 
 **Ma recommandation : a.** C'est ce que je mets en place en attendant. Tu pourras arrêter
 les rappels d'une facture d'un clic (« Arrêter les relances »).
+
+Réponse : a
 
 ### 6 bis — En dessous de quel montant parle-t-on d'une « petite somme » ?
 
@@ -138,6 +148,8 @@ parcours, recommandé compris.
 
 **En attendant :** 25 €.
 
+Réponse : 20€
+
 ### 6 ter — Petite somme, et la personne n'a pas d'e-mail : fait-on quand même un courrier ?
 
 Les deux règles que tu as fixées se croisent ici : « petite somme = jamais de courrier
@@ -154,6 +166,9 @@ son adresse postale.
 **En attendant :** a. Sous la limite, la case « courrier » ne fait rien ; l'écran propose
 de saisir un e-mail ou un numéro de portable.
 
+Réponse : il faut mettre dans les taches du user " trouver le tel ou le mail de madame XXX"
+Puis ensuite faire le (b)
+
 ### 7 — Après un décès : que doit recevoir le notaire ?
 
 Tu as décidé : après le décès d'un patient, les relances partent vers le notaire.
@@ -168,15 +183,22 @@ Deux précisions me manquent :
 - **7.1** Le premier message au notaire est-il le même qu'une relance ordinaire, ou une
   lettre particulière (« déclaration de créance à la succession ») ? Si tu as un modèle,
   dis-moi où il est.
+  Réponse : oui c'est une déclaration de créance à la successsion 
+  
 - **7.2** Au notaire, on écrit par e-mail, ou par courrier postal ? (Le courrier postal est
   payant.)
+  Les 2
+  
 - **7.3** Si le notaire ne répond pas, lui envoie-t-on aussi la lettre recommandée (la
   « mise en demeure », la dernière relance avant le tribunal), ou seulement des rappels ?
+  Meme regle que pour les patient
 
 **En attendant :** le notaire reçoit un message sobre (« Maître, … », avec la facture, le
 reste à payer et les moyens de paiement), par e-mail. Sans e-mail connu, rien ne part : le
 logiciel demande de saisir son e-mail, ou de cocher exprès le courrier payant. Le texte du
 message se modifie dans l'onglet **Réglages relances** (écran « Revue »).
+
+Meme regle que précédament
 
 ### 8 — « Pas d'envoi le dimanche » : pour tout, ou seulement les relances ?
 
@@ -187,6 +209,8 @@ Tu as écrit « pas d'envoi le dimanche » en répondant sur les relances.
 - **c.** Absolument tout, y compris les courriers aux médecins et les comptes rendus.
 
 **Ma recommandation : b.** En attendant j'applique **a**.
+
+Réponse : b
 
 ### 9 — Veux-tu que j'écrive tes décisions dans le document du projet ?
 
@@ -205,6 +229,8 @@ document.
 
 **En attendant :** tes décisions sont consignées dans `docs/DECISIONS.md`, que je suis à
 chaque session. Rien n'est perdu.
+
+Réponse : a
 
 ### 10 — Installer le logiciel sur la Surface : c'est prêt, voici ce qu'il me faut
 
@@ -225,17 +251,23 @@ Questions :
 
 - **10.1** La Surface a-t-elle **Google Chrome** ? (oui / non / je ne sais pas). S'il
   manque, l'installateur s'arrête et explique comment l'installer.
+  Réponse : oui
 - **10.2** La Surface a-t-elle **Python** ? *(Python est le langage dans lequel le logiciel
   est écrit ; il doit être installé une fois, c'est gratuit.)* Probablement non.
   **a.** Je l'installe moi-même en suivant le mode d'emploi (cinq minutes, sur le site
   python.org). **b.** On le fait ensemble.
+  Réponse : a
+  
 - **10.3** Comment apporter le logiciel sur la Surface ? **a.** par Google Drive (s'il est
   installé sur la Surface), **b.** par une clé USB, **c.** je ne sais pas, propose.
+  Réponse : a
 - **10.4** Le logiciel doit-il s'ouvrir tout seul à chaque démarrage de la Surface ?
+Réponse : a
   **a.** Oui (c'est ce qui est prévu). **b.** Non, seulement quand je clique sur l'icône.
 - **10.5** Avant chaque mise à jour, une copie de sécurité de la base est gardée sur la
   Surface. **a.** Je les garde toutes (c'est ce qui est en place ; chacune pèse peu).
   **b.** Seulement les cinq dernières.
+  Réponse a
 
 **Mes recommandations :** 10.3 **a**, 10.4 **a**, 10.5 **b**.
 
@@ -268,6 +300,8 @@ envois, il faudra un geste volontaire de ta part (je le prépare selon ta répon
 
 **En attendant :** tous les envois sont simulés, ici comme sur la Surface. Rien ne part.
 
+Laisse cette question en suspens
+
 ### 12 — En attente de ta part (tu m'as demandé de garder ces points ouverts)
 
 - **Les images de la fiche-patient** (les pictogrammes que l'orthophoniste entoure : paille,
@@ -275,6 +309,8 @@ envois, il faudra un geste volontaire de ta part (je le prépare selon ta répon
 - **Les libellés des trois textures** et de l'échelle de gravité des troubles de la
   déglutition. En attendant : « normale / hachée / mixée » et « légère / modérée / sévère ».
 - **Le formulaire de feuille de soins** (le PDF que l'on remplit après un paiement).
+
+Laisse cette question en suspens
 
 ### 13 — Le déplacement, quand aucune ordonnance ne dit « à domicile »
 
@@ -301,6 +337,8 @@ soit 12,38 € de déplacement). Les trois ordonnances sont bonnes, mais aucune 
 
 **En attendant :** a.
 
+Laisse cette question en suspens
+
 ### 14 — La signature sur le compte rendu de bilan
 
 Le modèle Word que tu m'as donné porte une signature manuscrite (une image). Je ne l'ai pas
@@ -312,6 +350,8 @@ copiée : c'est une donnée personnelle, elle ne doit pas se retrouver dans le c
 - **c.** Le nom tapé suffit, sans signature.
 
 **En attendant :** c, avec un espace laissé au-dessus du nom pour signer à la main.
+
+Laisse cette question en suspens
 
 ### 15 — Deux détails du compte rendu de bilan (pour votre femme)
 
@@ -339,36 +379,50 @@ Tu m'as invité à en faire. Réponds « oui », « non » ou « plus tard » so
 touche et qui affiche une explication en une phrase, avec un exemple. Utile pour toi, et
 pour quiconque reprendrait la gestion.
 
+oui
+
 ### B — Un écran « Ma journée » pour les visites
 
 Aujourd'hui il faut passer par plusieurs écrans. Je propose un écran unique pour la journée
 de visite : la liste des patients à voir, et pour chacun trois gros boutons — « carte Vitale
 lue », « ordonnance photographiée », « bilan fait ». Pensé pour être utilisé debout, au doigt.
 
+oui
+
 ### C — Un assistant de première mise en route
 
 Au premier lancement, cinq écrans qui se suivent : coordonnées du cabinet, IBAN, tarifs,
 sauvegarde, messagerie. Aujourd'hui ces réglages sont dispersés.
+
+oui
 
 ### D — Un tableau de bord avec les chiffres du mois
 
 Montant facturé, montant encaissé, montant en attente par ancienneté (moins de 30 jours,
 30 à 60, plus de 60), et la liste des cinq plus gros impayés.
 
+oui
+
 ### E — Une recherche unique, toujours visible
 
 Une seule case en haut : on tape un nom de patient, un numéro de facture ou un nom de
 médecin, et on arrive directement sur la bonne fiche.
+
+oui
 
 ### F — Un bouton clair / sombre
 
 L'interface est maintenant sombre, comme tu l'as demandé. Un bouton permettrait de repasser
 en clair en plein soleil ou pour imprimer.
 
+oui
+
 ### G — Modifier le texte des messages avec un aperçu en direct
 
 Pour chaque message (envoi de facture, relance, courrier au médecin) : le texte à gauche,
 l'aperçu à droite avec un patient d'exemple.
+
+oui
 
 ---
 
@@ -380,12 +434,16 @@ Ce sont des choix que j'ai faits pour avancer. Ils sont faciles à changer : dis
   *propose* de facturer la famille en totalité ; c'est toi qui valides.
 - **Deux indemnités de déplacement possibles en même temps** (cas rare) : le logiciel en
   retient une seule ; les deux valent 4 €.
+  
+  Réponse : Je ne comprend pas ?
 - **Déplacement quand une partie est remboursée** : 60 % à l'Assurance Maladie, 40 % à la
   famille, comme pour les actes.
 - **Les tarifs** viennent de l'affiche 2026 de la fédération des orthophonistes ; ils sont à
   relire une fois avant le premier vrai usage (un écran le rappelle).
 - **Sauvegarde** : phrase secrète d'au moins 12 caractères ; aucune ancienne sauvegarde
   n'est effacée.
+  Tout en clair, la surface est chiffrée donc pas de souci
+  
 - **Un acte saisi sans visite** est rattaché au lieu de vie du patient.
 
 ---
