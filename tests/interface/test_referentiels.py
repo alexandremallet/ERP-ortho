@@ -241,3 +241,61 @@ def test_changement_de_lieu_vers_un_site_a_deux_entites_fenetre_obligatoire(page
     expect(page.locator(f"#ed-referentiels-patient-{patient.pk}-lieu_de_vie")).to_have_value(
         str(site.pk))
     expect(page.locator("dialog#fenetre-entite")).to_have_count(0)
+
+
+# --- Assistant : remplir une fiche contact depuis un texte collé ----------------------------
+
+
+@pytest.mark.parametrize("largeur, hauteur", [(1440, 960), (960, 1440)])
+def test_assistant_remplit_une_fiche_contact(nouvelle_page, url, largeur, hauteur):
+    """Signature fictive collée sur la fiche d'un médecin, réponse simulée (aucun réseau),
+    « Tout accepter » : les champs de la fiche se mettent à jour sans recharger la page."""
+    from pathlib import Path
+
+    from apps.assistant import essais, services
+    from apps.assistant.models import DemandeIA
+    from apps.referentiels import ia
+    from apps.referentiels.models import Contact
+
+    from .tactile import cibles_trop_petites, defilement_horizontal
+
+    essais.allumer()
+    contact = Contact.objects.filter(type="medecin", archive_le__isnull=True).order_by("pk").first()
+    signature = (f"Dr {contact.prenom} {contact.nom.upper()}\nMédecin généraliste\n"
+                 "Port. 06 12 34 56 78\nsecretariat.fictif@exemple.invalid\n00100 Ville-Exemple")
+    page = nouvelle_page(viewport={"width": largeur, "height": hauteur})
+    page.goto(url(f"/dossiers/contacts/{contact.pk}/"))
+    page.get_by_label("Coller un texte (signature d'e-mail, en-tête…)").fill(signature)
+    with attendre_reponse(page, f"/dossiers/contacts/{contact.pk}/assistant/"):
+        page.get_by_role("button", name="Remplir avec l'assistant").tap()
+    bloc = page.locator("#assistant-texte .assistant-bloc")
+    expect(bloc.locator(".assistant-sablier")).to_be_visible()
+    demande = DemandeIA.objects.get(competence=ia.CODE, objet_id=contact.pk)
+    reponse = {nom: None for nom in ia.SCHEMA["required"]}
+    reponse.update(nom=contact.nom.upper(), telephone_portable="06 12 34 56 78",
+                   email="secretariat.fictif@exemple.invalid", code_postal="00100",
+                   ville="Ville-Exemple")
+    with essais.reponses_simulees({ia.CODE: reponse}):
+        services.traiter(demande)
+    expect(bloc).to_contain_text("06 12 34 56 78", timeout=10_000)
+    expect(bloc).to_contain_text("Ville-Exemple")
+    assert defilement_horizontal(page) == 0
+    # Cibles de l'assistant (les liens « patients liés » existants, au fil d'une liste, ne
+    # relèvent pas de ce chantier).
+    cibles = page.locator("#assistant-texte").locator("button:visible, textarea:visible, "
+                                                       "summary:visible")
+    for i in range(cibles.count()):
+        boite = cibles.nth(i).bounding_box()
+        assert boite["width"] >= 44 and boite["height"] >= 44, cibles.nth(i).inner_text()
+    assert not [c for c in cibles_trop_petites(page, 44) if "Accepter" in c or "Ignorer" in c]
+    if (largeur, hauteur) == (1440, 960):
+        sorties = Path(__file__).resolve().parents[2] / "sorties"
+        sorties.mkdir(exist_ok=True)
+        page.locator("#assistant-texte").screenshot(path=str(sorties / "assistant-fiche-contact.png"))
+    with attendre_reponse(page, "/assistant/propositions/tout-accepter/"):
+        bloc.get_by_role("button", name="Tout accepter").tap()
+    portable = page.locator(f"#contact-champs-{contact.pk} input[name=telephone_portable]")
+    expect(portable).to_have_value("06 12 34 56 78", timeout=5_000)
+    contact.refresh_from_db()
+    assert contact.telephone_portable == "06 12 34 56 78"
+    assert contact.code_postal == "00100" and contact.ville == "Ville-Exemple"

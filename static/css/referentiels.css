@@ -133,3 +133,11 @@ details[open] > .arbre-lieu::before { content: "▾"; }
 .ordre-canal-actions { display: flex; gap: 8px; }
 .ordre-canal-actions form { margin: 0; }
 .ordre-canal-actions .bouton { min-width: calc(var(--cible) * 2.5); }
+
+/* --- Assistant : remplir une fiche contact depuis un texte collé ------------------------------ */
+
+.assistant-texte-form { display: flex; flex-direction: column; gap: 6px; margin: 0 0 8px; }
+.assistant-texte-form textarea { width: 100%; min-height: 7rem; resize: vertical; }
+.assistant-texte-form .bouton { align-self: flex-start; min-height: var(--cible); }
+.assistant-creation { margin-bottom: var(--espace); }
+.assistant-message-ok { margin: 6px 0; color: var(--ok); }

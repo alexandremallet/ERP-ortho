@@ -1,0 +1,24 @@
+{% comment %}Création rapide d'un contact : « Coller un texte » + « Remplir avec l'assistant ». Les champs
+trouvés pré-remplissent le formulaire ci-dessous ; rien n'est créé avant « Créer ».
+Variable : a (contexte de apps.referentiels.views._contexte_assistant_creation).{% endcomment %}
+<section class="assistant-bloc assistant-creation" id="assistant-texte" aria-labelledby="assistant-creation-titre">
+  <h2 class="assistant-titre" id="assistant-creation-titre">Remplir avec l'assistant</h2>
+  {% if a.ouverte %}
+    {% include "referentiels/_assistant_creation_etat.html" with demande=a.demande patience=a.patience %}
+  {% elif a.demande and a.demande.statut == "echec" %}
+    <p class="assistant-etat assistant-etat-echec">L'assistant n'a pas pu lire le texte : {{ a.demande.message_erreur|default:"échec" }}</p>
+  {% elif a.trouves %}
+    <p class="assistant-message-ok">L'assistant a rempli : {{ a.trouves|join:", " }}. Vérifiez chaque champ ci-dessous, puis touchez « Créer » : rien n'est créé avant.</p>
+  {% elif a.rien %}
+    <p class="discret">L'assistant n'a trouvé dans ce texte aucune coordonnée qu'il puisse vérifier.</p>
+  {% endif %}
+  {% if a.actif and not a.ouverte %}
+    <form method="post" action="{% url 'referentiels:contact_texte_creation' %}" class="assistant-texte-form">
+      {% csrf_token %}
+      {% if a.type %}<input type="hidden" name="type" value="{{ a.type }}">{% endif %}
+      <label class="libelle" for="assistant-texte-creation">Coller un texte (signature d'e-mail, en-tête…)</label>
+      <textarea id="assistant-texte-creation" name="texte" rows="5" maxlength="2000" autocomplete="off"></textarea>
+      <button type="submit" class="bouton">Remplir avec l'assistant</button>
+    </form>
+  {% endif %}
+</section>

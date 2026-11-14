@@ -40,6 +40,22 @@ class CreationContactForm(_Tactile, forms.ModelForm):
         fields = ["nom", "prenom", "type"]
 
 
+def formulaire_creation_assiste(champs, *args, **kwargs) -> CreationContactForm:
+    """Création rapide d'un contact pré-remplie par l'assistant (texte collé) : le
+    formulaire habituel, plus les champs que l'assistant a trouvés, à vérifier avant de
+    créer. ``champs`` : noms de champs de la fiche (les autres sont ignorés)."""
+    from .ia import CHAMPS_FICHE
+
+    supplementaires = [c for c in CHAMPS_FICHE if c in champs and c not in ("nom", "prenom",
+                                                                              "type")]
+
+    class CreationContactAssisteForm(CreationContactForm):
+        class Meta(CreationContactForm.Meta):
+            fields = ["nom", "prenom", "type", *supplementaires]
+
+    return CreationContactAssisteForm(*args, **kwargs)
+
+
 class CreationNotaireForm(_Tactile, forms.ModelForm):
     """Création rapide du notaire chargé de la succession, depuis la fiche d'un patient
     décédé (décision D45) : le type « notaire » est posé d'office."""

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load dossiers %}
+{% load dossiers assistant %}
 {% block titre %}{{ contact }}{% endblock %}
 {% block contenu %}
   {% if url_retour %}<p class="retour-ecran"><a class="bouton" href="{{ url_retour }}">← Revenir à l'écran précédent</a></p>{% endif %}
@@ -18,49 +18,22 @@
   {% endif %}
   <p class="aide">Chaque champ s'enregistre dès que vous le quittez. Les champs en gris sont à renseigner.</p>
 
-  <div class="grille-groupes">
-    <section class="groupe-champs">
-      <h2>Identité</h2>
-      {% champ_ref contact "type" %}
-      {% champ_ref contact "civilite" %}
-      {% champ_ref contact "nom" %}
-      {% champ_ref contact "prenom" %}
-    </section>
-    <section class="groupe-champs">
-      <h2>Messageries</h2>
-      {% champ_ref contact "email" %}
-      {% champ_ref contact "adresse_apicrypt" %}
-      {% champ_ref contact "adresse_mssante" %}
-    </section>
-    <section class="groupe-champs">
-      <h2>Téléphones</h2>
-      {% champ_ref contact "telephone_portable" %}
-      {% champ_ref contact "telephone_fixe" %}
-      {% champ_ref contact "telephone_secretariat" %}
-      <p class="appels">
-        {% if contact.telephone_secretariat %}<a class="bouton" href="tel:{{ contact.telephone_secretariat|tel }}">Secrétariat {{ contact.telephone_secretariat }}</a>{% endif %}
-        {% if contact.telephone_portable %}<a class="bouton" href="tel:{{ contact.telephone_portable|tel }}">Portable {{ contact.telephone_portable }}</a>{% endif %}
-        {% if contact.telephone_fixe %}<a class="bouton" href="tel:{{ contact.telephone_fixe|tel }}">Fixe {{ contact.telephone_fixe }}</a>{% endif %}
-      </p>
-    </section>
-    <section class="groupe-champs">
-      <h2>Adresse postale</h2>
-      {% champ_ref contact "adresse_numero" %}
-      {% champ_ref contact "adresse_rue" %}
-      {% champ_ref contact "adresse_complement" %}
-      {% champ_ref contact "code_postal" %}
-      {% champ_ref contact "ville" %}
-    </section>
-    <section class="groupe-champs">
-      <h2>Identifiants professionnels</h2>
-      {% champ_ref contact "rpps" aide="11 chiffres." %}
-      {% champ_ref contact "adeli" aide="9 chiffres." %}
-    </section>
-    <section class="groupe-champs">
-      <h2>Notes</h2>
-      {% champ_ref contact "notes" aide="Aucune donnée clinique ici." %}
-    </section>
-  </div>
+  {% if assistant_actif and not contact.est_archive %}
+  <section class="groupe-champs assistant-texte" id="assistant-texte" aria-labelledby="assistant-texte-titre">
+    <h2 id="assistant-texte-titre">Remplir avec l'assistant</h2>
+    <form method="post" action="{% url 'referentiels:contact_texte' contact.pk %}" class="assistant-texte-form"
+          hx-post="{% url 'referentiels:contact_texte' contact.pk %}" hx-target="#{{ id_bloc_assistant }}" hx-swap="outerHTML">
+      {% csrf_token %}
+      <label class="libelle" for="assistant-texte-{{ contact.pk }}">Coller un texte (signature d'e-mail, en-tête…)</label>
+      <textarea id="assistant-texte-{{ contact.pk }}" name="texte" rows="5" maxlength="2000" autocomplete="off"></textarea>
+      <p class="aide">L'assistant relève les coordonnées qu'il trouve dans ce texte et vous les propose champ par champ : rien n'est enregistré tant que vous n'avez pas accepté.</p>
+      <button type="submit" class="bouton bouton-principal">Remplir avec l'assistant</button>
+    </form>
+    {% propositions contact titre=titre_assistant competences=code_assistant %}
+  </section>
+  {% endif %}
+
+  {% include "referentiels/_contact_champs.html" %}
 
   {% if ordre_canaux %}
   <section class="groupe-champs" id="ordre-canaux" aria-labelledby="ordre-canaux-titre">

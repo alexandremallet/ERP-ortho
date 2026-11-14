@@ -30,6 +30,13 @@ urlpatterns = [
     path("contacts/nouveau/", views.creer_contact, name="creer_contact"),
     path("contacts/chercher/", views.chercher_contacts, name="chercher_contacts"),
     path("contacts/<int:pk>/", views.contact, name="contact"),
+    # Assistant : remplir une fiche contact depuis un texte collé (propose, on vérifie).
+    path("contacts/<int:pk>/assistant/", views.contact_texte, name="contact_texte"),
+    path("contacts/<int:pk>/champs/", views.contact_champs, name="contact_champs"),
+    path("contacts/nouveau/assistant/", views.contact_texte_creation,
+         name="contact_texte_creation"),
+    path("contacts/nouveau/assistant/etat/", views.contact_texte_creation_etat,
+         name="contact_texte_creation_etat"),
     path("contacts/<int:pk>/annuaire/reprendre/", views.annuaire_reprendre,
          name="annuaire_reprendre"),
     path("medecins-a-appeler/", views.medecins_a_appeler, name="medecins_a_appeler"),

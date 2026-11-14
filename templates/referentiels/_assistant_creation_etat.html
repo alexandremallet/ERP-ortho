@@ -1,0 +1,6 @@
+{% comment %}Lecture en cours d'un texte collé pendant la création rapide d'un contact. Interroge
+toutes les 3 s ; quand l'assistant a fini, la réponse recharge la page (formulaire pré-rempli).{% endcomment %}
+<p class="assistant-etat assistant-etat-{{ demande.statut }}" id="assistant-creation-etat"
+   hx-get="{% url 'referentiels:contact_texte_creation_etat' %}?assistant={{ demande.pk }}" hx-trigger="every 3s" hx-swap="outerHTML" aria-live="polite">
+  <span class="assistant-sablier" aria-hidden="true"></span>L'assistant lit le texte collé… {{ patience }}
+</p>

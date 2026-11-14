@@ -1,0 +1,47 @@
+{% comment %}Champs de la fiche d'un contact. Assistant allumé : seule zone de la page qui écoute « assistant-change »
+(rechargée après une proposition acceptée, un peu après le bloc des propositions).{% endcomment %}
+{% load dossiers %}
+<div class="grille-groupes" id="contact-champs-{{ contact.pk }}"{% if assistant_actif %}
+   hx-get="{% url 'referentiels:contact_champs' contact.pk %}" hx-trigger="assistant-change from:body delay:400ms" hx-swap="outerHTML"{% endif %}>
+  <section class="groupe-champs">
+    <h2>Identité</h2>
+    {% champ_ref contact "type" %}
+    {% champ_ref contact "civilite" %}
+    {% champ_ref contact "nom" %}
+    {% champ_ref contact "prenom" %}
+  </section>
+  <section class="groupe-champs">
+    <h2>Messageries</h2>
+    {% champ_ref contact "email" %}
+    {% champ_ref contact "adresse_apicrypt" %}
+    {% champ_ref contact "adresse_mssante" %}
+  </section>
+  <section class="groupe-champs">
+    <h2>Téléphones</h2>
+    {% champ_ref contact "telephone_portable" %}
+    {% champ_ref contact "telephone_fixe" %}
+    {% champ_ref contact "telephone_secretariat" %}
+    <p class="appels">
+      {% if contact.telephone_secretariat %}<a class="bouton" href="tel:{{ contact.telephone_secretariat|tel }}">Secrétariat {{ contact.telephone_secretariat }}</a>{% endif %}
+      {% if contact.telephone_portable %}<a class="bouton" href="tel:{{ contact.telephone_portable|tel }}">Portable {{ contact.telephone_portable }}</a>{% endif %}
+      {% if contact.telephone_fixe %}<a class="bouton" href="tel:{{ contact.telephone_fixe|tel }}">Fixe {{ contact.telephone_fixe }}</a>{% endif %}
+    </p>
+  </section>
+  <section class="groupe-champs">
+    <h2>Adresse postale</h2>
+    {% champ_ref contact "adresse_numero" %}
+    {% champ_ref contact "adresse_rue" %}
+    {% champ_ref contact "adresse_complement" %}
+    {% champ_ref contact "code_postal" %}
+    {% champ_ref contact "ville" %}
+  </section>
+  <section class="groupe-champs">
+    <h2>Identifiants professionnels</h2>
+    {% champ_ref contact "rpps" aide="11 chiffres." %}
+    {% champ_ref contact "adeli" aide="9 chiffres." %}
+  </section>
+  <section class="groupe-champs">
+    <h2>Notes</h2>
+    {% champ_ref contact "notes" aide="Aucune donnée clinique ici." %}
+  </section>
+</div>

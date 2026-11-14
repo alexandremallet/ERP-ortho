@@ -66,3 +66,10 @@ class ReferentielsConfig(AppConfig):
         enregistrer_modele(ContactLieu, champs=CHAMPS_CONTACT_LIEU,
                            modifiable=_rattachement_modifiable)
         signals.brancher()
+
+        # Assistant : « Remplir une fiche contact depuis un texte collé » (14/11/2026).
+        from apps.assistant.registre import enregistrer
+
+        from .ia import COMPETENCE
+
+        enregistrer(COMPETENCE)

@@ -4,6 +4,7 @@
 {% block contenu %}
   <h1>{{ titre }}</h1>
   <p class="aide">Saisissez l'essentiel ; la fiche s'ouvre ensuite pour compléter le reste en ligne.</p>
+  {% if assistant_creation %}{% include "referentiels/_assistant_creation.html" with a=assistant_creation %}{% endif %}
   {% if doublons %}
     <section class="bandeau bandeau-attention" role="alert">
       <h2>Existe peut-être déjà :</h2>

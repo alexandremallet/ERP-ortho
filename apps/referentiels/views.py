@@ -28,10 +28,12 @@ from apps.socle.journal import tracer
 from apps.socle.models import Tache
 
 from . import annuaire, coordonnees
+from . import ia as ia_contact
 from .forms import (CreationContactForm, CreationContactLieForm, CreationContactRattacheForm,
                     CreationLieuForm, CreationNotaireForm, CreationPatientForm, EntiteForm,
                     LienPatientForm, RattachementForm, champs_a_reposter, doublons_probables,
-                    entite_postee, entites_a_choisir, question_entite)
+                    entite_postee, entites_a_choisir, formulaire_creation_assiste,
+                    question_entite)
 from .models import (ALD, Canal, Contact, ContactLieu, ContactPatient, EntiteFacturation,
                      Lieu, Patient, RoleContact, TypeContact)
 from .normalisation import cle
@@ -492,7 +494,7 @@ def arbre(request):
 # =====================================================================================
 
 def _creation(request, form, *, titre: str, gabarit_aide: str = "", apres=None,
-              fenetre=None):
+              fenetre=None, extra=None):
     """Valide, signale les doublons probables, crée puis ouvre la fiche.
 
     ``fenetre(form)`` : rend le contexte d'une fenêtre de choix obligatoire à afficher
@@ -516,7 +518,7 @@ def _creation(request, form, *, titre: str, gabarit_aide: str = "", apres=None,
                 return redirect(url_fiche(objet))
     return render(request, "referentiels/creation.html", {
         "titre": titre, "form": form, "doublons": doublons, "aide": gabarit_aide,
-        "fenetre": contexte_fenetre,
+        "fenetre": contexte_fenetre, **(extra or {}),
     })
 
 
@@ -559,8 +561,129 @@ def creer_contact(request):
     initial = {}
     if request.GET.get("type") in TypeContact.values:
         initial["type"] = request.GET["type"]
-    form = CreationContactForm(request.POST or None, initial=initial)
-    return _creation(request, form, titre="Nouveau contact")
+    # Assistant : champs trouvés dans un texte collé (``?assistant=<demande>``), à vérifier
+    # avant de créer ; rien n'est créé sans le bouton « Créer ».
+    demande = ia_contact.demande_de_creation(request.GET.get("assistant"))
+    trouves = ia_contact.champs_pour_creation(demande)
+    if trouves:
+        initial.update(trouves)
+        form = formulaire_creation_assiste(trouves, request.POST or None, initial=initial)
+    else:
+        form = CreationContactForm(request.POST or None, initial=initial)
+    return _creation(request, form, titre="Nouveau contact",
+                     extra=_contexte_assistant_creation(request, demande, trouves))
+
+
+# --- Assistant : remplir une fiche contact depuis un texte collé ----------------------------
+# L'assistant propose, l'utilisatrice vérifie (apps/referentiels/ia.py). Le texte collé
+# reste dans la demande (base locale), jamais dans un journal.
+
+
+def _contexte_assistant_creation(request, demande, trouves) -> dict:
+    from apps.assistant import services as assistant
+
+    actif = assistant.actif()
+    if not actif and demande is None:
+        return {}
+    libelles = [ia_contact._libelle(c) for c in ia_contact.CHAMPS_FICHE if c in trouves]
+    return {"assistant_creation": {
+        "actif": actif,
+        "demande": demande,
+        "ouverte": demande is not None and demande.ouverte,
+        "trouves": libelles,
+        "rien": (demande is not None and demande.statut == "terminee" and not trouves),
+        "type": request.GET.get("type", "") if request.GET.get("type") in TypeContact.values
+        else "",
+        "patience": "Cela peut prendre quelques minutes ; vous pouvez continuer à travailler.",
+    }}
+
+
+@require_POST
+def contact_texte_creation(request):
+    """« Remplir avec l'assistant » de la création rapide : mise en file, puis retour au
+    formulaire, qui se pré-remplira quand l'assistant aura lu le texte."""
+    from django.core.exceptions import ValidationError
+
+    type_ = request.POST.get("type", "")
+    suite = reverse("referentiels:creer_contact")
+    parametres = {"type": type_} if type_ in TypeContact.values else {}
+    try:
+        demande = ia_contact.demander_pour_creation(request.POST.get("texte"), request.user)
+    except ValidationError as erreur:
+        messages.error(request, " ".join(erreur.messages))
+        demande = None
+    else:
+        if demande is None:
+            messages.info(request, "L'assistant est éteint ou pas encore réglé (écran "
+                                   "Assistant).")
+    if demande is not None:
+        parametres["assistant"] = demande.pk
+    from urllib.parse import urlencode
+
+    return redirect(suite + (f"?{urlencode(parametres)}" if parametres else ""))
+
+
+@require_GET
+def contact_texte_creation_etat(request):
+    """Suivi de la lecture pendant la création : le même fragment tant qu'elle est en
+    cours ; ensuite la page se recharge (HX-Refresh) pour afficher le formulaire rempli."""
+    demande = ia_contact.demande_de_creation(request.GET.get("assistant"))
+    if demande is None or not demande.ouverte:
+        reponse = HttpResponse("")
+        reponse["HX-Refresh"] = "true"
+        return reponse
+    return render(request, "referentiels/_assistant_creation_etat.html", {
+        "demande": demande,
+        "patience": "Cela peut prendre quelques minutes ; vous pouvez continuer à travailler.",
+    })
+
+
+@require_POST
+def contact_texte(request, pk: int):
+    """« Remplir avec l'assistant » sur la fiche d'un contact : nouvelle lecture en file ;
+    la réponse est le bloc des propositions (il se rafraîchit seul)."""
+    from django.core.exceptions import ValidationError
+
+    from apps.assistant import rendu
+
+    objet = get_object_or_404(Contact, pk=pk)
+    message = ""
+    demande = None
+    if objet.est_archive:
+        message = "Ce contact est archivé : sa fiche n'est plus modifiable."
+    else:
+        try:
+            demande = ia_contact.demander_pour_fiche(objet, request.POST.get("texte"),
+                                                     request.user)
+        except ValidationError as erreur:
+            message = " ".join(erreur.messages)
+        else:
+            if demande is None:
+                message = "L'assistant est éteint ou pas encore réglé (écran Assistant)."
+    if request.headers.get("HX-Request") != "true":
+        if message:
+            messages.error(request, message)
+        return redirect(url_fiche(objet) + "#assistant-texte")
+    html = rendu.rendre_bloc(objet._meta.label_lower, objet.pk, ia_contact.TITRE_BLOC,
+                             message=message, competences=ia_contact.CODE)
+    reponse = HttpResponse(html)
+    if demande is not None:
+        reponse["HX-Trigger-After-Swap"] = rendu.EVENEMENT
+    return reponse
+
+
+def _contexte_champs_contact(objet: Contact) -> dict:
+    from apps.assistant import services as assistant
+
+    return {"contact": objet, "assistant_actif": assistant.actif()}
+
+
+@require_GET
+def contact_champs(request, pk: int):
+    """Champs de la fiche, rechargés quand une proposition de l'assistant est acceptée
+    (zone unique de la page qui écoute « assistant-change »)."""
+    objet = get_object_or_404(Contact, pk=pk)
+    return render(request, "referentiels/_contact_champs.html", _contexte_champs_contact(objet))
 
 
 # =====================================================================================
@@ -1084,8 +1207,13 @@ def contact(request, pk: int):
     if not (retour.startswith("/") and url_has_allowed_host_and_scheme(
             retour, allowed_hosts={request.get_host()})):
         retour = ""
+    from apps.assistant import rendu
+
     return render(request, "referentiels/contact.html", {
-        "contact": objet,
+        **_contexte_champs_contact(objet),
+        "id_bloc_assistant": rendu.id_bloc(objet._meta.label_lower, objet.pk, ia_contact.CODE),
+        "code_assistant": ia_contact.CODE,
+        "titre_assistant": ia_contact.TITRE_BLOC,
         "url_retour": retour,
         "est_medecin": est_medecin,
         "annuaire": _contexte_annuaire(request, objet) if est_medecin else None,
