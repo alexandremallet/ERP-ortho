@@ -1,0 +1,60 @@
+{% comment %}
+  Suivi de « Remplir le compte rendu avec l'assistant » : une ligne par partie du
+  formulaire (état de sa demande) et ses cases proposées. Rafraîchi toutes les 3 s tant
+  qu'une partie est en file ou en cours. Contexte : a (vues_assistant.contexte_dictee).
+{% endcomment %}
+<div id="assistant-dictee" class="assistant-suivi"
+     {% if a.disponible %}hx-get="{% url 'bilans:assistant_dictee' a.bilan.pk %}" hx-trigger="{% if a.en_cours %}every 3s, {% endif %}assistant-change from:body" hx-swap="outerHTML"{% endif %}
+     aria-live="polite">
+  {% if a.disponible %}
+    {% if a.message %}<p class="assistant-message">{{ a.message }}</p>{% endif %}
+    {% if a.lance %}
+      {% if a.en_cours %}<p class="aide">{{ a.patience }}</p>{% endif %}
+      {% if a.nombre %}<p class="aide">Vérifiez chaque case : rien n'est enregistré tant que vous n'avez pas accepté.</p>{% endif %}
+      <ul class="assistant-avancement">
+        {% for b in a.blocs %}
+          <li class="assistant-partie assistant-partie-{{ b.etat }}" data-bloc="{{ b.code }}">
+            <div class="assistant-partie-entete">
+              {% if b.etat == "cours" or b.etat == "attente" %}<span class="assistant-sablier" aria-hidden="true"></span>{% endif %}
+              <span><strong>{{ b.libelle }}</strong> : <span class="assistant-partie-etat">{{ b.texte }}</span></span>
+              {% if b.relancer %}
+                <button type="button" class="bouton" hx-post="{% url 'bilans:assistant_remplir' a.bilan.pk %}"
+                        hx-vals='{"bloc": "{{ b.code }}"}' hx-include="#assistant-notes textarea[name=notes_dictees]"
+                        hx-target="#assistant-dictee" hx-swap="outerHTML">{% if b.etat == "echec" %}Réessayer{% elif b.etat == "rien" %}Demander quand même{% else %}Demander{% endif %}</button>
+              {% endif %}
+            </div>
+            {% if b.propositions %}
+              <ul class="assistant-propositions">
+                {% for p in b.propositions %}
+                  <li class="assistant-proposition" id="assistant-proposition-{{ p.pk }}" data-champ="{{ p.champ }}">
+                    <div class="assistant-proposition-texte">
+                      <a class="assistant-libelle" href="#rubrique-{{ p.champ }}">{{ p.libelle }}</a>
+                      <strong class="assistant-valeur">{{ p.valeur_affichee|default:"—" }}</strong>
+                      {% if p.explication %}<span class="assistant-explication">{{ p.explication }}</span>{% endif %}
+                      {% if p.erreurs %}<ul class="erreurs">{% for e in p.erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+                    </div>
+                    <div class="assistant-ligne-boutons">
+                      <button type="button" class="bouton bouton-principal"
+                              hx-post="{% url 'bilans:assistant_accepter' a.bilan.pk p.pk %}"
+                              hx-target="#assistant-dictee" hx-swap="outerHTML">Accepter</button>
+                      <button type="button" class="bouton"
+                              hx-post="{% url 'bilans:assistant_ignorer' a.bilan.pk p.pk %}"
+                              hx-target="#assistant-dictee" hx-swap="outerHTML">Ignorer</button>
+                    </div>
+                  </li>
+                {% endfor %}
+              </ul>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+      {% if a.nombre > 1 %}
+        <div class="assistant-ligne-boutons">
+          <button type="button" class="bouton bouton-principal bouton-grand"
+                  hx-post="{% url 'bilans:assistant_tout_accepter' a.bilan.pk %}"
+                  hx-target="#assistant-dictee" hx-swap="outerHTML">Tout accepter ({{ a.nombre }} cases)</button>
+        </div>
+      {% endif %}
+    {% endif %}
+  {% endif %}
+</div>

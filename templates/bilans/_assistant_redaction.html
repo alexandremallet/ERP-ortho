@@ -1,0 +1,40 @@
+{% comment %}
+  Textes proposés par l'assistant (commentaires spécifiques, conclusion, projet
+  thérapeutique), chacun modifiable avant d'être accepté. Rafraîchi toutes les 3 s
+  SEULEMENT pendant que la demande est en cours : une correction en cours de frappe n'est
+  jamais effacée. Contexte : a (vues_assistant.contexte_redaction).
+{% endcomment %}
+<div id="assistant-redaction" class="assistant-redaction"
+     {% if a.disponible and a.en_cours %}hx-get="{% url 'bilans:assistant_redaction' a.bilan.pk %}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}
+     aria-live="polite">
+  {% if a.disponible %}
+    {% if a.message %}<p class="assistant-message">{{ a.message }}</p>{% endif %}
+    {% if a.etat %}
+      <p class="assistant-etat">{% if a.en_cours %}<span class="assistant-sablier" aria-hidden="true"></span>{% endif %}<span><strong>Textes</strong> : {{ a.etat }}</span></p>
+      {% if a.demande.statut == "echec" %}
+        <button type="button" class="bouton" hx-post="{% url 'bilans:assistant_textes' a.bilan.pk %}"
+                hx-include="#assistant-notes textarea[name=notes_dictees]"
+                hx-target="#assistant-redaction" hx-swap="outerHTML">Réessayer</button>
+      {% endif %}
+    {% endif %}
+    {% if a.propositions %}
+      <p class="aide">Relisez et corrigez chaque texte si besoin, puis acceptez-le : rien n'est enregistré avant.</p>
+      {% for p in a.propositions %}
+        <form class="assistant-texte" id="assistant-proposition-{{ p.pk }}" data-champ="{{ p.champ }}"
+              hx-post="{% url 'bilans:assistant_accepter' a.bilan.pk p.pk %}"
+              hx-target="#assistant-redaction" hx-swap="outerHTML">
+          <label class="libelle" for="assistant-texte-{{ p.pk }}">{{ p.libelle }} — proposé par l'assistant</label>
+          {% if p.explication %}<p class="assistant-explication">{{ p.explication }}</p>{% endif %}
+          <textarea id="assistant-texte-{{ p.pk }}" name="valeur" rows="4">{{ p.texte }}</textarea>
+          {% if p.erreurs %}<ul class="erreurs">{% for e in p.erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+          <div class="assistant-ligne-boutons">
+            <button type="submit" class="bouton bouton-principal">Accepter ce texte</button>
+            <button type="button" class="bouton"
+                    hx-post="{% url 'bilans:assistant_ignorer' a.bilan.pk p.pk %}"
+                    hx-target="#assistant-redaction" hx-swap="outerHTML">Ignorer</button>
+          </div>
+        </form>
+      {% endfor %}
+    {% endif %}
+  {% endif %}
+</div>

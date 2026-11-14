@@ -4,7 +4,7 @@ from django.apps import AppConfig
 # seulement ; un compte rendu finalisé se rouvre explicitement (services.rouvrir).
 CHAMPS_COMMUNS = (
     "titre", "indications", "destinataire", "copie_equipe_soignante",
-    "observations_generales", "conclusion", "projet_therapeutique",
+    "observations_generales", "conclusion", "projet_therapeutique", "notes_dictees",
 )
 IMPORTANTS_COMMUNS = ("titre", "indications", "destinataire")
 CHAMPS_PARAMETRES = (
@@ -22,7 +22,7 @@ class BilansConfig(AppConfig):
         from apps.referentiels.views import enregistrer_historique
         from apps.socle.edition import enregistrer_modele
 
-        from . import signals
+        from . import ia, signals
         from .historique import bilans_du_patient
         from .models import Bilan, ParametresBilans
 
@@ -32,3 +32,6 @@ class BilansConfig(AppConfig):
                            importants=CHAMPS_PARAMETRES)
         signals.brancher()
         enregistrer_historique(bilans_du_patient)
+        # Compétences de l'assistant : remplir le formulaire depuis les notes dictées,
+        # proposer les textes de synthèse (décision D60).
+        ia.brancher()

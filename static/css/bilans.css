@@ -71,6 +71,29 @@ fieldset[disabled] .bouton-choix { cursor: default; opacity: 0.85; }
 .rubrique-erreur .etat { color: var(--erreur); font-weight: 600; }
 .cotation select { max-width: 760px; }
 
+/* --- Notes libres et assistant (décision D60) ---------------------------------------- */
+.assistant-bilan { border-left: 6px solid var(--violet); }
+.assistant-notes textarea { width: 100%; min-height: 9rem; font-size: 1.05rem; line-height: 1.4; }
+.assistant-suivi, .assistant-redaction { margin-top: 8px; min-width: 0; }
+.assistant-avancement { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
+.assistant-partie { padding: 8px 10px; border-radius: var(--rayon); border: 1px solid var(--bord);
+  background: var(--surface); min-width: 0; }
+.assistant-partie-entete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  min-height: var(--cible); }
+.assistant-partie-entete > span:not(.assistant-sablier) { flex: 1 1 16rem; min-width: 0; }
+.assistant-partie-prete .assistant-partie-etat { color: var(--ok); font-weight: 600; }
+.assistant-partie-echec .assistant-partie-etat { color: var(--erreur); font-weight: 600; }
+.assistant-partie-rien .assistant-partie-etat, .assistant-partie-neuf .assistant-partie-etat {
+  color: var(--texte-doux); }
+.assistant-suivi button, .assistant-redaction button { min-height: var(--cible); min-width: var(--cible); }
+.assistant-suivi a.assistant-libelle { display: inline-flex; align-items: center; min-height: var(--cible);
+  color: var(--libelle); }
+.assistant-texte { display: grid; gap: 6px; margin: 10px 0; padding: 10px 12px; border-radius: var(--rayon);
+  border: 1px solid var(--violet-fort); background: var(--violet-pale); min-width: 0; }
+.assistant-texte textarea { width: 100%; min-height: 7rem; font-size: 1.05rem; line-height: 1.4; }
+.assistant-texte .assistant-explication { margin: 0; font-size: 0.85rem; color: var(--texte-doux);
+  overflow-wrap: anywhere; }
+
 /* --- Aperçus, envoi --------------------------------------------------------------- */
 .apercu-document summary { min-height: var(--cible); display: flex; align-items: center; font-weight: 600;
   cursor: pointer; }

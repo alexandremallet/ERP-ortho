@@ -47,6 +47,9 @@ logger = logging.getLogger("ortho.bilans")
 LIBELLE_FINALISER = ("Je confirme : le compte rendu est complet. Une fois finalisé, il est "
                      "figé ; une correction passera par une nouvelle révision.")
 ENVOYES_AFFICHES = 50
+AIDE_NOTES = ("Tapez, ou dictez avec les touches Windows + H. Écrivez comme vous parlez : "
+              "« assise au fauteuil, vigilance normale, toux aux liquides, je propose eau "
+              "gélifiée et texture hachée ». Ces notes ne sont jamais imprimées ni envoyées.")
 
 
 def generateur_pdf():
@@ -233,7 +236,17 @@ def bilan(request, pk):
         equipe = [{"contact": c, "canaux": _canaux(bilan, c)} for c in services.contacts_equipe(bilan)]
     envois = list(services.envois_de(bilan).select_related("destinataire").order_by("-cree_le",
                                                                                      "-pk"))
+    from . import vues_assistant
+
+    assistant = vues_assistant.disponible(bilan)
     return render(request, "bilans/bilan.html", {
+        # Notes et assistant : brouillon seulement (un compte rendu finalisé est en
+        # lecture seule, sans proposition ni bouton).
+        "assistant": assistant,
+        "notes_visibles": bilan.est_brouillon and (assistant or bool(bilan.notes_dictees)),
+        "aide_notes": AIDE_NOTES,
+        "assistant_dictee": vues_assistant.contexte_dictee(bilan) if assistant else {},
+        "assistant_redaction": vues_assistant.contexte_redaction(bilan) if assistant else {},
         "bilan": bilan,
         "acte": acte,
         "patient": acte.patient,

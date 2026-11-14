@@ -342,6 +342,59 @@ def enregistrer_rubrique(bilan: Bilan, code: str, valeur, utilisateur) -> BilanD
     return deglutition
 
 
+# Textes communs du bilan qu'un service peut écrire (assistant : propositions acceptées).
+CHAMPS_TEXTE_COMMUNS = ("observations_generales", "conclusion", "projet_therapeutique",
+                        "notes_dictees")
+
+
+def enregistrer_texte(bilan: Bilan, champ: str, texte: str, utilisateur) -> Bilan:
+    """Texte commun du bilan (conclusion, projet thérapeutique…, notes libres), comme
+    l'édition en ligne : brouillon seulement, trace au journal du NOM du champ, jamais du
+    texte."""
+    if champ not in CHAMPS_TEXTE_COMMUNS:
+        raise ErreurBilan("Ce champ ne s'écrit pas ici.")
+    if not isinstance(texte, str):
+        raise RubriqueInvalide([f"{champ} : texte attendu"])
+    texte = texte.strip()
+    if len(texte) > sch.LONGUEUR_TEXTE_MAX:
+        raise RubriqueInvalide([f"{champ} : texte trop long ({sch.LONGUEUR_TEXTE_MAX} "
+                                "caractères au plus)"])
+    with transaction.atomic():
+        bilan = _brouillon(bilan)
+        bilan = Bilan.objects.select_for_update().get(pk=bilan.pk)
+        if getattr(bilan, champ) != texte:
+            setattr(bilan, champ, texte)
+            bilan.save(update_fields=[champ, "modifie_le"])
+            tracer("modification", bilan, utilisateur=utilisateur, champ=champ)
+    return bilan
+
+
+def oublier_propositions(bilan: Bilan, utilisateur) -> None:
+    """Compte rendu figé : les demandes encore en file auprès de l'assistant sont
+    annulées et ses propositions encore ouvertes deviennent périmées (rien ne
+    réapparaît si le compte rendu est rouvert plus tard)."""
+    try:
+        from apps.assistant import services as assistant
+        from apps.assistant.models import (
+            STATUTS_OUVERTS,
+            DemandeIA,
+            Proposition,
+            StatutProposition,
+        )
+    except ImportError:  # pragma: no cover - assistant absent
+        return
+    filtre = {"objet_type": Bilan._meta.label_lower, "objet_id": bilan.pk}
+    for demande in DemandeIA.objects.filter(statut__in=STATUTS_OUVERTS, **filtre):
+        try:
+            assistant.annuler(demande, utilisateur)
+        except ValidationError:
+            pass
+    # Le socle n'offre pas (encore) de service « périmer » : mise à jour directe, sans
+    # contenu au journal.
+    Proposition.objects.filter(statut=StatutProposition.PROPOSEE, **filtre).update(
+        statut=StatutProposition.PERIMEE, decidee_le=horloge.maintenant())
+
+
 def modifier_cotation(bilan: Bilan, utilisateur, *, nomenclature: Nomenclature | None = None,
                       type_acte: str | None = None) -> Acte:
     """La cotation saisie sur le bilan alimente l'acte : passe par ``enregistrer_acte``
@@ -456,6 +509,7 @@ def finaliser(bilan: Bilan, utilisateur, *, generer_pdf: GenerateurPDF | None = 
                    document=document.pk, empreinte=document.empreinte,
                    version_schema=bilan.deglutition.version_schema)
             synchroniser_taches(bilan.acte)
+            oublier_propositions(bilan, utilisateur)
     except BaseException:
         if document is not None:
             _retirer_fichier(document)

@@ -68,6 +68,13 @@ def test_toutes_les_pages_exigent_une_session(client, brouillon):
         ("post", reverse("bilans:confirmer_envoi", args=[pk, envoi.pk])),
         ("post", reverse("bilans:envoi_manuel", args=[pk, envoi.pk])),
         ("post", reverse("bilans:annuler_envoi", args=[pk, envoi.pk])),
+        ("get", reverse("bilans:assistant_dictee", args=[pk])),
+        ("get", reverse("bilans:assistant_redaction", args=[pk])),
+        ("post", reverse("bilans:assistant_remplir", args=[pk])),
+        ("post", reverse("bilans:assistant_textes", args=[pk])),
+        ("post", reverse("bilans:assistant_tout_accepter", args=[pk])),
+        ("post", reverse("bilans:assistant_accepter", args=[pk, 1])),
+        ("post", reverse("bilans:assistant_ignorer", args=[pk, 1])),
     ]
     assert len(adresses) == len(urls_bilans.urlpatterns)
     for methode, url in adresses:

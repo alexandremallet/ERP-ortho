@@ -43,6 +43,7 @@ class Bilan(SansSuppression):
     CHAMPS_CONTENU = (
         "type_bilan", "titre", "indications", "observations_generales", "conclusion",
         "projet_therapeutique", "destinataire_id", "copie_equipe_soignante", "precedent_id",
+        "notes_dictees",
     )
 
     acte = models.OneToOneField(Acte, on_delete=models.PROTECT, related_name="bilan")
@@ -53,6 +54,13 @@ class Bilan(SansSuppression):
     observations_generales = models.TextField("observations générales", blank=True)
     conclusion = models.TextField(blank=True)
     projet_therapeutique = models.TextField("projet thérapeutique", blank=True)
+    # Notes tapées ou dictées pendant la visite, lues par l'assistant pour proposer les
+    # cases du formulaire. CONFIDENTIELLES comme le reste du bilan : jamais dans le PDF du
+    # compte rendu, la fiche-patient, un message, une facture ni un journal.
+    notes_dictees = models.TextField(
+        "notes libres", blank=True,
+        help_text="Jamais imprimées ni envoyées : elles servent seulement à l'assistant.",
+    )
     destinataire = models.ForeignKey(
         Contact, on_delete=models.PROTECT, null=True, blank=True, related_name="bilans_recus",
         limit_choices_to={"type": TypeContact.MEDECIN, "archive_le__isnull": True},

@@ -4,7 +4,7 @@ Aucune URL de suppression : rien ne se supprime (brief §3).
 """
 from django.urls import path
 
-from . import views
+from . import views, vues_assistant
 
 app_name = "bilans"
 
@@ -30,4 +30,16 @@ urlpatterns = [
          name="confirmer_envoi"),
     path("<int:pk>/envois/<int:envoi_pk>/manuel/", views.envoi_manuel, name="envoi_manuel"),
     path("<int:pk>/envois/<int:envoi_pk>/annuler/", views.annuler_envoi, name="annuler_envoi"),
+    # Assistant (décision D60) : il propose, l'utilisatrice accepte ou ignore.
+    path("<int:pk>/assistant/dictee/", vues_assistant.dictee, name="assistant_dictee"),
+    path("<int:pk>/assistant/redaction/", vues_assistant.redaction,
+         name="assistant_redaction"),
+    path("<int:pk>/assistant/remplir/", vues_assistant.remplir, name="assistant_remplir"),
+    path("<int:pk>/assistant/textes/", vues_assistant.textes, name="assistant_textes"),
+    path("<int:pk>/assistant/tout-accepter/", vues_assistant.tout_accepter,
+         name="assistant_tout_accepter"),
+    path("<int:pk>/assistant/propositions/<int:proposition_pk>/accepter/",
+         vues_assistant.accepter, name="assistant_accepter"),
+    path("<int:pk>/assistant/propositions/<int:proposition_pk>/ignorer/",
+         vues_assistant.ignorer, name="assistant_ignorer"),
 ]
