@@ -161,7 +161,23 @@ def importer_ordonnance(contenu: bytes | Path, *, nom: str, patient, prescripteu
             document=document.pk, actes=[a.pk for a in actes],
             remplace=remplace.pk if remplace is not None else None,
         )
+        _demander_lecture(ordonnance, utilisateur)
     return ordonnance
+
+
+def _demander_lecture(ordonnance: Ordonnance, utilisateur=None) -> None:
+    """Décision D60 : dès qu'une ordonnance arrive (photo, pièce jointe, ordonnance
+    corrigée), l'assistant est invité à la lire, si il est allumé. Point commun de tous
+    les chemins d'import. Jamais bloquant : si la mise en file échoue, l'import réussit
+    quand même (point de sauvegarde, journal technique sans contenu)."""
+    try:
+        with transaction.atomic():
+            from . import ia
+
+            ia.demander_lecture(ordonnance, utilisateur)
+    except Exception as erreur:  # l'assistant ne doit jamais empêcher un import
+        logger.warning("assistant lecture non demandee ordonnance=%s (%s)", ordonnance.pk,
+                       type(erreur).__name__)
 
 
 def enregistrer_export(ordonnance: Ordonnance, contenu: bytes | Path, *, nom: str,
@@ -184,6 +200,100 @@ def enregistrer_export(ordonnance: Ordonnance, contenu: bytes | Path, *, nom: st
 def ordonnance_courante(acte: Acte) -> Ordonnance | None:
     """Dernière ordonnance rattachée à l'acte (une ordonnance corrigée suit l'initiale)."""
     return Ordonnance.objects.filter(actes=acte).order_by("-pk").first()
+
+
+# --- Cases du contrôle, une à une ----------------------------------------------------------
+
+# Champs qui ne changent pas le verdict : les modifier n'invite pas à recontrôler.
+CHAMPS_HORS_VERDICT = frozenset({"indication"})
+ACTION_CASE = "ordonnance_case_modifiee"
+ACTION_CHAMP = "ordonnance_champ_modifie"
+
+
+def enregistrer_case_validee(form, champ: str, utilisateur=None) -> bool:
+    """Enregistre une case déjà validée par ``forms.formulaire_case`` : ce champ seul
+    (``update_fields`` : un ``save()`` complet depuis une instance périmée écraserait le
+    résultat du contrôle), journal sans la valeur. Le verdict ne change pas : il ne
+    change qu'avec ``controler``. Rend True si la valeur a changé."""
+    if not form.has_changed():
+        return False
+    with transaction.atomic():
+        objet = form.save(commit=False)
+        objet.save(update_fields=[champ, "modifie_le"])
+        tracer(ACTION_CHAMP if champ in CHAMPS_HORS_VERDICT else ACTION_CASE, objet,
+               utilisateur=utilisateur, champ=champ)
+    logger.info("ordonnance_case ordonnance=%s champ=%s", objet.pk, champ)
+    return True
+
+
+def _valeur_de_formulaire(valeur) -> str:
+    if valeur is True:
+        return "true"
+    if valeur is False:
+        return "false"
+    if valeur is None:
+        return ""
+    if hasattr(valeur, "isoformat"):
+        return valeur.isoformat()
+    if hasattr(valeur, "pk"):
+        return str(valeur.pk)
+    return str(valeur)
+
+
+def enregistrer_case(ordonnance: Ordonnance, champ: str, valeur, utilisateur=None) -> bool:
+    """Même enregistrement qu'une case touchée à l'écran (mêmes contrôles, même journal,
+    même invitation à recontrôler), pour une valeur donnée par le code (assistant).
+    Lève ValidationError avec le message de l'écran si la valeur est refusée."""
+    from .forms import CASES_CONTROLE, formulaire_case
+
+    if champ not in CASES_CONTROLE:
+        raise ValidationError(f"Case inconnue : {champ}.")
+    ordonnance = Ordonnance.objects.get(pk=ordonnance.pk)
+    nom = f"ordonnance-{ordonnance.pk}-{champ}"
+    form = formulaire_case(ordonnance, champ, data={nom: _valeur_de_formulaire(valeur)})
+    if not form.is_valid():
+        raise ValidationError([m for liste in form.errors.values() for m in liste])
+    return enregistrer_case_validee(form, champ, utilisateur)
+
+
+# --- Libellé attendu sur l'ordonnance --------------------------------------------------------
+
+
+def intitules_actes(ordonnance: Ordonnance, actes=None) -> list[str]:
+    """Intitulés officiels des actes couverts, sans doublon ; à défaut, celui de l'acte
+    prévu (ordonnance reçue avant la visite)."""
+    if actes is None:
+        actes = list(ordonnance.actes.select_related("nomenclature").order_by("date", "pk"))
+    intitules = list(dict.fromkeys(a.nomenclature.libelle for a in actes))
+    if not intitules and ordonnance.nomenclature_prevue_id:
+        intitules = [ordonnance.nomenclature_prevue.libelle]
+    return intitules
+
+
+def modele_courrier(parametres: ParametresOrdonnances | None = None):
+    """Modèle de courrier des paramètres, ou None s'il est invalide. Sans écriture en
+    base : des paramètres jamais enregistrés donnent les valeurs par défaut."""
+    from regles import demandes_medecin as regles_demandes
+
+    if parametres is None:
+        parametres = (ParametresOrdonnances.objects.filter(pk=ParametresOrdonnances.PK_UNIQUE)
+                      .first() or ParametresOrdonnances())
+    try:
+        return parametres.vers_modele_courrier()
+    except (regles_demandes.ModeleInvalide, ValueError, TypeError):
+        return None
+
+
+def libelles_attendus(ordonnance: Ordonnance, actes=None) -> list[str]:
+    """Libellé exact attendu sur l'ordonnance, tel que le courrier le demanderait
+    (paramètre « libellé demandé au médecin »), entre guillemets."""
+    from regles import demandes_medecin as regles_demandes
+
+    intitules = intitules_actes(ordonnance, actes)
+    modele = modele_courrier()
+    if modele is None:
+        return [f"« {i} »" for i in intitules]
+    return [regles_demandes.libelle_demande(i, modele) for i in intitules]
 
 
 # --- Contrôle ----------------------------------------------------------------------------

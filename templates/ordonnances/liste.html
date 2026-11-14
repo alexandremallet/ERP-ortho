@@ -35,6 +35,7 @@
               <span class="discret">{{ o.patient.lieu_de_vie }} · reçue le {{ o.recue_le|date:"d/m/Y" }}{% if o.date_ordonnance %} · datée du {{ o.date_ordonnance|date:"d/m/Y" }}{% endif %}{% if o.prescripteur %} · Dr {{ o.prescripteur }}{% endif %}</span>
             </a>
             <span class="badge badge-attention">à contrôler</span>
+            {% include "ordonnances/_badge_assistant.html" %}
           </li>
         {% endfor %}
       </ul>
@@ -55,6 +56,7 @@
             {% if o.question_ald %}<span class="badge badge-attente">ALD à préciser</span>{% endif %}
             {% if o.verdict == "non_conforme" %}<span class="badge badge-alerte">non conforme</span>{% endif %}
             {% if o.en_demande %}<span class="badge">demande en cours</span>{% endif %}
+            {% include "ordonnances/_badge_assistant.html" %}
           </li>
         {% endfor %}
       </ul>

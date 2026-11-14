@@ -8,6 +8,7 @@ import pytest
 from playwright.sync_api import expect
 
 from .outils import attendre_reponse, png_fictif
+from .tactile import champs_sans_libelle, cibles_trop_petites, defilement_horizontal
 
 pytestmark = pytest.mark.interface
 
@@ -207,6 +208,118 @@ def test_camera_accordee_la_photo_part_au_serveur(nouvelle_page, url):
     assert contenu[:2] == b"\xff\xd8", "La photo prise doit arriver en JPEG."
     largeur, hauteur = _dimensions_jpeg(contenu)
     assert largeur > 0 and hauteur > 0
+
+
+FENETRES = {"paysage": (1440, 960), "portrait": (960, 1440)}
+
+
+def _ordonnance_lue_par_l_assistant():
+    """Ordonnance photographiée (image fictive) pour un acte en attente du jeu de
+    démonstration, lue par l'assistant avec une réponse simulée cohérente avec le
+    dossier. Rend (ordonnance, acte)."""
+    from datetime import timedelta
+
+    from apps.actes.models import Acte, BasePriseEnCharge, CircuitFacturation, Realisation
+    from apps.assistant import essais
+    from apps.assistant import services as assistant
+    from apps.ordonnances import ia, services
+    from apps.referentiels.models import ALD
+
+    essais.allumer()
+    acte = (Acte.objects.filter(realisation=Realisation.REALISE,
+                                base_prise_en_charge=BasePriseEnCharge.ORDONNANCE,
+                                circuit=CircuitFacturation.E, fige_le__isnull=True,
+                                ordonnances__isnull=True)
+            .select_related("patient", "prescripteur").order_by("pk").first())
+    if acte is None:
+        pytest.skip("Le jeu de démonstration n'a plus d'acte en attente sans ordonnance.")
+    patient = acte.patient
+    medecin = acte.prescripteur or patient.prescripteur_habituel or patient.medecin_traitant
+    ordonnance = services.importer_ordonnance(
+        png_fictif(600, 800), nom="ordonnance-fictive-assistant.png", patient=patient,
+        actes=[acte])
+    demande = assistant.demande_en_cours(ordonnance, ia.CODE)
+    assert demande is not None, "L'import doit mettre la lecture en file."
+    lecture = {
+        "date_ordonnance": (acte.date - timedelta(days=10)).strftime("%d/%m/%Y"),
+        "medecin_nom": f"{medecin.prenom} {medecin.nom.upper()}" if medecin else None,
+        "medecin_prenom": None, "rpps": None,
+        "patient_nom": patient.nom.upper(), "patient_prenom": patient.prenom,
+        "patient_naissance": None,
+        "texte_prescription": services.intitules_actes(ordonnance)[0] + ", à domicile",
+        "signature_presente": True, "mention_a_domicile": True,
+        "zone_ald": "ald" if patient.ald == ALD.OUI else "hors_ald", "lisible": True,
+    }
+    with essais.reponses_simulees({ia.CODE: lecture}):
+        demande = assistant.traiter(demande)
+    assert demande.statut == "terminee", demande.message_erreur
+    return ordonnance, acte
+
+
+@pytest.mark.parametrize("orientation", list(FENETRES))
+def test_assistant_tout_accepter_et_controler(nouvelle_page, url, orientation):
+    import os
+
+    from apps.ordonnances.models import Ordonnance
+
+    largeur, hauteur = FENETRES[orientation]
+    page = nouvelle_page(viewport={"width": largeur, "height": hauteur})
+    ordonnance, acte = _ordonnance_lue_par_l_assistant()
+    empreinte = ordonnance.document.empreinte
+    page.goto(url(f"/ordonnances/{ordonnance.pk}/"))
+    bloc = page.locator("#assistant-ordonnance")
+    expect(bloc.locator(".assistant-proposition").first).to_be_visible()
+    expect(bloc.get_by_role("button", name="Tout accepter et contrôler")).to_be_visible()
+    # Image chargée : sinon la page se décale pendant un toucher (portrait).
+    page.wait_for_function("() => { const i = document.querySelector('img.scan');"
+                           " return i && i.complete && i.naturalWidth > 0; }")
+    assert champs_sans_libelle(page) == []
+    if os.environ.get("ORTHO_MESURE_CIBLES") == "1":
+        assert cibles_trop_petites(page) == []
+
+    # Le bloc est à côté de l'image : à droite en paysage, juste dessous en portrait.
+    image = page.locator("img.scan").bounding_box()
+    boite = bloc.bounding_box()
+    if orientation == "paysage":
+        assert boite["x"] >= image["x"] + image["width"] - 1
+        assert boite["y"] < image["y"] + image["height"]
+    else:
+        assert boite["y"] >= image["y"] + image["height"] - 1
+    if os.environ.get("ORTHO_CAPTURES_ASSISTANT"):
+        from .conftest import RACINE
+
+        sortie = RACINE / "sorties" / f"assistant-ordonnance-{orientation}.png"
+        sortie.parent.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(sortie), full_page=False)
+
+    # Une proposition acceptée seule : la case de la liste de contrôle se met à jour.
+    signature = bloc.locator(".assistant-proposition",
+                             has_text="Signature du prescripteur présente")
+    with page.expect_response(lambda r: "/liste-de-controle/" in r.url):
+        with attendre_reponse(page, "/accepter/"):
+            signature.get_by_role("button", name="Accepter", exact=True).tap()
+    case = page.locator(f"#case-{ordonnance.pk}-signature_presente")
+    expect(case.locator("input[value=true]")).to_be_checked()
+    expect(bloc.locator(".assistant-proposition",
+                        has_text="Signature du prescripteur présente")).to_have_count(0)
+
+    # Un seul geste pour le reste : tout accepter, puis le contrôle existant.
+    with page.expect_navigation():
+        page.get_by_role("button", name="Tout accepter et contrôler").tap()
+    expect(page).to_have_url(re.compile(r"#resultat$"))
+    ordonnance = Ordonnance.objects.get(pk=ordonnance.pk)
+    assert ordonnance.cases_renseignees and ordonnance.verdict != "a_controler"
+    attendu = "Non conforme" if ordonnance.verdict == "non_conforme" else "Conforme"
+    expect(page.locator("#resultat .verdict")).to_contain_text(attendu)
+    for champ in ("signature_presente", "prescripteur_identifie", "patient_identifie",
+                  "libelle_conforme", "mention_a_domicile"):
+        expect(page.locator(f"#case-{ordonnance.pk}-{champ} input[value=true]")).to_be_checked()
+    expect(page.locator(f"#case-{ordonnance.pk}-zone_ald input[value={ordonnance.zone_ald}]")
+           ).to_be_checked()
+    expect(page.locator("body")).to_contain_text("puis contrôle lancé")
+    assert ordonnance.document.empreinte == empreinte
+    assert ordonnance.document.verifier_empreinte(), "Le fichier d'origine est intact."
+    assert defilement_horizontal(page) == 0, "Débordement horizontal"
 
 
 def test_camera_refusee_message_clair_et_repli_sur_le_fichier(page, url):

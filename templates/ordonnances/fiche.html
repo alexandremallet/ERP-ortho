@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load actes_ecrans %}
+{% load actes_ecrans assistant %}
 {% block titre %}Ordonnance n°{{ ordonnance.pk }}{% endblock %}
 {% block contenu %}
   {% include "ordonnances/_onglets.html" %}
@@ -15,19 +15,23 @@
   </header>
 
   <div class="fiche-ordonnance">
-    <section class="visionneuse" aria-label="Ordonnance scannée">
-      {% if scan_altere %}
-        <p class="rappel rappel-alerte">Fichier introuvable ou altéré : il ne correspond plus à son empreinte. Il n'est pas affiché.</p>
-      {% elif scan_image %}
-        <img class="scan" src="{% url 'ordonnances:scan' ordonnance.pk %}" alt="Ordonnance scannée (fichier d'origine)">
-      {% elif scan_pdf %}
-        <iframe class="scan scan-pdf" src="{% url 'ordonnances:scan' ordonnance.pk %}" title="Ordonnance scannée (PDF d'origine)"></iframe>
-      {% else %}
-        <p class="vide">Format non affichable : <a href="{% url 'ordonnances:scan' ordonnance.pk %}">ouvrir le fichier</a>.</p>
-      {% endif %}
-      <p class="aide">Fichier d'origine, jamais modifié. <a href="{% url 'ordonnances:scan' ordonnance.pk %}" target="_blank" rel="noopener">Ouvrir en grand</a></p>
+    {# Paysage : image (et export) à gauche, assistant et contrôle à droite. Portrait : #}
+    {# image, puis assistant et contrôle, puis export (ordonnances.css).               #}
+    <div class="colonne-scan">
+      <section class="visionneuse" aria-label="Ordonnance scannée">
+        {% if scan_altere %}
+          <p class="rappel rappel-alerte">Fichier introuvable ou altéré : il ne correspond plus à son empreinte. Il n'est pas affiché.</p>
+        {% elif scan_image %}
+          <img class="scan" src="{% url 'ordonnances:scan' ordonnance.pk %}" alt="Ordonnance scannée (fichier d'origine)">
+        {% elif scan_pdf %}
+          <iframe class="scan scan-pdf" src="{% url 'ordonnances:scan' ordonnance.pk %}" title="Ordonnance scannée (PDF d'origine)"></iframe>
+        {% else %}
+          <p class="vide">Format non affichable : <a href="{% url 'ordonnances:scan' ordonnance.pk %}">ouvrir le fichier</a>.</p>
+        {% endif %}
+        <p class="aide">Fichier d'origine, jamais modifié. <a href="{% url 'ordonnances:scan' ordonnance.pk %}" target="_blank" rel="noopener">Ouvrir en grand</a></p>
+      </section>
 
-      <section class="groupe-champs" id="export">
+      <section class="groupe-champs export-soins" id="export">
         <h2>Image pour Soins 2000</h2>
         {% if scan_image %}
           <div class="redressement" data-redressement data-src="{% url 'ordonnances:scan' ordonnance.pk %}" data-url-export="{% url 'ordonnances:exporter' ordonnance.pk %}">
@@ -63,16 +67,20 @@
           </div>
         {% endif %}
       </section>
-    </section>
+    </div>
 
     <section class="controle" aria-label="Liste de contrôle">
+      {% if assistant_actif %}
+        <div class="assistant-ordonnance" id="assistant-ordonnance">
+          {% propositions ordonnance %}
+          {% include "ordonnances/_actions_assistant.html" %}
+          {% if lecture_possible %}{% bouton_assistant ordonnance "ordonnances.lecture" libelle=libelle_relire cle=cle_lecture %}
+          {% elif scan_pdf %}<p class="aide">L'assistant ne sait lire que les photos : cette ordonnance est un PDF, à contrôler à la main.</p>{% endif %}
+        </div>
+      {% endif %}
       <h2>Liste de contrôle</h2>
       <p class="rappel">« À domicile » n'est exigée que pour l'acte qui porte le déplacement de la visite. Si un autre acte du même lieu, le même jour, porte déjà le déplacement, elle n'est pas demandée.</p>
-      {% if intitules %}<p class="intitule-attendu"><span class="discret">Intitulé exact attendu :</span> <strong>{{ intitules|join:" ; " }}</strong></p>{% endif %}
-      {{ case_prescripteur }}
-      {% for c in cases %}{{ c }}{% endfor %}
-      {% if case_nomenclature %}{{ case_nomenclature }}{% endif %}
-      {{ bandeau_controle }}
+      {% include "ordonnances/_cases.html" %}
       {% if erreur_controle %}<p class="rappel rappel-alerte" role="alert" id="erreur-controle">{{ erreur_controle }}</p>{% endif %}
       <form method="post" action="{% url 'ordonnances:controler' ordonnance.pk %}">
         {% csrf_token %}

@@ -1,0 +1,13 @@
+{% comment %}Liste de contrôle d'une ordonnance. Assistant allumé : rechargée quand une de ses
+propositions est acceptée (événement « assistant-change »), pour voir aussitôt la case remplie ;
+la même réponse met à jour le bouton « Tout accepter et contrôler » (hors bande). Un seul
+rechargement, un peu différé : il passe après celui du bloc des propositions.{% endcomment %}
+<div class="liste-controle" id="liste-controle-{{ ordonnance.pk }}"{% if assistant_actif %}
+     hx-get="{% url 'ordonnances:cases' ordonnance.pk %}" hx-trigger="assistant-change from:body delay:400ms" hx-swap="outerHTML"{% endif %}>
+  {% if intitules %}<p class="intitule-attendu"><span class="discret">Intitulé exact attendu :</span> <strong>{{ intitules|join:" ; " }}</strong></p>{% endif %}
+  {{ case_prescripteur }}
+  {% for c in cases %}{{ c }}{% endfor %}
+  {% if case_nomenclature %}{{ case_nomenclature }}{% endif %}
+  {{ bandeau_controle }}
+</div>
+{% if avec_actions %}{% include "ordonnances/_actions_assistant.html" with oob=True %}{% endif %}

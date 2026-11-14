@@ -1,0 +1,1 @@
+{% if o.ia_en_cours %}<span class="badge badge-assistant"><span class="assistant-sablier" aria-hidden="true"></span>lecture en cours</span>{% elif o.ia_propositions %}<span class="badge badge-assistant">{{ o.ia_propositions }} proposition{{ o.ia_propositions|pluralize }} à vérifier</span>{% endif %}

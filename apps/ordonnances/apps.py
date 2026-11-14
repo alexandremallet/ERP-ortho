@@ -43,3 +43,10 @@ class OrdonnancesConfig(AppConfig):
         from .historique import ordonnances_du_patient
 
         enregistrer_historique(ordonnances_du_patient)
+
+        # Assistant (décision D60) : lecture de l'ordonnance photographiée.
+        from apps.assistant.registre import enregistrer
+
+        from .ia import COMPETENCE
+
+        enregistrer(COMPETENCE)

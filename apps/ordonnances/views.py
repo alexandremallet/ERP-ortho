@@ -36,6 +36,7 @@ from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from apps.actes.models import Acte, CircuitFacturation
+from apps.assistant import services as assistant
 from apps.documents import envois
 from apps.documents.models import CanalEnvoi, Document, Envoi, StatutEnvoi
 from apps.documents.pdf import ErreurPDF
@@ -46,13 +47,14 @@ from apps.socle import horloge
 from apps.socle.journal import tracer
 from apps.socle.models import Journal, Tache
 from connecteurs.base import ConnecteurReelIndisponible
+from connecteurs.ia import TYPES_IMAGES
 from regles import demandes_medecin as regles_demandes
 from regles.demandes_medecin import ActionDemande
 from regles.ordonnances import libelle as libelle_non_conformite
 
 from . import demandes
 from . import forms as f
-from . import services
+from . import ia, services
 from .apps import CHAMPS_PARAMETRES
 from .models import (
     LIBELLES_CANAUX,
@@ -160,6 +162,10 @@ def liste(request):
     )
     for o in a_corriger:
         o.libelles = _libelles(o.non_conformites)
+    # Assistant : « n propositions à vérifier » ou « lecture en cours » (rien s'il est éteint).
+    lectures = ia.etat_lectures(a_controler + a_corriger)
+    for o in a_controler + a_corriger:
+        o.ia_propositions, o.ia_en_cours = lectures.get(o.pk, (0, False))
 
     lien_ordonnance = Ordonnance.actes.through.objects.filter(acte_id=OuterRef("pk"))
     en_attente = demandes.actes_en_attente().annotate(a_ordonnance=Exists(lien_ordonnance))
@@ -377,10 +383,12 @@ LIBELLES_CASES = {
     "prescripteur": ("Prescripteur", ""),
     "nomenclature_prevue": ("Acte prévu (ordonnance reçue avant la visite)",
                             "Sert à citer l'intitulé exact dans la demande au médecin."),
+    "indication": ("Texte de la prescription",
+                   "Recopié de l'ordonnance, tel qu'il est écrit. Facultatif."),
 }
 CASES_LISTE = ("signature_presente", "prescripteur_identifie", "patient_identifie",
                "libelle_conforme", "zone_ald", "mention_a_domicile", "date_ordonnance",
-               "numero_prescription_numerique")
+               "numero_prescription_numerique", "indication")
 
 
 def _valeur_case(ordonnance: Ordonnance, champ: str) -> str:
@@ -399,14 +407,7 @@ def _valeur_case(ordonnance: Ordonnance, champ: str) -> str:
 
 def _intitules_attendus(ordonnance: Ordonnance, actes) -> list[str]:
     """Libellé exact attendu sur l'ordonnance, tel que le courrier le demanderait."""
-    intitules = list(dict.fromkeys(a.nomenclature.libelle for a in actes))
-    if not intitules and ordonnance.nomenclature_prevue_id:
-        intitules = [ordonnance.nomenclature_prevue.libelle]
-    try:
-        modele = ParametresOrdonnances.charger().vers_modele_courrier()
-    except (regles_demandes.ModeleInvalide, ValueError, TypeError):
-        return [f"« {i} »" for i in intitules]
-    return [regles_demandes.libelle_demande(i, modele) for i in intitules]
+    return services.libelles_attendus(ordonnance, actes)
 
 
 def rendre_case(ordonnance: Ordonnance, champ: str, *, etat: str = "", erreurs=(),
@@ -482,6 +483,29 @@ EXPLICATIONS_ATTENTE_CPAM = {
 }
 
 
+def _contexte_cases(ordonnance: Ordonnance, actes=None) -> dict:
+    """Liste de contrôle (cases, prescripteur, acte prévu, bandeau « à recontrôler ») :
+    sur la fiche, et seule quand une proposition de l'assistant est acceptée."""
+    if actes is None:
+        actes = list(ordonnance.actes.select_related("nomenclature").order_by("date", "pk"))
+    intitules = _intitules_attendus(ordonnance, actes)
+    aide_libelle = ("Intitulé exact attendu : " + " ; ".join(intitules)) if intitules else \
+        "Aucun acte lié ni acte prévu : rattachez un acte pour connaître l'intitulé attendu."
+    return {
+        "cases": [rendre_case(ordonnance, c, aide_libelle=aide_libelle) for c in CASES_LISTE],
+        "case_prescripteur": rendre_case(ordonnance, "prescripteur"),
+        "case_nomenclature": rendre_case(ordonnance, "nomenclature_prevue") if not actes else "",
+        "intitules": intitules,
+        "bandeau_controle": mark_safe(_bandeau_controle(ordonnance)),
+        "assistant_actif": assistant.actif(),
+    }
+
+
+def _contexte_assistant(ordonnance: Ordonnance) -> dict:
+    """Bouton « Tout accepter et contrôler » : nombre de propositions qui s'enregistrent."""
+    return {"nb_acceptables": len(ia.propositions_acceptables(ordonnance))}
+
+
 def _contexte_fiche(ordonnance: Ordonnance) -> dict:
     ordonnance = Ordonnance.objects.select_related(
         "patient__lieu_de_vie", "patient__prescripteur_habituel", "patient__medecin_traitant",
@@ -505,31 +529,32 @@ def _contexte_fiche(ordonnance: Ordonnance) -> dict:
         })
     type_scan = _type_document(ordonnance.document)
     type_export = _type_document(ordonnance.document_export) if ordonnance.document_export else None
-    intitules = _intitules_attendus(ordonnance, actes)
-    aide_libelle = ("Intitulé exact attendu : " + " ; ".join(intitules)) if intitules else \
-        "Aucun acte lié ni acte prévu : rattachez un acte pour connaître l'intitulé attendu."
     deja = {a.pk for a in actes}
     a_lier = [a for a in f.actes_a_rattacher(ordonnance.patient) if a.pk not in deja]
     points = list(PointDemande.objects.filter(Q(ordonnance=ordonnance) | Q(ordonnance_recue=ordonnance))
                   .select_related("demande__medecin").order_by("-pk"))
     controle_sans_acte = (ordonnance.controles or {}).get(services.CLE_SANS_ACTE)
+    scan_image = bool(type_scan and f.est_image(type_scan[1]))
+    assistant_actif = assistant.actif()
     return {
         "onglet": "liste",
         "ordonnance": ordonnance,
         "patient": ordonnance.patient,
         "dossier_patient": ordonnance.patient,
         "lignes_actes": lignes_actes,
-        "cases": [rendre_case(ordonnance, c, aide_libelle=aide_libelle) for c in CASES_LISTE],
-        "case_prescripteur": rendre_case(ordonnance, "prescripteur"),
-        "case_nomenclature": rendre_case(ordonnance, "nomenclature_prevue") if not actes else "",
-        "intitules": intitules,
+        **_contexte_cases(ordonnance, actes),
         "libelles": _libelles(ordonnance.non_conformites),
         "libelles_sans_acte": _libelles(controle_sans_acte["non_conformites"])
         if controle_sans_acte else [],
-        "bandeau_controle": mark_safe(_bandeau_controle(ordonnance)),
         "scan_altere": type_scan is None,
-        "scan_image": bool(type_scan and f.est_image(type_scan[1])),
+        "scan_image": scan_image,
         "scan_pdf": bool(type_scan and type_scan[1] == "application/pdf"),
+        "assistant_actif": assistant_actif,
+        "lecture_possible": assistant_actif and type_scan is not None
+        and type_scan[1] in TYPES_IMAGES,
+        "cle_lecture": ia.cle(ordonnance),
+        "libelle_relire": ia.LIBELLE_BOUTON,
+        **(_contexte_assistant(ordonnance) if assistant_actif else {}),
         "dossier_scan": str(ordonnance.document.chemin_absolu.parent),
         "export_altere": ordonnance.document_export is not None and type_export is None,
         "dossier_export": (str(ordonnance.document_export.chemin_absolu.parent)
@@ -562,12 +587,7 @@ def case(request, pk, champ):
         html = rendre_case(frais, champ, etat="erreur", erreurs=erreurs,
                            saisie=request.POST.get(nom, ""))
         return HttpResponse(html, status=422)
-    if form.has_changed():
-        with transaction.atomic():
-            objet = form.save(commit=False)
-            objet.save(update_fields=[champ, "modifie_le"])
-            tracer("ordonnance_case_modifiee", objet, utilisateur=request.user, champ=champ)
-        logger.info("ordonnance_case ordonnance=%s champ=%s", pk, champ)
+    services.enregistrer_case_validee(form, champ, request.user)
     frais = Ordonnance.objects.select_related("nomenclature_prevue").get(pk=pk)
     aide = ""
     if champ == "libelle_conforme":
@@ -603,6 +623,11 @@ def controler(request, pk):
         contexte["erreur_controle"] = f"Contrôle impossible : {texte}"
         return render(request, "ordonnances/fiche.html", contexte, status=422)
     logger.info("ordonnance_controlee ordonnance=%s verdict=%s", pk, resultat.verdict)
+    _messages_controle(request, resultat)
+    return redirect(reverse("ordonnances:fiche", args=[pk]) + "#resultat")
+
+
+def _messages_controle(request, resultat) -> None:
     if resultat.conforme and not resultat.question_ald:
         messages.success(request, "Ordonnance conforme.")
     else:
@@ -611,6 +636,69 @@ def controler(request, pk):
     for code in resultat.signalements:
         if code in SIGNALEMENTS_CONTROLE:
             messages.info(request, SIGNALEMENTS_CONTROLE[code])
+
+
+# --- Assistant (décision D60) : lecture de l'ordonnance --------------------------------------
+
+
+@require_GET
+def cases_controle(request, pk):
+    """Fragment : liste de contrôle, rechargée quand une proposition de l'assistant est
+    acceptée (événement « assistant-change »)."""
+    ordonnance = get_object_or_404(Ordonnance, pk=pk)
+    contexte = {"ordonnance": ordonnance, **_contexte_cases(ordonnance)}
+    if contexte["assistant_actif"]:
+        # Même réponse : le bouton « Tout accepter et contrôler », hors bande (une seule
+        # requête par nouveauté de l'assistant).
+        contexte.update(_contexte_assistant(ordonnance), avec_actions=True)
+    return render(request, "ordonnances/_cases.html", contexte)
+
+
+@require_GET
+def actions_assistant(request, pk):
+    """Fragment : bouton « Tout accepter et contrôler » seul (rien si l'assistant est
+    éteint)."""
+    ordonnance = get_object_or_404(Ordonnance, pk=pk)
+    contexte = {"ordonnance": ordonnance, "assistant_actif": assistant.actif()}
+    if contexte["assistant_actif"]:
+        contexte.update(_contexte_assistant(ordonnance))
+    return render(request, "ordonnances/_actions_assistant.html", contexte)
+
+
+@require_POST
+def tout_accepter_et_controler(request, pk):
+    """Un seul geste : accepte les propositions de l'assistant qui s'enregistrent, puis
+    lance le contrôle existant. À la première proposition refusée, on s'arrête (rien
+    n'est contrôlé) et on dit laquelle."""
+    ordonnance = get_object_or_404(Ordonnance, pk=pk)
+    if not assistant.actif():
+        messages.error(request, "L'assistant est éteint : rien n'a été accepté.")
+        return redirect("ordonnances:fiche", pk=pk)
+    resultat_accepte = ia.tout_accepter(ordonnance, request.user)
+    if resultat_accepte.echec is not None:
+        contexte = _contexte_fiche(ordonnance)
+        contexte["erreur_controle"] = (
+            f"« {resultat_accepte.echec.libelle} » n'a pas pu être enregistré : "
+            f"{resultat_accepte.message} Les propositions précédentes sont acceptées ; le "
+            "contrôle n'a pas été lancé.")
+        return render(request, "ordonnances/fiche.html", contexte, status=422)
+    try:
+        resultat = services.controler(ordonnance, request.user)
+    except services.ControleIncomplet as erreur:
+        contexte = _contexte_fiche(ordonnance)
+        contexte["erreur_controle"] = (f"{resultat_accepte.acceptees} proposition(s) "
+                                       f"acceptée(s). {erreur}")
+        return render(request, "ordonnances/fiche.html", contexte, status=422)
+    except (ValidationError, ValueError, LookupError) as erreur:
+        contexte = _contexte_fiche(ordonnance)
+        texte = "; ".join(erreur.messages) if isinstance(erreur, ValidationError) else str(erreur)
+        contexte["erreur_controle"] = f"Contrôle impossible : {texte}"
+        return render(request, "ordonnances/fiche.html", contexte, status=422)
+    logger.info("ordonnance_assistant_tout_accepte ordonnance=%s acceptees=%s verdict=%s",
+                pk, resultat_accepte.acceptees, resultat.verdict)
+    messages.success(request, f"{resultat_accepte.acceptees} proposition(s) de l'assistant "
+                              "acceptée(s), puis contrôle lancé.")
+    _messages_controle(request, resultat)
     return redirect(reverse("ordonnances:fiche", args=[pk]) + "#resultat")
 
 

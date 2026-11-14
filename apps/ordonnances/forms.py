@@ -203,6 +203,7 @@ CASES_CONTROLE = {
     "mention_a_domicile": "oui_non_requis",
     "date_ordonnance": "date",
     "numero_prescription_numerique": "texte",
+    "indication": "texte_long",
     "prescripteur": "prescripteur",
     "nomenclature_prevue": "nomenclature",
 }
@@ -211,7 +212,8 @@ CASES_CONTROLE = {
 def formulaire_case(ordonnance: Ordonnance, champ: str, data=None) -> forms.ModelForm:
     if champ not in CASES_CONTROLE:
         raise KeyError(champ)
-    classe = modelform_factory(Ordonnance, fields=[champ])
+    widgets = {champ: forms.Textarea(attrs={"rows": 2})} if champ == "indication" else None
+    classe = modelform_factory(Ordonnance, fields=[champ], widgets=widgets)
     form = classe(data=data, instance=ordonnance, prefix=f"ordonnance-{ordonnance.pk}")
     champ_form = form.fields[champ]
     if champ == "prescripteur":
