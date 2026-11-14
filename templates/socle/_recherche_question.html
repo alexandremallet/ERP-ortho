@@ -1,0 +1,19 @@
+{% comment %} État d'une question à l'assistant (vues_recherche._rendre_etat). Tant que l'assistant
+   travaille, le bloc se redemande toutes les 2 s. Rien ne s'ouvre sans le geste de
+   l'utilisateur : la réponse est un bouton « Ouvrir : … ». {% endcomment %}
+<div class="recherche-question-etat" id="recherche-question-{{ demande.pk }}"
+     {% if demande.ouverte %}hx-post="{% url 'socle:recherche_question_etat' %}" hx-vals='{"demande": "{{ demande.pk }}"}' hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% if demande.ouverte %}
+    <p class="recherche-assistant-message"><span class="recherche-sablier" aria-hidden="true"></span>
+      {% if demande.message_erreur and demande.essais_injoignable %}L'assistant n'est pas joignable pour l'instant ; il réessaiera tout seul. Vous pouvez fermer : la réponse arrivera dans « À vérifier ».
+      {% else %}L'assistant cherche… (cela peut prendre une minute). Vous pouvez fermer : la réponse arrivera dans « À vérifier ».{% endif %}</p>
+  {% elif proposition %}
+    {% include "socle/_recherche_reponse.html" with proposition=proposition lien=lien %}
+  {% elif demande.statut == "echec" %}
+    <p class="recherche-assistant-message recherche-assistant-echec">L'assistant n'a pas pu répondre. Essayez la recherche par mots.</p>
+  {% elif deja_vue %}
+    <p class="recherche-assistant-message">Réponse déjà ouverte ou écartée.</p>
+  {% else %}
+    <p class="recherche-assistant-message">Question annulée.</p>
+  {% endif %}
+</div>

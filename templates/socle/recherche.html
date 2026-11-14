@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block titre %}Recherche{% endblock %}
+{% block contenu %}
+  {% url 'socle:recherche' as u_recherche %}
+  <h1>Recherche</h1>
+  <p class="aide">Un nom de patient, de lieu ou de médecin, un numéro de facture, ou le nom
+    d'un écran (« relances », « tarifs »…). Les accents et les majuscules ne comptent pas ;
+    le début des mots suffit : « chim mir » trouve « CHIMÉRINETTE Mireille ».</p>
+
+  <form method="get" action="{{ u_recherche }}" role="search" class="recherche-page-formulaire">
+    <label class="libelle" for="recherche-page-champ">Chercher</label>
+    <div class="recherche-page-ligne">
+      <input type="search" id="recherche-page-champ" name="q" value="{{ q }}" maxlength="200"
+             autocomplete="off" spellcheck="false">
+      <button type="submit" class="bouton bouton-principal">Chercher</button>
+    </div>
+  </form>
+
+  {% if reponses or en_cours %}
+    <section class="recherche-reponses" aria-labelledby="titre-reponses">
+      <h2 id="titre-reponses">Réponses de l'assistant à vos questions</h2>
+      <p class="aide">L'assistant ne répond jamais lui-même : il propose l'écran où se trouve
+        la réponse. Rien ne s'ouvre tant que vous ne touchez pas le bouton.</p>
+      <ul class="recherche-reponses-liste">
+        {% for ligne in en_cours %}
+          <li><p class="recherche-reponse-question">« {{ ligne.question|default:"question effacée" }} »</p>
+            <p class="recherche-assistant-message"><span class="recherche-sablier" aria-hidden="true"></span>L'assistant cherche… (cela peut prendre une minute ; rechargez la page pour voir sa réponse).</p></li>
+        {% endfor %}
+        {% for ligne in reponses %}
+          <li><p class="recherche-reponse-question">« {{ ligne.question|default:"question effacée" }} »</p>
+            {% include "socle/_recherche_reponse.html" with proposition=ligne.proposition lien=ligne.lien %}</li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  {% if suffisante %}
+    {% if groupe %}<p><a class="bouton" href="{{ u_recherche }}?q={{ q|urlencode }}">← Tous les groupes</a></p>{% endif %}
+    {% for g in groupes %}
+      <section class="recherche-page-groupe" aria-labelledby="groupe-{{ g.code }}">
+        <h2 id="groupe-{{ g.code }}">{{ g.nom }} <span class="recherche-compte">({{ g.resultats|length }}{% if g.plus %} et plus{% endif %})</span></h2>
+        <ul class="recherche-page-liste">
+          {% for r in g.resultats %}
+            <li><a href="{{ r.url }}"><span class="recherche-option-titre">{{ r.titre }}</span>{% if r.sous_titre %}<span class="recherche-option-sous-titre"> — {{ r.sous_titre }}</span>{% endif %}</a>{% if r.archive %} <span class="recherche-archive">archivé</span>{% endif %}</li>
+          {% endfor %}
+        </ul>
+        {% if g.plus and not groupe %}<p><a class="bouton" href="{{ u_recherche }}?q={{ q|urlencode }}&amp;groupe={{ g.code }}">Tout voir : {{ g.nom|lower }}</a></p>{% endif %}
+      </section>
+    {% empty %}
+      <p class="vide">Rien trouvé pour « {{ q }} ». Vérifiez l'orthographe, ou tapez seulement le début du nom.</p>
+    {% endfor %}
+    {% if question_possible %}
+      <form method="post" action="{% url 'socle:recherche_question' %}" class="recherche-page-question">
+        {% csrf_token %}<input type="hidden" name="q" value="{{ q }}">
+        <button type="submit" class="bouton">Demander à l'assistant : « {{ q }} »</button>
+        <p class="aide">L'assistant choisit l'écran où se trouve la réponse ; vous l'ouvrez si c'est le bon.</p>
+      </form>
+    {% endif %}
+  {% elif q %}
+    <p class="vide">Tapez au moins deux lettres.</p>
+  {% endif %}
+{% endblock %}

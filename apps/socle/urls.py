@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import edition, views
+from . import edition, views, vues_recherche
 from .middleware import CHEMIN_SANTE
 
 app_name = "socle"
@@ -31,6 +31,16 @@ urlpatterns = [
          name="mise_en_route_progression"),
     path("mise-en-route/masquer/", views.masquer_mise_en_route, name="masquer_mise_en_route"),
     path("lexique/", views.lexique, name="lexique"),
+    # Recherche unique : page complète (GET, ?q=) et panneau au fil de la frappe (POST :
+    # le texte tapé ne figure dans aucune adresse) ; questions à l'assistant (POST).
+    path("recherche/", vues_recherche.recherche_page, name="recherche"),
+    path("recherche/panneau/", vues_recherche.panneau, name="recherche_panneau"),
+    path("recherche/question/", vues_recherche.question, name="recherche_question"),
+    path("recherche/question/etat/", vues_recherche.question_etat,
+         name="recherche_question_etat"),
+    path("recherche/question/ouvrir/", vues_recherche.question_ouvrir,
+         name="recherche_question_ouvrir"),
+    path("recherche/question/vu/", vues_recherche.question_vu, name="recherche_question_vu"),
     # Sans nom, volontairement : la sonde répond sans session (voir middleware.CHEMIN_SANTE),
     # et le parcours de toutes les URL nommées (tests/scenarios/test_pages.py) exige
     # qu'une URL nommée renvoie vers la connexion sans session.

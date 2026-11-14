@@ -235,4 +235,137 @@
       filtrerLexique(cible);
     }
   });
+
+  /* --- Recherche unique (templates/socle/_recherche.html) -----------------------------
+     Le panneau arrive par HTMX (POST, 200 ms après la frappe). Ici : l'ouvrir et le
+     fermer, « / » pour chercher, flèches pour choisir, Entrée pour ouvrir, Échap pour
+     fermer ; au doigt, toucher un résultat suffit. En portrait, la loupe ouvre la case. */
+  var racineRecherche = document.querySelector("[data-recherche-unique]");
+  if (racineRecherche) { brancherRecherche(racineRecherche); }
+
+  function brancherRecherche(racine) {
+    var champ = racine.querySelector("#recherche-champ");
+    var deroulant = racine.querySelector("#recherche-deroulant");
+    var panneau = racine.querySelector("#recherche-panneau");
+    var assistant = racine.querySelector("#recherche-assistant");
+    var loupe = racine.querySelector("[data-recherche-loupe]");
+    if (!champ || !deroulant || !panneau || !assistant) { return; }
+    var actif = -1;
+    var fermeParUtilisateur = false;
+
+    function options() {
+      var liste = panneau.querySelectorAll(".recherche-option");
+      var reponses = assistant.querySelectorAll(".recherche-reponse-lien");
+      return Array.prototype.slice.call(liste).concat(Array.prototype.slice.call(reponses));
+    }
+    function contenu() {
+      return panneau.textContent.trim() !== "" || assistant.textContent.trim() !== "";
+    }
+    function surligner(rang) {
+      var liste = options();
+      liste.forEach(function (o) {
+        o.classList.remove("recherche-actif");
+        o.removeAttribute("aria-selected");
+      });
+      actif = rang;
+      if (rang < 0 || rang >= liste.length) {
+        actif = -1;
+        champ.removeAttribute("aria-activedescendant");
+        return;
+      }
+      var choisi = liste[rang];
+      choisi.classList.add("recherche-actif");
+      choisi.setAttribute("aria-selected", "true");
+      if (choisi.id) { champ.setAttribute("aria-activedescendant", choisi.id); }
+      if (choisi.scrollIntoView) { choisi.scrollIntoView({ block: "nearest" }); }
+    }
+    function montrer() {
+      if (!contenu() || fermeParUtilisateur) { cacher(); return; }
+      deroulant.hidden = false;
+      champ.setAttribute("aria-expanded", "true");
+    }
+    function cacher() {
+      deroulant.hidden = true;
+      champ.setAttribute("aria-expanded", "false");
+      surligner(-1);
+    }
+    function ouvrirSaisie() {
+      racine.classList.add("recherche-ouverte");
+      if (loupe) { loupe.setAttribute("aria-expanded", "true"); }
+      champ.focus();
+    }
+    function fermerSaisie() {
+      cacher();
+      racine.classList.remove("recherche-ouverte");
+      if (loupe) { loupe.setAttribute("aria-expanded", "false"); }
+    }
+
+    document.addEventListener("htmx:afterSettle", function (evt) {
+      var cible = evt.target;
+      if (!cible || !racine.contains(cible)) { return; }
+      surligner(-1);
+      montrer();
+    });
+    champ.addEventListener("input", function () {
+      fermeParUtilisateur = false;
+      if (champ.value.trim().length < 2) { panneau.innerHTML = ""; montrer(); }
+    });
+    champ.addEventListener("focus", function () {
+      fermeParUtilisateur = false;
+      montrer();
+    });
+    champ.addEventListener("keydown", function (evt) {
+      var liste = options();
+      if (evt.key === "ArrowDown") {
+        evt.preventDefault();
+        fermeParUtilisateur = false;
+        montrer();
+        if (liste.length) { surligner(actif + 1 >= liste.length ? 0 : actif + 1); }
+      } else if (evt.key === "ArrowUp") {
+        evt.preventDefault();
+        if (liste.length) { surligner(actif <= 0 ? liste.length - 1 : actif - 1); }
+      } else if (evt.key === "Enter") {
+        // DÉCISION PROVISOIRE : Entrée sans résultat choisi mène à la page complète des
+        // résultats (envoi normal du formulaire), pas au premier résultat.
+        if (actif >= 0 && actif < liste.length && !deroulant.hidden) {
+          evt.preventDefault();
+          liste[actif].click();
+        }
+      } else if (evt.key === "Escape") {
+        evt.preventDefault();
+        fermeParUtilisateur = true;
+        if (!deroulant.hidden) { cacher(); } else { fermerSaisie(); champ.blur(); }
+      }
+    });
+    racine.addEventListener("keydown", function (evt) {
+      if (evt.key === "Escape" && evt.target !== champ) {
+        fermeParUtilisateur = true;
+        cacher();
+        champ.focus();
+      }
+    });
+    if (loupe) {
+      loupe.addEventListener("click", function () {
+        if (racine.classList.contains("recherche-ouverte")) { fermerSaisie(); }
+        else { ouvrirSaisie(); }
+      });
+    }
+    // Toucher en dehors : le panneau se ferme (la case aussi, en portrait).
+    document.addEventListener("pointerdown", function (evt) {
+      if (racine.contains(evt.target)) { return; }
+      cacher();
+      if (racine.classList.contains("recherche-ouverte")) { fermerSaisie(); }
+    });
+    // « / » : chercher, sauf pendant une saisie dans un autre champ.
+    document.addEventListener("keydown", function (evt) {
+      if (evt.key !== "/" || evt.ctrlKey || evt.altKey || evt.metaKey) { return; }
+      var cible = evt.target;
+      var nom = cible && cible.tagName ? cible.tagName.toLowerCase() : "";
+      if (nom === "input" || nom === "textarea" || nom === "select"
+          || (cible && cible.isContentEditable)) { return; }
+      evt.preventDefault();
+      ouvrirSaisie();
+      champ.select();
+    });
+  }
 })();

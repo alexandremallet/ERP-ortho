@@ -437,3 +437,197 @@ def test_nouveaux_ecrans_tactiles(nouvelle_page, url, chemin, largeur, hauteur):
     assert defilement_horizontal(page) == 0
     petites = [c for c in cibles_trop_petites(page, 44) if "arbre" not in c]
     assert petites == [], petites
+
+
+# --- Recherche unique (templates/socle/_recherche.html) ------------------------------------
+
+SORTIES = Path(__file__).resolve().parents[2] / "sorties"
+QUESTION = "Quelles factures sont encore impayées ?"
+
+
+@pytest.fixture
+def recherche_dans_base(settings):
+    """La case de recherche est incluse dans base.html (zone de travail) : la fixture le
+    vérifie seulement — elle n'ajoute plus rien, pour ne pas la rendre deux fois."""
+    base = (settings.BASE_DIR / "templates" / "base.html").read_text(encoding="utf-8")
+    assert base.count('{% include "socle/_recherche.html" %}') == 1
+
+
+def _patient_trouvable():
+    """Un patient du jeu fictif que ses trois premières lettres font apparaître dans les
+    cinq premiers résultats."""
+    from apps.referentiels.models import Patient
+    from apps.socle import recherche
+
+    for patient in Patient.objects.actifs().order_by("pk"):
+        debut = patient.nom[:3]
+        groupes = recherche.chercher(debut)
+        titres = [r.titre for g in groupes if g.nom == "Patients" for r in g.resultats]
+        if patient.reference in titres:
+            return patient, debut
+    pytest.skip("Aucun patient fictif trouvable par trois lettres.")
+
+
+def _zone_dans_l_ecran(page, selecteur: str) -> None:
+    boite = page.locator(selecteur).bounding_box()
+    largeur = page.viewport_size["width"]
+    hauteur = page.viewport_size["height"]
+    assert boite["x"] >= 0 and boite["x"] + boite["width"] <= largeur + 1, boite
+    assert boite["y"] >= 0 and boite["y"] + boite["height"] <= hauteur + 1, boite
+
+
+def _theme(page, theme: str) -> None:
+    page.evaluate(f"localStorage.setItem('ortho-theme', '{theme}')")
+    page.reload()
+
+
+@pytest.mark.parametrize("largeur, hauteur", [(1440, 960), (960, 1440)])
+def test_recherche_trois_lettres_puis_toucher_le_patient(nouvelle_page, url, recherche_dans_base,
+                                                          largeur, hauteur):
+    from .tactile import cibles_trop_petites, defilement_horizontal
+
+    patient, debut = _patient_trouvable()
+    page = nouvelle_page(viewport={"width": largeur, "height": hauteur})
+    page.goto(url("/taches/"))
+    champ = page.locator("#recherche-champ")
+    if largeur < 1024:
+        expect(champ).to_be_hidden()  # portrait : une loupe
+        SORTIES.mkdir(exist_ok=True)
+        page.screenshot(path=str(SORTIES / "recherche-loupe-portrait.png"))
+        page.locator("#recherche-loupe").tap()
+    else:
+        expect(page.locator("#recherche-loupe")).to_be_hidden()
+    expect(champ).to_be_visible()
+    champ.tap()
+    champ.press_sequentially(debut, delay=40)
+    option = page.locator("#recherche-panneau .recherche-option").filter(
+        has_text=patient.reference)
+    expect(option.first).to_be_visible()
+    expect(champ).to_have_attribute("aria-expanded", "true")
+    assert defilement_horizontal(page) == 0
+    _zone_dans_l_ecran(page, "#recherche-deroulant")
+    petites = [c for c in cibles_trop_petites(page, 44) if "arbre" not in c]
+    assert petites == [], petites
+    with page.expect_navigation():
+        option.first.tap()
+    expect(page).to_have_url(re.compile(rf"/dossiers/patients/{patient.pk}/$"))
+
+
+def test_recherche_au_clavier(page, url, recherche_dans_base):
+    page.goto(url("/taches/"))
+    champ = page.locator("#recherche-champ")
+    page.locator("h1").first.click()
+    page.keyboard.press("/")
+    expect(champ).to_be_focused()
+    page.keyboard.type("relances dues")
+    deroulant = page.locator("#recherche-deroulant")
+    expect(deroulant).to_be_visible()
+    expect(page.locator("#recherche-panneau")).to_contain_text("Relances dues")
+    page.keyboard.press("ArrowDown")
+    premiere = page.locator("#recherche-panneau .recherche-option").first
+    expect(premiere).to_have_class(re.compile("recherche-actif"))
+    expect(champ).to_have_attribute("aria-activedescendant", premiere.get_attribute("id"))
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowUp")
+    expect(premiere).to_have_class(re.compile("recherche-actif"))
+    page.keyboard.press("Escape")
+    expect(deroulant).to_be_hidden()
+    expect(champ).to_have_attribute("aria-expanded", "false")
+    page.keyboard.press("ArrowDown")  # rouvre, sans requête de plus
+    expect(deroulant).to_be_visible()
+    with page.expect_navigation():
+        page.keyboard.press("Enter")
+    expect(page).to_have_url(re.compile(r"/relances/revue/\?etape=4$"))
+
+
+def test_recherche_entree_sans_choix_mene_a_la_page_complete(page, url, recherche_dans_base):
+    page.goto(url("/taches/"))
+    champ = page.locator("#recherche-champ")
+    champ.fill("tarifs")
+    with page.expect_navigation():
+        champ.press("Enter")
+    expect(page).to_have_url(re.compile(r"/recherche/\?q=tarifs$"))
+    expect(page.locator("main").get_by_role("link", name="Tarifs et nomenclature")).to_be_visible()
+
+
+def test_toucher_dehors_ferme_le_panneau(page, url, recherche_dans_base):
+    page.goto(url("/taches/"))
+    page.locator("#recherche-champ").fill("sauvegarde")
+    deroulant = page.locator("#recherche-deroulant")
+    expect(deroulant).to_be_visible()
+    page.locator("h1").first.tap()
+    expect(deroulant).to_be_hidden()
+
+
+def _debut_le_plus_riche() -> str:
+    """Trois lettres du jeu fictif qui font apparaître le plus de groupes (capture)."""
+    from apps.referentiels.models import Contact, Lieu, Patient
+    from apps.socle import recherche
+
+    debuts = {o.nom[:3] for o in Patient.objects.actifs()} | {
+        o.nom[:3] for o in Contact.objects.actifs()} | {
+        o.nom_affichage[:3] for o in Lieu.objects.actifs()}
+    return max(sorted(debuts), key=lambda d: (len(recherche.chercher(d)), d))
+
+
+@pytest.mark.parametrize("theme", ["sombre", "clair"])
+def test_capture_du_panneau(nouvelle_page, url, recherche_dans_base, theme):
+    debut = _debut_le_plus_riche()
+    page = nouvelle_page(viewport={"width": 1440, "height": 960})
+    page.goto(url("/taches/"))
+    _theme(page, theme)
+    SORTIES.mkdir(exist_ok=True)
+    page.screenshot(path=str(SORTIES / f"recherche-barre-{theme}.png"))
+    champ = page.locator("#recherche-champ")
+    champ.tap()
+    champ.press_sequentially(debut, delay=40)
+    expect(page.locator("#recherche-panneau .recherche-groupe").first).to_be_visible()
+    page.keyboard.press("ArrowDown")
+    SORTIES.mkdir(exist_ok=True)
+    page.screenshot(path=str(SORTIES / f"recherche-panneau-{theme}.png"))
+
+
+@pytest.mark.parametrize("theme, largeur, hauteur", [("sombre", 1440, 960),
+                                                      ("clair", 1440, 960),
+                                                      ("sombre", 960, 1440)])
+def test_question_a_l_assistant_puis_toucher_le_lien(nouvelle_page, url, recherche_dans_base,
+                                                     theme, largeur, hauteur):
+    from apps.assistant import essais, services
+
+    from .tactile import defilement_horizontal
+
+    essais.allumer()
+    page = nouvelle_page(viewport={"width": largeur, "height": hauteur})
+    page.goto(url("/taches/"))
+    _theme(page, theme)
+    if largeur < 1024:
+        page.locator("#recherche-loupe").tap()
+    champ = page.locator("#recherche-champ")
+    champ.fill(QUESTION)
+    demander = page.get_by_role("option", name=re.compile("Demander à l'assistant"))
+    expect(demander).to_be_visible()
+    demander.tap()
+    expect(page.locator("#recherche-assistant")).to_contain_text(
+        "L'assistant cherche… (cela peut prendre une minute)")
+    with essais.reponses_simulees({"socle.question": {
+            "destination": "impayes", "terme": None, "mots": ["impayées"]}}):
+        assert services.traiter_file() == 1
+    lien = page.get_by_role("button", name="Ouvrir : Factures en attente de paiement")
+    expect(lien).to_be_visible()
+    # Rien ne s'est ouvert sans le geste de l'utilisateur.
+    expect(page).to_have_url(re.compile(r"/taches/$"))
+    assert defilement_horizontal(page) == 0
+    _zone_dans_l_ecran(page, "#recherche-deroulant")
+    SORTIES.mkdir(exist_ok=True)
+    orientation = "paysage" if largeur > hauteur else "portrait"
+    page.screenshot(path=str(SORTIES / f"recherche-question-{theme}-{orientation}.png"))
+    with page.expect_navigation():
+        lien.tap()
+    expect(page).to_have_url(re.compile(r"/paiements/$"))
+
+
+def test_question_absente_si_assistant_eteint(page, url, recherche_dans_base):
+    page.goto(url("/taches/"))
+    page.locator("#recherche-champ").fill(QUESTION)
+    expect(page.locator("#recherche-deroulant")).to_be_visible()
+    expect(page.get_by_role("option", name=re.compile("Demander à l'assistant"))).to_have_count(0)

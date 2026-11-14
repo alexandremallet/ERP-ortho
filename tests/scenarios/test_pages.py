@@ -235,6 +235,8 @@ def jeux_de_parametres(nom: str, parametres: list[str], objets: dict):
                 valeurs[p] = "patient"
             elif p == "app_label":
                 valeurs[p] = "referentiels"
+            elif p == "code" and nom.startswith("documents:message"):
+                valeurs[p] = "relances.relance_1"  # un modèle de message déclaré
             elif p in ("champ", "code"):
                 valeurs[p] = "nom" if p == "champ" else "texture"
             elif p == "jour":

@@ -210,9 +210,13 @@ def test_facture_emise_sans_formulaire_de_modification(connecte, acte_d, utilisa
                                                        faux_pdf):
     facture = _emettre(acte_d, utilisateur, faux_pdf)
     fiche = _page(connecte, reverse("facturation:facture", args=[facture.pk]))
+    # Formulaires du socle présents sur toutes les pages : verrouillage et recherche.
     assert _actions_formulaires(fiche) <= {
-        reverse("facturation:preparer_envoi", args=[facture.pk]), reverse("socle:verrouiller")}
-    assert "hx-post" not in fiche and "/edition/" not in fiche
+        reverse("facturation:preparer_envoi", args=[facture.pk]), reverse("socle:verrouiller"),
+        reverse("socle:recherche")}
+    envois_htmx = set(re.findall(r'hx-post="([^"]*)"', fiche))
+    assert all(adresse.startswith("/recherche/") for adresse in envois_htmx), envois_htmx
+    assert "/edition/" not in fiche
     # Une émission de plus ne renumérote rien.
     connecte.post(reverse("facturation:emettre", args=[facture.pk]), CONFIRME)
     facture.refresh_from_db()

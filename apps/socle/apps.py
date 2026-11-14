@@ -26,3 +26,10 @@ class SocleConfig(AppConfig):
         )
         avertissements.enregistrer(controles.parametres_incomplets)
         avertissements.enregistrer(controles.mode_des_envois)
+
+        # Recherche unique : fournisseurs du socle (patients, lieux, contacts, factures,
+        # écrans) ; « Demander à l'assistant » (compétence socle.question).
+        from . import ia, recherche
+
+        recherche.brancher()
+        ia.brancher()

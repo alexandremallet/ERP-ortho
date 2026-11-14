@@ -451,10 +451,11 @@ def test_tarifs_sans_formulaire_de_modification(connecte, grille):  # noqa: F811
     assert "ne modifie jamais un acte passé" in page
     assert "BILAN_OMF_ORALITE" in page
     detail = connecte.get(reverse("actes:grille", args=[grille.pk])).content.decode()
-    # Le seul formulaire de la page de détail est la validation (et le verrouillage du socle).
+    # Le seul formulaire de la page de détail est la validation (avec, sur toutes les pages,
+    # le verrouillage et la recherche du socle).
     actions = set(re.findall(r'<form[^>]*action="([^"]*)"', detail))
     assert actions <= {reverse("actes:valider_grille", args=[grille.pk]),
-                       reverse("socle:verrouiller")}
+                       reverse("socle:verrouiller"), reverse("socle:recherche")}
 
 
 def test_alerte_grille_non_validee_sur_la_visite(connecte, creer_acte, creer_patient,  # noqa: F811

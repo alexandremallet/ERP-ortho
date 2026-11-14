@@ -1,0 +1,19 @@
+{% comment %} Une réponse de l'assistant : un bouton « Ouvrir : … » (le geste de l'utilisateur), ou
+   une information quand l'assistant ne sait pas où aller ; « Ce n'est pas ça » l'écarte. {% endcomment %}
+<div class="recherche-reponse" id="recherche-reponse-{{ proposition.pk }}">
+  {% if lien %}
+    <form method="post" action="{% url 'socle:recherche_question_ouvrir' %}" class="recherche-reponse-ouvrir">
+      {% csrf_token %}<input type="hidden" name="proposition" value="{{ proposition.pk }}">
+      <button type="submit" class="bouton bouton-principal recherche-reponse-lien"
+              id="recherche-reponse-lien-{{ proposition.pk }}">{{ proposition.libelle }}</button>
+    </form>
+    {% if proposition.explication %}<p class="aide">L'assistant a choisi cet écran {{ proposition.explication }}. Vérifiez sur l'écran : c'est lui qui montre les vraies données.</p>{% endif %}
+  {% else %}
+    <p class="recherche-assistant-message recherche-assistant-info">{{ proposition.libelle }}</p>
+  {% endif %}
+  <form method="post" action="{% url 'socle:recherche_question_vu' %}" class="recherche-reponse-vu"
+        hx-post="{% url 'socle:recherche_question_vu' %}" hx-target="#recherche-reponse-{{ proposition.pk }}" hx-swap="outerHTML">
+    {% csrf_token %}<input type="hidden" name="proposition" value="{{ proposition.pk }}">
+    <button type="submit" class="bouton">{% if lien %}Ce n'est pas ça{% else %}Vu{% endif %}</button>
+  </form>
+</div>

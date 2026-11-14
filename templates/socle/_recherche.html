@@ -1,0 +1,34 @@
+{% comment %}Recherche unique (apps/socle/recherche.py), à inclure dans base.html en tête de la
+zone de travail : <main class="detail" id="detail">{% include "socle/_recherche.html" %}…
+- Écran large : la case reste visible en haut de la zone de travail (elle suit le défilement).
+- Écran étroit (portrait) : une loupe flottante au-dessus de la barre du bas ouvre la case.
+- « / » place le curseur dans la case ; flèches, Entrée, Échap (static/js/socle.js).
+- Sans JavaScript : le formulaire mène à la page complète /recherche/?q=…
+Le panneau se demande en POST : le texte tapé ne figure dans aucune adresse.{% endcomment %}
+{% url 'socle:recherche' as u_recherche %}
+<div class="recherche-unique" id="recherche-unique" data-recherche-unique>
+  <form method="get" action="{{ u_recherche }}" role="search" class="recherche-formulaire"
+        id="recherche-formulaire">
+    <label class="visuellement-cache" for="recherche-champ">Chercher un patient, un lieu, un contact, une facture ou un écran</label>
+    <span class="recherche-saisie">
+      <input type="search" id="recherche-champ" name="q" maxlength="200" autocomplete="off"
+             spellcheck="false" enterkeyhint="search"
+             placeholder="Chercher : patient, médecin, lieu, n° de facture, écran…"
+             role="combobox" aria-autocomplete="list" aria-expanded="false"
+             aria-controls="recherche-panneau" aria-keyshortcuts="/"
+             hx-post="{% url 'socle:recherche_panneau' %}"
+             hx-trigger="input changed delay:200ms, search"
+             hx-target="#recherche-panneau" hx-swap="innerHTML" hx-sync="this:replace">
+      <kbd class="recherche-raccourci" aria-hidden="true">/</kbd>
+    </span>
+    <button type="submit" class="bouton recherche-envoyer">Chercher</button>
+  </form>
+  <div class="recherche-deroulant" id="recherche-deroulant" hidden>
+    <div class="recherche-panneau" id="recherche-panneau" role="listbox"
+         aria-label="Résultats de la recherche"></div>
+    <div class="recherche-assistant" id="recherche-assistant" aria-live="polite"></div>
+  </div>
+  <button type="button" class="recherche-loupe" id="recherche-loupe" data-recherche-loupe
+          aria-controls="recherche-formulaire" aria-expanded="false"
+          aria-label="Chercher un patient, un lieu, un contact, une facture ou un écran"><span>Chercher</span></button>
+</div>

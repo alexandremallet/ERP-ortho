@@ -1,0 +1,32 @@
+{# Panneau de la recherche unique (vues_recherche.panneau) : 5 résultats par groupe au plus. #}
+{% url 'socle:recherche' as u_recherche %}
+{% for groupe in groupes %}
+  <div class="recherche-groupe" role="group" aria-labelledby="recherche-groupe-{{ groupe.code }}">
+    <p class="recherche-groupe-titre" id="recherche-groupe-{{ groupe.code }}">{{ groupe.nom }}</p>
+    {% for r in groupe.resultats %}
+      <a class="recherche-option" role="option" id="recherche-option-{{ groupe.code }}-{{ forloop.counter }}"
+         href="{{ r.url }}" tabindex="-1">
+        <span class="recherche-option-titre">{{ r.titre }}</span>{% if r.sous_titre %}<span class="recherche-option-sous-titre"> — {{ r.sous_titre }}</span>{% endif %}{% if r.archive %} <span class="recherche-archive">archivé</span>{% endif %}
+      </a>
+    {% endfor %}
+    {% if groupe.plus %}
+      <a class="recherche-option recherche-tout-voir" role="option" tabindex="-1"
+         id="recherche-option-{{ groupe.code }}-tout"
+         href="{{ u_recherche }}?q={{ q|urlencode }}&amp;groupe={{ groupe.code }}">Tout voir : {{ groupe.nom|lower }}</a>
+    {% endif %}
+  </div>
+{% empty %}
+  {% if not question_possible %}<p class="recherche-vide">Rien trouvé pour « {{ q }} ».</p>{% endif %}
+{% endfor %}
+{% if question_possible %}
+  <div class="recherche-groupe" role="group" aria-label="Assistant">
+    <button type="button" class="recherche-option recherche-question" role="option" tabindex="-1"
+            id="recherche-option-question"
+            hx-post="{% url 'socle:recherche_question' %}" hx-include="#recherche-champ"
+            hx-target="#recherche-assistant" hx-swap="innerHTML">
+      <span class="recherche-question-icone" aria-hidden="true"></span>Demander à l'assistant : « {{ q }} »
+    </button>
+  </div>
+{% endif %}
+<a class="recherche-option recherche-page" role="option" tabindex="-1" id="recherche-option-page"
+   href="{{ u_recherche }}?q={{ q|urlencode }}">Tous les résultats sur une page</a>
