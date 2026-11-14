@@ -1,4 +1,4 @@
-{# Aperçu d'un envoi préparé : `a` (envois.apercu), `relance`. Tout ce qui partira, tel qu'il partira. #}
+{# Aperçu d'un envoi préparé : `a` (envois.apercu), `relance` (ou `declaration`). Tout ce qui partira, tel qu'il partira. #}
 {% load relances_ecrans %}
 <div class="apercu-envoi-relance">
   {% if a.simulation %}<p class="bandeau-simulation" role="status"><strong>SIMULATION</strong> — rien ne quittera le poste : le message sera déposé dans la boîte d'envoi simulée.</p>{% endif %}
@@ -7,7 +7,7 @@
     <div><dt>Destinataire</dt><dd>{{ a.destinataire|default:"—" }}</dd></div>
     <div><dt>Adresse</dt><dd class="adresse-envoi">{{ a.adresse|linebreaksbr }}</dd></div>
     {% if a.objet %}<div><dt>Objet</dt><dd class="objet-message">{{ a.objet }}</dd></div>{% endif %}
-    <div><dt>Pièce jointe</dt><dd>{% for p in a.pieces %}<a href="{% url 'relances:document' relance.pk p.id %}" target="_blank" rel="noopener">{{ p.nom }}</a> <span class="discret">({{ p.taille|filesizeformat }})</span>{% if not forloop.last %}<br>{% endif %}{% empty %}aucune{% endfor %}</dd></div>
+    <div><dt>Pièce jointe</dt><dd>{% for p in a.pieces %}<a href="{% if declaration %}{% url 'relances:document_declaration' declaration.pk p.id %}{% else %}{% url 'relances:document' relance.pk p.id %}{% endif %}" target="_blank" rel="noopener">{{ p.nom }}</a> <span class="discret">({{ p.taille|filesizeformat }})</span>{% if not forloop.last %}<br>{% endif %}{% empty %}aucune{% endfor %}</dd></div>
     <div><dt>Statut</dt><dd>{{ a.statut|libelle_statut_envoi }}</dd></div>
   </dl>
   {% if a.corps %}<pre class="corps-message">{{ a.corps }}</pre>{% endif %}

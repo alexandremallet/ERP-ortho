@@ -1,7 +1,7 @@
 """Décisions de l'utilisateur sur les relances (``docs/DECISIONS.md``, D40 à D46), avec
 une horloge simulée et des données fictives :
 
-- D42 : sous le montant minimal (25,00 € par défaut), seulement l'e-mail et l'appel ;
+- D42 : sous le montant minimal (20,00 € par défaut depuis le 14/11/2026), seulement l'e-mail et l'appel ;
 - D43 : rappels sans fin ; c'est l'utilisatrice qui arrête (et peut reprendre) ;
 - D44 : payeur sans e-mail → saisir ses coordonnées ou cocher exprès un courrier payant ;
 - D45 : après un décès, relances suspendues jusqu'au notaire, puis adressées à lui ;
@@ -76,7 +76,7 @@ def _canaux_partis(facture) -> set[str]:
 def test_petite_somme_relancee_gratuitement_sans_fin_jusqu_a_l_arret(
         facture, horloge, traiter_jour, payer, utilisateur):
     horloge.jour(20)
-    payer(facture, D("20.00"))  # reste 15,35 € : sous le montant minimal de 25,00 €
+    payer(facture, D("20.00"))  # reste 15,35 € : sous le montant minimal de 20,00 €
     traitees = []
     for n in range(21, 200):
         horloge.jour(n)
@@ -126,7 +126,9 @@ def test_petite_somme_aucun_moyen_payant_meme_choisi_a_la_main(facture, horloge,
     avancer_jusqua(facture, "relance_3", depuis=31)
     (due,) = services.relances_dues()
     assert [c.value for c in due.etape.canaux] == ["tache_appel"] and not due.envoi_prevu
-    assert due.destinataires[0].courrier_possible is False
+    # Le payeur a un e-mail : aucune case « courrier exceptionnel » n'est proposée.
+    assert not due.destinataires[0].sans_email
+    assert "courrier_simple" not in due.destinataires[0].autres_canaux
 
 
 def test_arreter_puis_reprendre_les_relances(facture, horloge, utilisateur, traiter_jour):
@@ -271,6 +273,13 @@ def test_deces_suspend_puis_relances_au_notaire(facture, horloge, utilisateur, c
     tache.refresh_from_db()
     assert not tache.ouverte  # close dès que le notaire est renseigné
     assert services.faits_de(facture).destinataire_succession_connu
+    # Décision du 14/11/2026 : d'abord la déclaration de créance à la succession.
+    assert services.relances_dues() == []
+    (declaration,) = services.declarations_dues()
+    assert declaration.notaire == notaire and list(declaration.factures) == [facture]
+    services.valider_declaration(services.preparer_declaration(patient),
+                                 utilisateur, confirmation=True)
+    horloge.jour(60)  # ensuite, le calendrier ordinaire repart de la déclaration
     (due,) = services.relances_dues()
     assert due.code == "relance_1" and due.vers_succession
     assert [(d.contact, d.coche) for d in due.destinataires] == [(notaire, True)]
@@ -289,12 +298,18 @@ def test_deces_suspend_puis_relances_au_notaire(facture, horloge, utilisateur, c
     assert services.valider_lot([relance], utilisateur).envoyees == [relance.pk]
 
 
-def test_notaire_sans_email_courrier_a_cocher_expres(facture, horloge, pdf_relances):
+def test_notaire_sans_email_courrier_a_cocher_expres(facture, horloge, pdf_relances,
+                                                     utilisateur):
     patient = facture.patient
     patient.date_deces = date(2026, 3, 20)
     patient.save()
     notaire = _notaire(patient, email=False)
     horloge.jour(30)
+    # Déclaration de créance : au-dessus du montant minimal, le courrier part d'office.
+    declaration = services.preparer_declaration(patient, generer_pdf=pdf_relances)
+    assert [e.canal for e in declaration.envois.all()] == [CanalEnvoi.COURRIER_SIMPLE]
+    services.valider_declaration(declaration, utilisateur, confirmation=True)
+    horloge.jour(60)
     (due,) = services.relances_dues()
     (propose,) = due.destinataires
     assert propose.contact == notaire and propose.sans_email and propose.courrier_possible
@@ -368,7 +383,7 @@ def test_ecran_de_mise_en_demeure_refait_la_lettre_a_la_date_du_jour(
 def test_parametres_reglages_des_envois(connecte):
     page = _page(connecte, reverse("relances:parametres"))
     for texte in ("Jours sans envoi", "Moyens gratuits", "Moyens des rappels réguliers",
-                  "Exemple : 10", "Exemple : 25,00", "Exemple : 30"):
+                  "Exemple : 10", "Exemple : 20,00", "Exemple : 30"):
         assert texte in page, texte
     assert "prescription" not in page.lower()
     reponse = connecte.post(reverse("relances:reglages"), {

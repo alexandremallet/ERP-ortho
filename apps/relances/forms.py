@@ -23,6 +23,9 @@ LIBELLE_MISE_EN_DEMEURE = (
 LIBELLE_DECISION = ("Je confirme cette décision : les relances de cette facture s'arrêtent "
                     "(un arrêt se reprend plus tard depuis la facture, une action en justice "
                     "non).")
+LIBELLE_DECLARATION = (
+    "Je confirme l'envoi de cette déclaration de créance au notaire, telle qu'elle est "
+    "affichée ci-dessus (le courrier postal est payant).")
 LIBELLE_ARRET = ("Je confirme : plus aucune relance ne sera proposée pour cette facture, "
                  "jusqu'à ce que je les reprenne.")
 

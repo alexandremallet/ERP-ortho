@@ -1,0 +1,19 @@
+{% extends "relances/pdf/_lettre.html" %}
+{% block titre %}{{ objet }}{% endblock %}
+{% block contenu %}
+<p class="objet"><strong>Objet : {{ objet }}</strong></p>
+{% for paragraphe in paragraphes %}<p>{{ paragraphe|linebreaksbr }}</p>
+{% endfor %}
+{% endblock %}
+{% block rappel %}
+<h2>Factures dues</h2>
+<table class="rappel factures-dues">
+  <tr><th>Facture</th><th>Date</th><th>Montant</th><th>Déjà réglé</th><th>Reste à payer</th></tr>
+  {% for f in factures %}<tr><td>n° {{ f.numero }}</td><td>{{ f.date }}</td><td>{{ f.montant }}</td><td>{{ f.deja_regle }}</td><td>{{ f.solde }}</td></tr>
+  {% endfor %}<tr><th colspan="4">Total déclaré</th><td><strong>{{ total }}</strong></td></tr>
+</table>
+<table class="rappel">
+  <tr><th>Référence à rappeler avec votre paiement</th><td><strong>{{ reference }}</strong></td></tr>
+  <tr><th>Moyens de paiement</th><td>Virement : IBAN {{ iban|default:"à renseigner" }}{% if bic %} — BIC {{ bic }}{% endif %}<br>Chèque à l'ordre de {{ ordre_cheques|default:"à renseigner" }}</td></tr>
+</table>
+{% endblock %}

@@ -326,6 +326,23 @@ class _Peuplement:
     def jour(self, recul: int) -> date:
         return self.T - timedelta(days=recul)
 
+    def avant_envoi(self) -> None:
+        """Décision D68 : ni facture ni relance un jour sans envoi (le dimanche).
+
+        Les dates du jeu dépendent du jour où on le lance : si l'heure simulée tombe un
+        jour sans envoi, l'envoi de la démonstration se fait le premier jour suivant."""
+        from apps.relances.models import ParametresRelances
+
+        sans = {int(j) for j in (ParametresRelances.charger().jours_sans_envoi or ())}
+        if len(sans) >= 7:
+            return
+        instant = self.h.instant
+        jour = instant.date()
+        while jour.weekday() in sans:
+            jour += timedelta(days=1)
+        if jour != instant.date():
+            self.h.le(jour, heure=instant.hour)
+
     # --- Mise en place ---------------------------------------------------------------------
 
     def executer(self) -> None:
@@ -337,7 +354,7 @@ class _Peuplement:
         self.visite_domicile_bascule()  # J-20 : F, facture annulée, bascule
         self.visite_domicile_appel()   # J-17 : E, médecin injoignable par écrit
         self.facture_mensuelle()       # 1er du mois : facture mensuelle EHPAD + SMR
-        self.visite_esad()             # J-10 : accès direct, brouillon sans payeur
+        self.visite_esad()             # J-10 : bilan passé dans Soins 2000, brouillon sans payeur
         self.relance_et_cheques()      # J-8 à J-6
         self.releve_de_la_semaine()    # J-5 : relevé à moitié rapproché
         self.visite_ssiad()            # J-3 : acte manqué
@@ -444,6 +461,7 @@ class _Peuplement:
         if envoyer:
             envoi = services.preparer_envoi(facture)
             if envoi is not None:
+                self.avant_envoi()
                 facture = services.envoyer(facture, envoi, self.u)
         return facture
 
@@ -557,6 +575,7 @@ class _Peuplement:
             facture = services.emettre(brouillon, self.u, generer_pdf=self.pdf)
             envoi = services.preparer_envoi(facture)
             if envoi is not None:
+                self.avant_envoi()
                 facture = services.envoyer(facture, envoi, self.u)
             self.f_etab.append(facture)
 
@@ -659,25 +678,30 @@ class _Peuplement:
             facture = services.emettre(brouillon, self.u, generer_pdf=self.pdf)
             envoi = services.preparer_envoi(facture)
             if envoi is not None:
+                self.avant_envoi()
                 facture = services.envoyer(facture, envoi, self.u)
             self.f_mensuelles.append(facture)
 
     def visite_esad(self) -> None:
-        """J-10, ESAD : accès direct (CRBO et DMP à faire), et un renouvellement hors ALD
-        dont le payeur n'est pas connu (brouillon)."""
-        from apps.actes.models import BasePriseEnCharge, TypeActe
+        """J-10, ESAD : un bilan sur ordonnance déjà passé dans Soins 2000, et un
+        renouvellement hors ALD dont le payeur n'est pas connu (brouillon).
+
+        Décision D69 : pas d'accès direct — la démonstration n'en montre plus."""
+        from apps.actes.models import TypeActe
         from apps.facturation import services
         from apps.soins2000 import services as soins2000
         from apps.soins2000.models import SaisieSoins2000
 
         jour = self.jour(10)
-        direct = self.acte("P21", jour, "L5", base=BasePriseEnCharge.ACCES_DIRECT, ald_declare=True)
+        premier = self.acte("P21", jour, "L5", prescripteur="M2")
+        self.ordonnance(premier, prescripteur="M2", date_ordonnance=jour - timedelta(days=6),
+                        zone_ald="ald", a_domicile=True)  # patient en ALD, 100 %
         renouvellement = self.acte("P22", jour, "L5", prescripteur="M2",
                                    type_acte=TypeActe.BILAN_RENOUVELLEMENT)
         self.ordonnance(renouvellement, prescripteur="M2", date_ordonnance=jour - timedelta(days=4))
         self.h.le(jour, heure=18)
         services.preparer_brouillons(patient=self.P["P22"])
-        saisie = SaisieSoins2000.objects.filter(acte=direct).first()
+        saisie = SaisieSoins2000.objects.filter(acte=premier).first()
         if saisie is not None and saisie.statut == "pret_a_facturer":
             soins2000.marquer_facture(saisie, self.u)
 
@@ -689,6 +713,7 @@ class _Peuplement:
         from apps.relances import services as relances
 
         self.h.le(self.jour(8), heure=10)
+        self.avant_envoi()
         for due in relances.relances_dues():
             if due.facture.pk == self.f_total.pk and not due.mise_en_demeure:
                 relance = relances.preparer_relance(due.facture, due.code,

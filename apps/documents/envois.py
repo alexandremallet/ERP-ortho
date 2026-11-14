@@ -11,6 +11,9 @@ Cycle d'un envoi :
                   message s'ouvre dans le logiciel de messagerie ; il reste « à envoyer
                   depuis la messagerie » jusqu'à enregistrer_envoi_manuel()
     annuler()   → annule        seulement avant l'envoi
+    jours sans envoi            décision du 14/11/2026 : rien ne part vers une famille ou un
+                                établissement (factures, relances) un jour sans envoi
+                                (dimanche) ; voir ``restreindre_jours_d_envoi``
     enregistrer_envoi_manuel()  → envoye  envoi fait à la main hors application (APImail,
                                           brouillon envoyé depuis la messagerie…)
 
@@ -21,8 +24,9 @@ from __future__ import annotations
 import logging
 import re
 import threading
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -84,6 +88,69 @@ class EnvoiNonConfirme(ErreurEnvoi):
 
 class TransitionInterdite(ErreurEnvoi):
     pass
+
+
+class JourSansEnvoi(ErreurEnvoi):
+    """Décision du 14/11/2026 : rien ne part ce jour-là vers une famille ou un
+    établissement (factures, relances). ``prochain`` : premier jour où cela peut partir."""
+
+    def __init__(self, message: str, *, jour: date, prochain: date):
+        super().__init__(message)
+        self.jour = jour
+        self.prochain = prochain
+
+
+# --- Jours sans envoi (décision du 14/11/2026) --------------------------------------
+
+NOMS_JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+
+# Type d'objet lié (« facturation.facture »…) → fonction qui rend les jours sans envoi
+# (lundi = 0, dimanche = 6). Les applications qui envoient vers les familles et les
+# établissements s'y inscrivent au démarrage (``apps.relances.apps``) : ce module ne
+# dépend d'aucune d'elles. Les courriers aux médecins et les comptes rendus n'y sont pas.
+_JOURS_SANS_ENVOI: dict[str, Callable[[], Iterable[int]]] = {}
+
+
+def restreindre_jours_d_envoi(objet_types: Iterable[str],
+                              jours_sans_envoi: Callable[[], Iterable[int]]) -> None:
+    """Les envois liés à ces types d'objets ne partent pas les jours rendus par
+    ``jours_sans_envoi`` (un paramètre, lu à chaque envoi)."""
+    for objet_type in objet_types:
+        _JOURS_SANS_ENVOI[objet_type] = jours_sans_envoi
+
+
+def prochain_jour_d_envoi(envoi: Envoi, jour: date | None = None) -> date | None:
+    """None si l'envoi peut partir ``jour`` (aujourd'hui par défaut) ; sinon le premier
+    jour suivant où il le peut."""
+    fournisseur = _JOURS_SANS_ENVOI.get(envoi.objet_type or "")
+    if fournisseur is None:
+        return None
+    jours = {int(j) for j in (fournisseur() or ())}
+    jour = jour or horloge.aujourdhui()
+    if jour.weekday() not in jours or len(jours) >= 7:
+        return None
+    prochain = jour + timedelta(days=1)
+    while prochain.weekday() in jours:
+        prochain += timedelta(days=1)
+    return prochain
+
+
+def message_jour_sans_envoi(jour: date, prochain: date, *, automatique: bool) -> str:
+    """« Pas d'envoi le dimanche : cela partira lundi. » pour un envoi qui partira tout
+    seul (en attente du réseau) ; sinon, rien n'est parti et c'est à refaire."""
+    if automatique:
+        return (f"Pas d'envoi le {NOMS_JOURS[jour.weekday()]} : cela partira "
+                f"{NOMS_JOURS[prochain.weekday()]}.")
+    return (f"Pas d'envoi le {NOMS_JOURS[jour.weekday()]} : rien n'est parti. Vous pourrez "
+            f"l'envoyer {NOMS_JOURS[prochain.weekday()]}.")
+
+
+def _exiger_jour_d_envoi(envoi: Envoi, *, automatique: bool) -> None:
+    jour = horloge.aujourdhui()
+    prochain = prochain_jour_d_envoi(envoi, jour)
+    if prochain is not None:
+        raise JourSansEnvoi(message_jour_sans_envoi(jour, prochain, automatique=automatique),
+                            jour=jour, prochain=prochain)
 
 
 @dataclass
@@ -255,6 +322,7 @@ def confirmer(envoi: Envoi, utilisateur) -> Envoi:
         if envoi.statut != StatutEnvoi.A_CONFIRMER:
             raise TransitionInterdite(f"Envoi {envoi.get_statut_display().lower()} : "
                                       "confirmation impossible.")
+        _exiger_jour_d_envoi(envoi, automatique=False)  # rien n'est confirmé un dimanche
         envoi.statut = StatutEnvoi.CONFIRME
         envoi.confirme_le = horloge.maintenant()
         envoi.confirme_par = utilisateur
@@ -294,7 +362,9 @@ def expedier(envoi: Envoi) -> Envoi:
 
     Lève EnvoiNonConfirme avant confirmation, TransitionInterdite pour un envoi annulé ou
     en échec, ConnecteurReelIndisponible si le mode réel est demandé (l'envoi reste alors
-    `confirme`, rien n'est parti).
+    `confirme`, rien n'est parti), JourSansEnvoi un jour sans envoi pour une facture ou
+    une relance (l'envoi garde son état : en attente du réseau, il partira le prochain
+    jour d'envoi).
     """
     with _verrou_expedition:
         envoi = _recharger(envoi)
@@ -305,6 +375,8 @@ def expedier(envoi: Envoi) -> Envoi:
         if envoi.statut not in (StatutEnvoi.CONFIRME, StatutEnvoi.EN_ATTENTE_RESEAU):
             raise TransitionInterdite(f"Envoi {envoi.get_statut_display().lower()} : "
                                       "expédition impossible.")
+        _exiger_jour_d_envoi(envoi,
+                             automatique=envoi.statut == StatutEnvoi.EN_ATTENTE_RESEAU)
 
         connecteur = registre.pour_canal(envoi.canal)  # ConnecteurReelIndisponible
         try:
@@ -394,8 +466,12 @@ def expedier_en_attente() -> int:
     d'ici : ces envois se reprennent par « Réessayer » sur l'écran Envois. Enfin, ouvre
     une tâche pour chaque envoi en attente depuis trop longtemps."""
     partis = 0
-    for pk, canal in Envoi.objects.filter(statut=StatutEnvoi.EN_ATTENTE_RESEAU) \
-            .order_by("pk").values_list("pk", "canal"):
+    for pk, canal, objet_type in Envoi.objects.filter(statut=StatutEnvoi.EN_ATTENTE_RESEAU) \
+            .order_by("pk").values_list("pk", "canal", "objet_type"):
+        if prochain_jour_d_envoi(Envoi(pk=pk, objet_type=objet_type)) is not None:
+            # Décision du 14/11/2026 : une facture ou une relance en attente ne part pas
+            # un jour sans envoi (dimanche) ; elle partira le prochain jour d'envoi.
+            continue
         try:
             if getattr(registre.pour_canal(canal), "interactif", False):
                 continue

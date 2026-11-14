@@ -14,6 +14,10 @@ hebdomadaire », §6.7, §7 « Calendrier de relance », « Règles de relance �
   réception rattaché.
 - Rien ne part un jour sans envoi (D41) : la revue affiche la prochaine date possible.
 - Payeur sans e-mail (D44) : saisir ses coordonnées, ou cocher exprès un courrier payant.
+- Après un décès (décision du 14/11/2026) : déclaration de créance à la succession,
+  une par patient, préparée depuis la revue, relue puis envoyée avec sa propre case de
+  confirmation (e-mail et courrier au-dessus du montant minimal ; dessous, courrier
+  seulement coché exprès).
 - « Arrêter les relances de cette facture » / « Reprendre les relances » (D43) ;
   contestation, décès (notaire, D45) ; export du dossier (zip).
 - Tâches d'appel ; paramètres des relances (chaque réglage expliqué avec un exemple).
@@ -67,6 +71,7 @@ from .dossier import exporter_dossier
 from .forms import (
     LIBELLE_ARRET,
     LIBELLE_DECISION,
+    LIBELLE_DECLARATION,
     LIBELLE_FORCAGE,
     LIBELLE_LOT,
     LIBELLE_MISE_EN_DEMEURE,
@@ -78,6 +83,7 @@ from .forms import (
 )
 from .models import (
     NOMS_JOURS,
+    DeclarationCreance,
     ParametresRelances,
     Relance,
     StatutRelance,
@@ -163,6 +169,7 @@ def _etat(request):
     aujourd_hui = horloge.aujourdhui()
     forcer = _forcee(request, aujourd_hui)
     services.synchroniser_envois()
+    services.ouvrir_taches_coordonnees(aujourd_hui)
     etat = revue.etat_revue(aujourd_hui, forcer=forcer)
     if any(d.motif in ("fin_procedure", "suspendue_deces", "abandon_a_proposer")
            for d in etat.decisions):
@@ -296,6 +303,7 @@ def _contexte_etape_4(etat, *, coches=None) -> dict:
                     for d in dues if not d.mise_en_demeure and d.relance_en_cours is None],
         med_a_preparer=[{"due": d, "destinataires": d.destinataires}
                         for d in dues if d.mise_en_demeure and d.relance_en_cours is None],
+        declarations=list(etat.declarations),
         preparees=preparees,
         en_attente_reseau=en_attente,
         coches=None if coches is None else {str(c) for c in coches},
@@ -686,7 +694,12 @@ def document(request, pk, document_pk):
         permis.update(envoi.pieces.values_list("pk", flat=True))
     if document_pk not in permis:
         raise Http404("Ce document n'appartient pas à cette relance.")
+    return _servir_document(request, relance, document_pk)
+
+
+def _servir_document(request, objet, document_pk):
     piece = get_object_or_404(Document, pk=document_pk)
+    relance = objet
     try:
         contenu = ouvrir(piece).read_bytes()
         if hashlib.sha256(contenu).hexdigest() != piece.empreinte:
@@ -701,6 +714,128 @@ def document(request, pk, document_pk):
     reponse["Cache-Control"] = "no-store, private"
     logger.info("document servi relance=%s document=%s", relance.pk, piece.pk)
     return reponse
+
+
+# --- Déclaration de créance à la succession (décision du 14/11/2026) ------------------------
+
+
+@require_POST
+def preparer_declaration(request, patient_pk):
+    """Prépare la déclaration de créance d'une succession : rien ne part. La case
+    « courrier » est cochée d'office au-dessus du montant minimal ; dessous, elle ne l'est
+    que si l'utilisateur la coche exprès."""
+    etat, deverrouillee = _etat_deverrouille(request)
+    if not deverrouillee:
+        messages.error(request, MESSAGE_VERROU)
+        return redirect(url_revue(4))
+    due = next((d for d in etat.declarations if d.patient.pk == patient_pk), None)
+    if due is None:
+        messages.error(request, "Aucune déclaration de créance n'est à faire pour cette "
+                                "succession (factures payées, ou déjà déclarées).")
+        return redirect(url_revue(4, "declarations"))
+    try:
+        declaration = services.preparer_declaration(
+            due.patient, courrier=request.POST.get("courrier") == "on",
+            utilisateur=request.user, generer_pdf=generateur_pdf())
+    except services.AucunEnvoiPossible:
+        if due.courrier_possible and not due.email:
+            messages.error(request, (
+                f"Rien n'a été préparé : {services.regles_coordonnees.appellation(due.notaire)} "
+                "n'a pas d'adresse e-mail et la somme est petite. Saisissez son e-mail ou "
+                "son téléphone sur sa fiche, ou cochez « Envoyer exceptionnellement par "
+                "courrier (payant) »."))
+        else:
+            messages.error(request, (
+                f"Rien n'a été préparé : ni e-mail ni adresse postale pour "
+                f"{services.regles_coordonnees.appellation(due.notaire)}. Une tâche « Trouver "
+                "le téléphone ou l'e-mail » est dans la liste à faire."))
+        return redirect(url_revue(4, "declarations"))
+    except (*ERREURS_SERVICE, *ERREURS_PDF) as erreur:
+        logger.info("declaration refusee patient=%s motif=%s", patient_pk, type(erreur).__name__)
+        messages.error(request, f"Déclaration non préparée : {_texte_erreur(erreur)}.")
+        return redirect(url_revue(4, "declarations"))
+    messages.info(request, "Déclaration de créance préparée : rien n'est parti. Relisez la "
+                           "lettre, puis confirmez l'envoi.")
+    return redirect("relances:declaration", pk=declaration.pk)
+
+
+def _declaration(pk) -> DeclarationCreance:
+    return get_object_or_404(DeclarationCreance.objects.select_related(
+        "patient", "notaire", "document"), pk=pk)
+
+
+def _rendre_declaration(request, declaration, *, form=None, erreur="", status=200):
+    envoi_possible, prochain = services.jour_d_envoi()
+    return render(request, "relances/declaration.html", {
+        "declaration": declaration,
+        "apercu": services.apercu_declaration(declaration),
+        "signalements": _signalements_lisibles(declaration.signalements or []),
+        "factures": list(declaration.factures.order_by("date_emission", "pk")),
+        "jour_sans_envoi": not envoi_possible,
+        "message_jour_sans_envoi": "" if envoi_possible else
+        services.message_jour_sans_envoi(horloge.aujourdhui(), prochain),
+        "a_confirmer": (declaration.statut == StatutRelance.A_CONFIRMER
+                        and not declaration.validee_le),
+        "form": form or ConfirmationForm(libelle=LIBELLE_DECLARATION),
+        "erreur": erreur,
+        "onglet": "revue",
+    }, status=status)
+
+
+@require_GET
+def declaration(request, pk):
+    return _rendre_declaration(request, _declaration(pk))
+
+
+@require_POST
+def valider_declaration(request, pk):
+    """Envoi de la déclaration, avec sa propre case de confirmation (hors lot)."""
+    declaration = _declaration(pk)
+    form = ConfirmationForm(request.POST, libelle=LIBELLE_DECLARATION)
+    if not form.is_valid():
+        return _rendre_declaration(request, declaration, form=form, status=422,
+                                   erreur="Cochez la case de confirmation : rien n'est parti.")
+    try:
+        declaration = services.valider_declaration(declaration, request.user,
+                                                   confirmation=True,
+                                                   generer_pdf=generateur_pdf())
+    except (*ERREURS_SERVICE, *ERREURS_PDF) as erreur:
+        logger.info("declaration non validee declaration=%s motif=%s", declaration.pk,
+                    type(erreur).__name__)
+        return _rendre_declaration(request, _declaration(pk), status=409,
+                                   erreur=f"Déclaration non envoyée : {_texte_erreur(erreur)}.")
+    if declaration.statut == StatutRelance.ENVOYEE:
+        simule = any(e.simule for e in declaration.envois.all())
+        suffixe = " (simulation : rien n'a quitté le poste)" if simule else ""
+        messages.success(request, f"Déclaration de créance envoyée au notaire{suffixe}. Les "
+                                  "relances suivront ensuite le calendrier habituel.")
+    else:
+        messages.info(request, "Déclaration validée : elle partira au retour du réseau.")
+    return redirect("relances:declaration", pk=declaration.pk)
+
+
+@require_POST
+def annuler_declaration(request, pk):
+    declaration = _declaration(pk)
+    try:
+        services.annuler_declaration(declaration, request.user)
+    except ERREURS_SERVICE as erreur:
+        messages.error(request, _texte_erreur(erreur))
+    else:
+        messages.success(request, "Déclaration annulée : rien n'est parti ; elle peut être "
+                                  "préparée de nouveau.")
+    return redirect(url_revue(4, "declarations"))
+
+
+@require_GET
+def document_declaration(request, pk, document_pk):
+    declaration = _declaration(pk)
+    permis = {declaration.document_id}
+    for envoi in declaration.envois.all():
+        permis.update(envoi.pieces.values_list("pk", flat=True))
+    if document_pk not in permis:
+        raise Http404("Ce document n'appartient pas à cette déclaration.")
+    return _servir_document(request, declaration, document_pk)
 
 
 # --- Contestation, décisions, dossier --------------------------------------------------------

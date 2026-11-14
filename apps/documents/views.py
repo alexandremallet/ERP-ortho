@@ -132,6 +132,10 @@ def reessayer(request, pk):
         messages.error(request, "Aucun service d'envoi réel pour ce canal : rien n'est parti. "
                                 "Envoyez-le depuis votre messagerie sécurisée.")
         return _retour_liste(request)
+    except envois.JourSansEnvoi as erreur:
+        # Décision du 14/11/2026 : facture ou relance, pas d'envoi le dimanche.
+        messages.info(request, f"Envoi n° {envoi.pk} : {erreur}")
+        return _retour_liste(request)
     except envois.ErreurEnvoi as erreur:
         messages.error(request, f"Envoi impossible : {erreur}")
         return _retour_liste(request)

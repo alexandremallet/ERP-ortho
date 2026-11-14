@@ -167,6 +167,12 @@ VARIABLES_MESSAGE = frozenset({
     "iban", "bic", "ordre_cheque", "signature", "telephone",
 })
 VARIABLES_MISE_EN_DEMEURE = VARIABLES_MESSAGE | {"date_limite", "delai_jours", "date_lettre"}
+# Déclaration de créance à la succession (décision du 14/11/2026) : la liste des factures
+# et le total sont imprimés par l'application ; aucune variable ne porte de donnée clinique.
+VARIABLES_DECLARATION = frozenset({
+    "defunt", "date_deces", "reference", "total", "nombre_factures", "factures", "iban", "bic",
+    "ordre_cheque", "signature", "telephone", "date_lettre",
+})
 # SMS : texte court, référence et montant seulement (brief §9 « SMS »).
 VARIABLES_SMS = frozenset({"reference", "solde", "montant"})
 
@@ -220,6 +226,19 @@ def valider_suite(modele: str) -> None:
     _controler(modele, VARIABLES_MISE_EN_DEMEURE, ())
 
 
+def valider_objet_declaration(modele: str) -> None:
+    """Objet de la déclaration : le défunt y figure toujours."""
+    _controler(modele, VARIABLES_DECLARATION, ("defunt",))
+
+
+def valider_corps_declaration(modele: str) -> None:
+    """Texte de la déclaration : total déclaré, référence à rappeler, moyen de paiement."""
+    _controler(modele, VARIABLES_DECLARATION, ("defunt", "factures", "total", "reference"))
+    if not _variables(modele) & {"iban", "ordre_cheque"}:
+        raise ValidationError("Le modèle doit rappeler un moyen de paiement : {iban} ou "
+                              "{ordre_cheque}.")
+
+
 def valider_sms(modele: str) -> None:
     _controler(modele, VARIABLES_SMS, ("reference",))
     if not _variables(modele) & {"solde", "montant"}:
@@ -260,6 +279,28 @@ CORPS_SUCCESSION = (
     "la succession.\n\n"
     + _PAIEMENT
     + "Vous trouverez la facture en pièce jointe.\n\n"
+    "Avec mes remerciements,\n\n"
+    "{signature}"
+)
+# DÉCISION PROVISOIRE (décision du 14/11/2026, « c'est une déclaration de créance à la
+# succession ») : l'utilisateur n'a pas fourni de modèle ; texte sobre, modifiable dans les
+# paramètres des relances. {factures} : une ligne par facture due (numéro, date, montant,
+# reste à payer) ; le patient n'a pas de civilité en fiche : « décédé(e) ».
+OBJET_DECLARATION = "Succession de {defunt}, décédé(e) le {date_deces} — déclaration de créance"
+CORPS_DECLARATION = (
+    "Maître,\n\n"
+    "Vous êtes chargé(e) de la succession de {defunt}, décédé(e) le {date_deces}. Des "
+    "soins lui ont été donnés et facturés avant son décès ; les factures suivantes restent "
+    "dues :\n\n"
+    "{factures}\n\n"
+    "Par la présente, je vous déclare ma créance sur la succession, pour un montant total "
+    "de {total}, et vous remercie de bien vouloir la prendre en compte dans le règlement "
+    "de la succession.\n\n"
+    "Moyens de paiement :\n"
+    "- par virement sur le compte IBAN {iban} (BIC {bic}) ;\n"
+    "- par chèque à l'ordre de {ordre_cheque}.\n\n"
+    "Merci de rappeler la référence « {reference} » avec votre paiement.\n\n"
+    "Pour toute question, vous pouvez me joindre au {telephone}.\n\n"
     "Avec mes remerciements,\n\n"
     "{signature}"
 )
@@ -331,14 +372,15 @@ class ParametresRelances(SansSuppression):
     delai_mise_en_demeure_jours = models.PositiveIntegerField(
         "délai laissé par la mise en demeure (jours)", default=15,
     )
-    # DÉCISION PROVISOIRE (D42) : 25,00 € ; l'utilisateur veut que les petites sommes ne
-    # soient relancées que par des moyens gratuits, sans avoir fixé le montant (question
-    # posée). Sous ce solde : ni courrier payant ni mise en demeure, jamais d'abandon
-    # proposé ; e-mail et appel seulement, rappels sans fin.
+    # Décision D42, montant fixé le 14/11/2026 (« 20€ ») : sous ce solde, seulement des
+    # moyens gratuits (e-mail, appel) ; jamais de mise en demeure ni d'abandon proposé ; un
+    # courrier payant seulement si l'utilisateur coche exprès « Envoyer exceptionnellement
+    # par courrier (payant) » pour un destinataire sans e-mail.
     seuil_mise_en_demeure = _montant(
         "montant minimal pour un courrier payant ou une mise en demeure",
-        default=Decimal("25.00"), validators=[MinValueValidator(Decimal("0.00"))],
-        help_text="Sous ce reste à payer, seulement des relances gratuites (e-mail, appel).",
+        default=Decimal("20.00"), validators=[MinValueValidator(Decimal("0.00"))],
+        help_text="Sous ce reste à payer, seulement des relances gratuites (e-mail, appel), "
+                  "sauf courrier coché exprès.",
     )
     # Décision D40 : dix jours calendaires au moins entre deux relances.
     ecart_minimal_jours = models.PositiveIntegerField(
@@ -418,6 +460,12 @@ class ParametresRelances(SansSuppression):
     corps_succession = models.TextField(
         "message au notaire : texte", default=CORPS_SUCCESSION,
         validators=[valider_corps_relance])
+    objet_declaration = models.CharField(
+        "déclaration de créance à la succession : objet", max_length=200,
+        default=OBJET_DECLARATION, validators=[valider_objet_declaration])
+    corps_declaration = models.TextField(
+        "déclaration de créance à la succession : texte", default=CORPS_DECLARATION,
+        validators=[valider_corps_declaration])
 
     class Meta:
         verbose_name = "paramètres des relances"
@@ -474,6 +522,10 @@ class ParametresRelances(SansSuppression):
     def modeles_succession(self) -> tuple[str, str]:
         """(objet, corps) du message au notaire chargé de la succession (D45)."""
         return self.objet_succession, self.corps_succession
+
+    def modeles_declaration(self) -> tuple[str, str]:
+        """(objet, corps) de la déclaration de créance à la succession (14/11/2026)."""
+        return self.objet_declaration, self.corps_declaration
 
 
 # --- Suivi du recouvrement ------------------------------------------------------------
@@ -626,7 +678,64 @@ class Relance(SansSuppression):
         return self.etape == CodeEtape.MISE_EN_DEMEURE.value
 
 
+# --- Déclaration de créance à la succession ----------------------------------------------
+
+
+class DeclarationCreance(SansSuppression):
+    """Déclaration de créance à la succession d'un patient décédé (décision du
+    14/11/2026) : le premier message au notaire chargé de la succession, un courrier
+    (PDF) qui regroupe toutes les factures dues du patient. Elle part par e-mail et par
+    courrier postal quand les deux adresses sont connues (sous le montant minimal, le
+    courrier seulement s'il est coché exprès), après aperçu et confirmation. Ensuite,
+    chaque facture suit le calendrier ordinaire, adressé au notaire.
+    """
+
+    patient = models.ForeignKey("referentiels.Patient", on_delete=models.PROTECT,
+                                related_name="declarations_creance")
+    notaire = models.ForeignKey(Contact, on_delete=models.PROTECT, related_name="+")
+    factures = models.ManyToManyField(Facture, related_name="declarations_creance")
+    montant = _montant("total déclaré")
+    statut = models.CharField(max_length=12, choices=StatutRelance.choices,
+                              default=StatutRelance.A_CONFIRMER, db_index=True)
+    canaux = models.JSONField(default=list, blank=True)
+    signalements = models.JSONField(default=list, blank=True)
+    envois = models.ManyToManyField(Envoi, blank=True, related_name="declarations_creance")
+    document = models.ForeignKey(Document, on_delete=models.PROTECT, related_name="+",
+                                 null=True, blank=True, help_text="Lettre de déclaration.")
+    date_lettre = models.DateField("date de la lettre", null=True, blank=True)
+    validee_par = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                    related_name="+", null=True, blank=True)
+    validee_le = models.DateTimeField("validée le", null=True, blank=True)
+    envoyee_le = models.DateTimeField("envoyée le", null=True, blank=True)
+    annulee_le = models.DateTimeField("annulée le", null=True, blank=True)
+    motif_annulation = models.CharField("motif de l'annulation", max_length=40, blank=True)
+
+    class Meta:
+        verbose_name = "déclaration de créance à la succession"
+        verbose_name_plural = "déclarations de créance à la succession"
+        ordering = ["patient", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["patient"], condition=Q(statut__in=["proposee", "a_confirmer"]),
+                name="une_declaration_en_cours_par_patient",
+            ),
+            models.CheckConstraint(
+                condition=~Q(statut="envoyee") | Q(envoyee_le__isnull=False),
+                name="declaration_envoyee_datee",
+            ),
+        ]
+
+    def __str__(self):
+        # Jamais de nom : peut apparaître dans un journal technique.
+        return f"Déclaration de créance n°{self.pk} (patient n°{self.patient_id})"
+
+    @property
+    def en_cours(self) -> bool:
+        return self.statut in STATUTS_EN_COURS
+
+
 __all__ = [
+    "DeclarationCreance",
     "ParametresRelances", "SuiviRecouvrement", "DecisionFinale", "Relance", "StatutRelance",
     "STATUTS_EN_COURS", "calendrier_defaut", "valider_calendrier", "etapes_depuis_json",
     "jours_sans_envoi_defaut", "canaux_gratuits_defaut", "rappel_canaux_defaut", "NOMS_JOURS",

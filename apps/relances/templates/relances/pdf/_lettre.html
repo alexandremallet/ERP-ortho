@@ -47,6 +47,7 @@
 <p class="date">{% if cabinet.ville %}{{ cabinet.ville }}, le{% else %}Le{% endif %} {{ date_lettre }}</p>
 {% block contenu %}{% endblock %}
 
+{% block rappel %}
 <h2>Rappel de la facture</h2>
 <table class="rappel">
   <tr><th>Référence à indiquer avec votre paiement</th><td><strong>{{ rappel.reference }}</strong></td></tr>
@@ -58,6 +59,7 @@
   <tr><th>Moyens de paiement</th><td>Virement : IBAN {{ rappel.iban|default:"à renseigner" }}{% if rappel.bic %} — BIC {{ rappel.bic }}{% endif %}<br>Chèque à l'ordre de {{ rappel.ordre_cheques|default:"à renseigner" }}</td></tr>
 </table>
 <p>Merci de recopier la référence « {{ rappel.reference }} » dans le libellé de votre virement ou au dos de votre chèque.</p>
+{% endblock %}
 
 <div class="signature">{{ cabinet.signature }}</div>
 {% if pied_de_page %}<footer>{{ pied_de_page|linebreaksbr }}</footer>{% endif %}

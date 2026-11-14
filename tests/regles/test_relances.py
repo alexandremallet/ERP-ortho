@@ -711,19 +711,50 @@ def test_deces_sans_notaire_suspendu(calendrier_relance):
     assert resultat.vers_succession is False
 
 
-def test_deces_avec_notaire_reprise_vers_la_succession(calendrier_relance):
-    deces = {"patient_decede": True, "destinataire_succession_connu": True}
-    resultat = prochaine_action(faits(**deces), calendrier_relance, j(30))
-    assert resultat.decision is Decision.ETAPE_DUE
-    assert resultat.etape.code is CodeEtape.RELANCE_1
+DECES_NOTAIRE = {"patient_decede": True, "destinataire_succession_connu": True}
+
+
+@pytest.mark.parametrize("jour, decision, date_due", [
+    (10, Decision.DECLARATION_DUE, j(10)),   # avant l'échéance : déclarer tout de suite
+    (30, Decision.DECLARATION_DUE, j(30)),
+    (6, Decision.RIEN, j(7)),                # dimanche : rien, prévue lundi
+])
+def test_deces_avec_notaire_declaration_de_creance_d_abord(calendrier_relance, jour,
+                                                            decision, date_due):
+    """Décision du 14/11/2026 : le premier message au notaire est la déclaration de
+    créance à la succession ; aucune étape du calendrier avant elle."""
+    resultat = prochaine_action(faits(**DECES_NOTAIRE), calendrier_relance, j(jour))
+    assert (resultat.decision, resultat.etape, resultat.date_due) == (decision, None, date_due)
     assert resultat.vers_succession is True
-    avant = prochaine_action(faits(**deces), calendrier_relance, j(10))
-    assert (avant.decision, avant.vers_succession) == (Decision.RIEN, True)
-    envoyees, _ = parcourir(
-        calendrier_relance, jours_de_revue=range(0, 200), faits_le=lambda n: deces
-    )
-    assert [r.etape.code for _, r in envoyees][:5] == list(ORDRE)
+
+
+def test_apres_la_declaration_le_calendrier_ordinaire_repart_d_elle(calendrier_relance):
+    apres = {**DECES_NOTAIRE, "declaration_succession_le": j(40)}
+    assert prochaine_action(faits(**apres), calendrier_relance, j(69)).decision is Decision.RIEN
+    envoyees, _ = parcourir(calendrier_relance, jours_de_revue=range(40, 260),
+                            faits_le=lambda n: apres)
+    assert [(n, r.etape.code) for n, r in envoyees][:5] == [
+        (70, CodeEtape.RELANCE_1), (85, CodeEtape.RELANCE_2), (100, CodeEtape.RELANCE_3),
+        (115, CodeEtape.MISE_EN_DEMEURE), (130, CodeEtape.FIN_AMIABLE)]
     assert all(r.vers_succession for _, r in envoyees)
+
+
+def test_declaration_apres_des_relances_a_la_famille(calendrier_relance):
+    """Étapes faites vers la famille avant le décès : pas refaites ; la suivante compte
+    ses jours depuis la déclaration (DÉCISION PROVISOIRE)."""
+    resultat = prochaine_action(
+        faits(**DECES_NOTAIRE, etapes_faites=faites(30), declaration_succession_le=j(50)),
+        calendrier_relance, j(95))
+    assert (resultat.decision, resultat.etape.code, resultat.date_due) == \
+        (Decision.ETAPE_DUE, CodeEtape.RELANCE_2, j(95))
+
+
+def test_deces_avec_notaire_petite_somme_sans_mise_en_demeure(calendrier_relance):
+    apres = {**DECES_NOTAIRE, "declaration_succession_le": j(40)}
+    envoyees, _ = parcourir(calendrier_relance, jours_de_revue=range(40, 260),
+                            solde_le=lambda n: Decimal("5.00"), faits_le=lambda n: apres)
+    codes = [r.etape.code for _, r in envoyees]
+    assert CodeEtape.MISE_EN_DEMEURE not in codes and codes[0] is CodeEtape.RELANCE_1
 
 
 def test_notaire_connu_sans_deces_sans_effet(calendrier_relance):

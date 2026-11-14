@@ -52,6 +52,8 @@ class EtatRevue:
     force: bool
     relances_proposables: tuple[services.RelanceDue, ...]
     decisions: tuple[services.DecisionDue, ...]
+    # Déclarations de créance à la succession dues (décision du 14/11/2026).
+    declarations: tuple[services.DeclarationDue, ...] = ()
 
     @property
     def terminee(self) -> bool:
@@ -111,8 +113,8 @@ def etat_revue(aujourd_hui: date | None = None, *, forcer: bool = False) -> Etat
         EtapeRevue(3, "cheques", "Saisir et remettre les chèques", hors_remise == 0,
                    {"cheques_hors_remise": hors_remise, "remises_non_rapprochees": remises}),
         EtapeRevue(4, "relances", "Valider les relances dues",
-                   releve and not examen.dues,
-                   {"relances_dues": len(examen.dues),
+                   releve and not examen.dues and not examen.declarations,
+                   {"relances_dues": len(examen.dues) + len(examen.declarations),
                     "preparees": sum(1 for d in examen.dues if d.relance_en_cours),
                     "decisions": len(examen.decisions)}),
         EtapeRevue(5, "appels", "Traiter les tâches d'appel", appels == 0,
@@ -127,6 +129,7 @@ def etat_revue(aujourd_hui: date | None = None, *, forcer: bool = False) -> Etat
         force=bool(forcer and not releve),
         relances_proposables=examen.dues if proposables else (),
         decisions=examen.decisions if proposables else (),
+        declarations=examen.declarations if proposables else (),
     )
 
 

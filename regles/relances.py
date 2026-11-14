@@ -195,6 +195,11 @@ class FaitsFacture:
     fois). ``abandonnee`` : l'utilisatrice a décidé d'arrêter, seul arrêt volontaire.
     ``destinataire_succession_connu`` : patient décédé, le notaire chargé de la
     succession est renseigné ; les relances reprennent vers lui (décision Q9).
+    ``declaration_succession_le`` : date d'envoi de la déclaration de créance à la
+    succession qui couvre cette facture (décision du 14/11/2026) ; ``None`` tant qu'elle
+    n'est pas partie. Patient décédé et notaire connu : la déclaration passe avant toute
+    relance ; ensuite, le calendrier ordinaire repart de cette date, comme d'un envoi
+    de facture.
     """
 
     date_envoi: date | None
@@ -206,10 +211,13 @@ class FaitsFacture:
     basculee_assurance_maladie: bool
     abandonnee: bool = False
     destinataire_succession_connu: bool = False
+    declaration_succession_le: date | None = None
 
     def __post_init__(self) -> None:
         if self.date_envoi is not None:
             _exiger_date(self.date_envoi, "date_envoi")
+        if self.declaration_succession_le is not None:
+            _exiger_date(self.declaration_succession_le, "declaration_succession_le")
         if exiger_decimal(self.montant, "montant") < 0:
             raise ValueError("montant ne peut pas être négatif")
         if exiger_decimal(self.solde, "solde") > self.montant:
@@ -250,6 +258,9 @@ class Decision(Enum):
     # l'abandon reste une décision de l'utilisatrice (``FaitsFacture.abandonnee``).
     PROPOSER_ABANDON = "proposer_abandon"
     NON_ENVOYEE = "non_envoyee"
+    # Décision du 14/11/2026 : patient décédé, notaire connu, déclaration de créance à la
+    # succession pas encore partie ; elle passe avant toute relance au notaire.
+    DECLARATION_DUE = "declaration_due"
 
 
 @dataclass(frozen=True)
@@ -366,7 +377,8 @@ def prochaine_action(
     Arrêts et suspensions, dans cet ordre de priorité : facture non envoyée, solde
     soldé (règle 2), bascule vers l'Assurance Maladie, abandon décidé par l'utilisatrice,
     contestation (règle 3), décès sans notaire connu (règle 3 ; avec notaire connu, les
-    relances reprennent vers lui, ``vers_succession``). Sinon, la prochaine étape est la
+    relances reprennent vers lui, ``vers_succession``, après la déclaration de créance à
+    la succession : ``DECLARATION_DUE`` tant qu'elle n'est pas partie). Sinon, la prochaine étape est la
     première du calendrier non faite et proposable : une seule à la fois, jamais de
     saut. Calendrier épuisé : rappel périodique sans fin si ``rappel_periode_jours`` est
     renseigné, sinon rien. Un paiement partiel ne relance que le solde. Jamais
@@ -398,6 +410,18 @@ def prochaine_action(
     if faits.patient_decede and not faits.destinataire_succession_connu:
         return resultat(Decision.SUSPENDUE_DECES)
     vers_succession = faits.patient_decede
+    declaration = faits.declaration_succession_le if vers_succession else None
+    if vers_succession and declaration is None:
+        # Décision du 14/11/2026 : le premier message au notaire est la déclaration de
+        # créance à la succession ; jamais un jour sans envoi.
+        if not est_jour_d_envoi(aujourd_hui, calendrier):
+            return resultat(Decision.RIEN, None, prochain_jour_d_envoi(aujourd_hui, calendrier),
+                            (), True)
+        return resultat(Decision.DECLARATION_DUE, None, aujourd_hui, (), True)
+    # Après la déclaration, le calendrier repart d'elle, comme d'un envoi de facture.
+    # DÉCISION PROVISOIRE : les étapes déjà faites vers la famille avant le décès ne sont
+    # pas refaites ; les suivantes comptent leurs jours depuis la déclaration.
+    depart = max(faits.date_envoi, declaration) if declaration else faits.date_envoi
 
     sous_seuil = faits.solde < calendrier.seuil_mise_en_demeure
     restreint = sous_seuil and calendrier.canaux_gratuits is not None
@@ -419,7 +443,7 @@ def prochaine_action(
         # pas le rattrapage quand une étape part en retard. Date due = la plus tardive de
         # (envoi + jour de l'étape) et (dernière étape faite + écart minimal) ; après une
         # mise en demeure, pas avant la fin de son délai (§6.7 Fin de procédure).
-        date_due = faits.date_envoi + timedelta(days=etape.jour)
+        date_due = depart + timedelta(days=etape.jour)
     else:
         etape = calendrier.etape_rappel
         if etape is None:
@@ -431,16 +455,19 @@ def prochaine_action(
         # la période court depuis l'envoi, et pas avant l'échéance de la facture.
         if faits.etapes_faites:
             base = faits.etapes_faites[-1][1]
+            if declaration is not None:
+                base = max(base, declaration)
             date_due = base + timedelta(days=etape.jour)
         else:
             date_due = max(
-                faits.date_envoi + timedelta(days=etape.jour),
-                date_echeance(faits.date_envoi, calendrier),
+                depart + timedelta(days=etape.jour),
+                date_echeance(depart, calendrier),
             )
     canaux = _canaux_autorises(etape.canaux, calendrier, restreint)
 
-    if faits.etapes_faites:
-        derniere_date = faits.etapes_faites[-1][1]
+    dernieres = [d for _, d in faits.etapes_faites[-1:]] + ([declaration] if declaration else [])
+    if dernieres:
+        derniere_date = max(dernieres)
         date_due = max(date_due, derniere_date + timedelta(days=calendrier.ecart_minimal_jours))
     mises_en_demeure = [d for c, d in faits.etapes_faites if c is CodeEtape.MISE_EN_DEMEURE]
     if mises_en_demeure:

@@ -237,7 +237,7 @@ def test_calendrier_par_defaut_et_decisions(db):
     ]
     assert calendrier.echeance_jours == 30
     assert calendrier.delai_mise_en_demeure_jours == 15
-    assert calendrier.seuil_mise_en_demeure == D("25.00")    # DÉCISION PROVISOIRE (D42)
+    assert calendrier.seuil_mise_en_demeure == D("20.00")    # D42, montant fixé le 14/11/2026
     assert calendrier.ecart_minimal_jours == 10              # D40
     assert calendrier.jours_sans_envoi == frozenset({6})     # D41 : dimanche
     assert calendrier.canaux_gratuits == frozenset({Canal.EMAIL, Canal.TACHE_APPEL})  # D42

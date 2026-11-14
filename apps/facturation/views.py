@@ -451,9 +451,14 @@ def _envoi_de(pk: int, envoi_pk: int) -> tuple[Facture, Envoi]:
 @require_GET
 def envoi(request, pk, envoi_pk):
     facture, envoi = _envoi_de(pk, envoi_pk)
+    # Décision du 14/11/2026 : pas d'envoi de facture le dimanche ; l'écran le dit.
+    prochain = service_envois.prochain_jour_d_envoi(envoi)
     return render(request, "facturation/envoi.html", {
         "facture": facture,
         "envoi": envoi,
+        "message_jour_sans_envoi": service_envois.message_jour_sans_envoi(
+            horloge.aujourdhui(), prochain, automatique=envoi.statut == StatutEnvoi.EN_ATTENTE_RESEAU)
+        if prochain else "",
         "a": service_envois.apercu(envoi),
         "a_confirmer": envoi.statut == StatutEnvoi.A_CONFIRMER,
         "relancable": envoi.statut in (StatutEnvoi.CONFIRME, StatutEnvoi.EN_ATTENTE_RESEAU),
@@ -471,6 +476,10 @@ def confirmer_envoi(request, pk, envoi_pk):
     except ConnecteurReelIndisponible:
         messages.error(request, "Le service d'envoi réel n'est pas configuré : rien n'est "
                                 "parti. L'envoi reste confirmé et pourra être réessayé.")
+        return redirect("facturation:envoi", pk=facture.pk, envoi_pk=envoi.pk)
+    except service_envois.JourSansEnvoi as erreur:
+        # Décision du 14/11/2026 : « Pas d'envoi le dimanche : rien n'est parti… ».
+        messages.warning(request, str(erreur))
         return redirect("facturation:envoi", pk=facture.pk, envoi_pk=envoi.pk)
     except (service_envois.ErreurEnvoi, ValueError) as erreur:
         messages.error(request, f"Envoi impossible : {erreur}")

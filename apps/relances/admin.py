@@ -2,7 +2,7 @@
 Les relances se préparent et se valident par les services, jamais ici."""
 from django.contrib import admin
 
-from .models import ParametresRelances, Relance, SuiviRecouvrement
+from .models import DeclarationCreance, ParametresRelances, Relance, SuiviRecouvrement
 
 
 class SansSuppressionAdmin(admin.ModelAdmin):
@@ -34,3 +34,10 @@ class RelanceAdmin(LectureSeuleAdmin):
 @admin.register(SuiviRecouvrement)
 class SuiviRecouvrementAdmin(LectureSeuleAdmin):
     list_display = ("pk", "facture", "contestee_le", "abandonnee_le", "decision_finale")
+
+
+@admin.register(DeclarationCreance)
+class DeclarationCreanceAdmin(LectureSeuleAdmin):
+    # Aucun nom dans la liste : identifiants et montants seulement.
+    list_display = ("pk", "patient_id", "statut", "montant", "date_lettre", "envoyee_le")
+    list_filter = ("statut",)

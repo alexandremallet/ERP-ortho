@@ -233,6 +233,12 @@ def jeux_de_parametres(nom: str, parametres: list[str], objets: dict):
                 valeurs[p] = "referentiels"
             elif p in ("champ", "code"):
                 valeurs[p] = "nom" if p == "champ" else "texture"
+            elif p == "jour":
+                valeurs[p] = "2026-03-02"
+            elif p == "patient_pk":
+                from apps.referentiels.models import Patient
+
+                valeurs[p] = Patient.objects.order_by("pk").values_list("pk", flat=True)[0]
             else:
                 raise AssertionError(f"paramètre inconnu {p!r} pour {nom}")
         if possible:

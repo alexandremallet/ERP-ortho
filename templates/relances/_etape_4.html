@@ -30,7 +30,7 @@
               <span class="nombre ligne-montant">{{ due.montant|euros }}</span>
             </header>
             {% if due.vers_succession %}<p class="discret"><span class="badge badge-attention">Succession</span> Le patient est décédé : la relance va au notaire chargé de la succession, avec un message adapté.</p>{% endif %}
-            {% if due.petite_somme %}<p class="discret"><span class="badge badge-attention">Petite somme</span> Sous le montant minimal : seulement des moyens gratuits (e-mail, appel), jamais de courrier payant ni de mise en demeure.</p>{% endif %}
+            {% if due.petite_somme %}<p class="discret"><span class="badge badge-attention">Petite somme</span> Sous le montant minimal : seulement des moyens gratuits (e-mail, appel) et jamais de mise en demeure ; un courrier payant ne part que si vous cochez exprès « Envoyer exceptionnellement par courrier (payant) ».</p>{% endif %}
             <p class="faits-relance">
               Due le {{ due.date_due|date:"d/m/Y" }}{% if due.retard_jours %} · <span class="badge badge-attention">{{ due.retard_jours }} jour{{ due.retard_jours|pluralize }} de retard</span>{% endif %}
               · facture du {{ f.date_emission|date:"d/m/Y" }}, {{ f.total|euros }}{% if due.montant != f.total %} · <strong>solde seul relancé</strong>{% endif %}
@@ -64,10 +64,8 @@
                         {% if o.d.courrier_possible %}
                           <li><label class="libelle-case canal courrier-exceptionnel">
                             <input type="checkbox" name="canal_{{ f.pk }}_{{ o.d.identifiant }}" value="courrier_simple">
-                            <span>Envoyer exceptionnellement par courrier (payant)</span>
+                            <span>Envoyer exceptionnellement par courrier (payant){% if due.petite_somme %} <span class="discret">— même pour cette petite somme</span>{% endif %}</span>
                           </label></li>
-                        {% elif due.petite_somme %}
-                          <li class="discret">Petite somme : pas de courrier payant.</li>
                         {% else %}
                           <li class="discret">Pas d'adresse postale non plus : le courrier est impossible.</li>
                         {% endif %}
@@ -138,6 +136,45 @@
       <h4>Validées, en attente du réseau</h4>
       <ul>{% for item in en_attente_reseau %}<li>{{ item.relance.etape|libelle_etape }} — facture {{ item.relance.facture.numero }} {% badge_relance item.relance %}</li>{% endfor %}</ul>
     {% endif %}
+  </section>
+
+  <section id="declarations" aria-labelledby="titre-declarations">
+    <h3 id="titre-declarations">Déclarations de créance à la succession ({{ declarations|length }})</h3>
+    <p class="aide">Après un décès, le premier message au notaire chargé de la succession lui déclare tout ce qui reste dû par le patient : une seule lettre, qui regroupe ses factures. Elle part par e-mail et par courrier (payant) ; pour une petite somme, par e-mail seulement, sauf si vous cochez le courrier. Ensuite, les factures sont relancées auprès du notaire selon le calendrier habituel.</p>
+    {% for d in declarations %}
+      <article class="carte-relance" id="declaration-{{ d.patient.pk }}">
+        <header class="carte-relance-entete">
+          <span><strong>Succession de {{ d.patient.reference }}</strong> — décès le {{ d.patient.date_deces|date:"d/m/Y" }} — notaire : {{ d.notaire }}</span>
+          <span class="nombre ligne-montant">{{ d.total|euros }}</span>
+        </header>
+        <ul>{% for f, solde in d.lignes %}<li>Facture <a href="{% url 'facturation:facture' f.pk %}">{{ f.numero }}</a> du {{ f.date_emission|date:"d/m/Y" }} : reste à payer {{ solde|euros }}</li>{% endfor %}</ul>
+        {% if d.petite_somme %}<p class="discret"><span class="badge badge-attention">Petite somme</span> Par e-mail seulement, sauf courrier coché exprès.</p>{% endif %}
+        {% if d.en_cours %}
+          <a class="bouton bouton-principal" href="{% url 'relances:declaration' d.en_cours.pk %}">Relire la déclaration et confirmer l'envoi</a>
+        {% else %}
+          <form method="post" action="{% url 'relances:preparer_declaration' d.patient.pk %}">
+            {% csrf_token %}
+            <p>E-mail : {% if d.email %}<strong>{{ d.email }}</strong>{% else %}<span class="badge badge-alerte">aucune adresse e-mail</span>{% endif %}</p>
+            {% if d.courrier_possible %}
+              <label class="libelle-case canal{% if d.petite_somme %} courrier-exceptionnel{% endif %}">
+                <input type="checkbox" name="courrier" value="on" {% if d.courrier_d_office %}checked{% endif %}>
+                <span>{% if d.petite_somme %}Envoyer exceptionnellement par courrier (payant){% else %}Envoyer aussi par courrier (payant){% endif %}</span>
+              </label>
+            {% else %}
+              <p class="discret">Pas d'adresse postale : pas de courrier possible.</p>
+            {% endif %}
+            {% if not d.email and not d.courrier_possible %}
+              <p class="alerte-bloc">Ni e-mail ni adresse pour le notaire : rien ne peut partir. <a class="bouton" href="{{ d.url_fiche }}?retour={{ url_retour_revue|urlencode }}">Saisir ses coordonnées</a></p>
+            {% else %}
+              <button type="submit" class="bouton bouton-principal">Préparer la déclaration</button>
+              <span class="aide">Rien ne part : la lettre s'affiche ensuite pour relecture et confirmation.</span>
+            {% endif %}
+          </form>
+        {% endif %}
+      </article>
+    {% empty %}
+      <p class="vide">Aucune déclaration de créance à faire.</p>
+    {% endfor %}
   </section>
 
   <section id="mises-en-demeure" aria-labelledby="titre-med" class="zone-mise-en-demeure">

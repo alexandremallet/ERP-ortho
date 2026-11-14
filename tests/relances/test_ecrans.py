@@ -112,6 +112,12 @@ def test_toutes_les_pages_exigent_une_session(client, utilisateur, facture):
         ("post", reverse("relances:reprendre", args=[facture.pk])),
         ("post", reverse("relances:exporter_dossier", args=[facture.pk])),
         ("post", reverse("relances:appel_fait", args=[1])),
+        # Déclaration de créance à la succession (décision du 14/11/2026).
+        ("post", reverse("relances:preparer_declaration", args=[facture.patient_id])),
+        ("get", reverse("relances:declaration", args=[1])),
+        ("post", reverse("relances:valider_declaration", args=[1])),
+        ("post", reverse("relances:annuler_declaration", args=[1])),
+        ("get", reverse("relances:document_declaration", args=[1, 1])),
         ("get", reverse("relances:parametres")),
         ("post", reverse("relances:calendrier")),
         ("post", reverse("relances:reglages")),

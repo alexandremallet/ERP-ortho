@@ -9,7 +9,7 @@ CHAMPS_PARAMETRES = (
     "objet_relance_3", "corps_relance_3", "objet_mise_en_demeure", "corps_mise_en_demeure",
     "suite_mise_en_demeure", "corps_copie_mise_en_demeure", "texte_sms",
     "rappel_periode_jours", "objet_rappel", "corps_rappel", "objet_succession",
-    "corps_succession",
+    "corps_succession", "objet_declaration", "corps_declaration",
 )
 IMPORTANTS_PARAMETRES = (
     "calendrier", "delai_mise_en_demeure_jours", "telephone_rappel",
@@ -31,3 +31,18 @@ class RelancesConfig(AppConfig):
         enregistrer_modele(ParametresRelances, champs=CHAMPS_PARAMETRES,
                            importants=IMPORTANTS_PARAMETRES)
         signals.brancher()
+
+        # Décision du 14/11/2026 : rien de ce qui part vers une famille ou un établissement
+        # (factures, relances, déclarations de créance) ne part un jour sans envoi
+        # (dimanche par défaut). Les courriers aux médecins et les comptes rendus partent.
+        from apps.documents import envois
+        from apps.referentiels import coordonnees
+
+        from . import services
+
+        envois.restreindre_jours_d_envoi(
+            ("facturation.facture", "relances.relance", "relances.declarationcreance"),
+            lambda: ParametresRelances.charger().jours_sans_envoi or ())
+        # Décision du 14/11/2026 : relance due pour un destinataire sans e-mail ni
+        # portable → tâche « Trouver le téléphone ou l'e-mail de … » (une par personne).
+        coordonnees.enregistrer_regle_relance(services.relance_sans_moyen_de_contact)

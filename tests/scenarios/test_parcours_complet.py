@@ -12,7 +12,9 @@ clôture (sauvegarde, restauration, export, entretien, confidentialité).
 
 Décisions de l'utilisateur appliquées (docs/DECISIONS.md) : D30 (jamais d'avoir), D40 à
 D46 (dix jours entre deux relances, rien le dimanche, petites sommes, rappels sans fin,
-mise en demeure datée du jour de l'envoi).
+mise en demeure datée du jour de l'envoi) ; décisions du 14/11/2026 : petites sommes
+sous 20,00 € (la facture de 24,74 € reçoit donc un acompte de 5,00 € pour rester une
+petite somme), aucun envoi de facture ni de relance le dimanche.
 
 Tout est inventé : noms, établissements, adresses en « .invalid ». Les envois partent
 vers les connecteurs de simulation ; les PDF sortent d'un faux générateur.
@@ -917,11 +919,19 @@ def etape_8b_facture_annulee_puis_petite_somme(m: Monde):
     assert f7.destinataire == bernard and f7.reference_paiement == "MAQUETTEAU Lucien – 2026-0007"
     assert relances.prochaine_action(f6).decision.value.startswith("arretee")  # plus relancée
 
-    # Petite somme (24,74 € < 25,00 €, D42) : relances par e-mail et appel seulement.
+    # Vendredi 17/07 : Bernard verse un acompte de 5,00 € (rapproché à la main) ; il reste
+    # 19,74 €, sous le montant minimal de 20,00 € fixé le 14/11/2026 (D42).
+    m.h.le(date(2026, 7, 17))
+    (acompte,) = m.importer_releve([(D("5.00"), "VIR MAQUETTEAU BERNARD ACOMPTE FICTIF")])
+    rapprochement.rapprocher_manuellement(
+        acompte, [(Creance.objects.get(facture=f7), D("5.00"))], m.u)
+    assert soldes.solde_facture(f7) == D("19.74")
+
+    # Petite somme (19,74 € < 20,00 €, D42) : relances par e-mail et appel seulement.
     # J+30 (24/07) : relance 1 par e-mail.
     m.h.le(date(2026, 7, 24))
     due = m.revue_exige_le_releve(f7, "relance_1")
-    assert due.petite_somme and due.montant == D("24.74")
+    assert due.petite_somme and due.montant == D("19.74")
     assert [d.contact for d in due.destinataires if d.coche] == [bernard]
     r1 = m.valider_relance(due)
     assert [e.canal for e in r1.envois.all()] == [CanalEnvoi.EMAIL]
@@ -1038,7 +1048,8 @@ def etape_10_cloture(m: Monde):
     for facture in numerotees:
         assert journalise(("emission_facture",), facture), facture.numero
     paiements = Paiement.objects.all()
-    assert paiements.count() == 6  # 3 virements nominatifs, 1 CPAM, 1 acompte, 1 chèque
+    # 3 virements nominatifs, 1 CPAM, 2 acomptes (dont celui de la petite somme), 1 chèque
+    assert paiements.count() == 7
     for paiement in paiements:
         assert journalise(("rapprochement_valide", "rapprochement_manuel", "cheque_saisi"),
                           paiement), paiement.pk

@@ -154,6 +154,12 @@ def bloc_relances(facture):
             elif resultat.decision is Decision.SUSPENDUE_DECES:
                 raison = ("Relances en pause : décès enregistré. Renseignez le notaire chargé "
                           "de la succession sur la fiche du patient.")
+            elif resultat.decision is Decision.DECLARATION_DUE or (
+                    resultat.vers_succession and resultat.etape is None
+                    and resultat.decision is Decision.RIEN):
+                raison = ("Décès enregistré : la déclaration de créance à la succession est à "
+                          "envoyer au notaire (revue hebdomadaire, étape 4). Les relances "
+                          "suivront ensuite.")
             elif resultat.etape is not None and resultat.date_due is not None:
                 prochaine = {"libelle": LIBELLES_ETAPES[resultat.etape.code],
                              "date": resultat.date_due,

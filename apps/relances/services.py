@@ -18,6 +18,24 @@ Décisions D40 à D46 : dix jours au moins entre deux relances, rien un jour san
 sans fin après la mise en demeure, jamais de courrier choisi d'office pour un payeur sans
 e-mail, après un décès les relances vont au notaire chargé de la succession.
 
+Décisions du 14/11/2026 :
+
+- montant minimal des petites sommes : 20,00 € (paramètre) ; sous ce montant, le courrier
+  payant part seulement si l'utilisateur coche exprès « Envoyer exceptionnellement par
+  courrier (payant) » pour un destinataire sans e-mail ; jamais de mise en demeure ;
+- relance due pour un destinataire sans e-mail ni portable : tâche « Trouver le téléphone
+  ou l'e-mail de … » (``relance_sans_moyen_de_contact``, une par personne) ;
+- après un décès, le premier message au notaire est une déclaration de créance à la
+  succession, une par succession, qui regroupe toutes les factures dues :
+
+      declarations_dues()            lecture seule
+      preparer_declaration()         → a_confirmer   lettre PDF, e-mail et/ou courrier
+      valider_declaration()          → envoyee       confirmation explicite, hors lot
+
+  ensuite chaque facture suit le calendrier ordinaire, adressé au notaire ;
+- rien ne part vers une famille ou un établissement un jour sans envoi
+  (``apps.documents.envois.restreindre_jours_d_envoi``).
+
 Toute la logique du calendrier est dans ``regles.relances`` : ce module fournit les faits
 (``faits_de``) et stocke les résultats. Règle 1 : les relances dues ne se proposent
 qu'après l'import du relevé de la semaine — c'est ``revue.etat_revue`` qui en décide.
@@ -54,7 +72,8 @@ from apps.facturation.models import (
     TypeFacture,
 )
 from apps.paiements import soldes
-from apps.referentiels.models import Contact, ContactPatient, RoleContact
+from apps.referentiels import coordonnees as regles_coordonnees
+from apps.referentiels.models import Contact, ContactPatient, Patient, RoleContact
 from apps.socle import horloge, taches
 from apps.socle.journal import tracer
 from apps.socle.models import Tache
@@ -66,6 +85,7 @@ from . import messages
 from .models import (
     NOMS_JOURS,
     STATUTS_EN_COURS,
+    DeclarationCreance,
     DecisionFinale,
     ParametresRelances,
     Relance,
@@ -246,6 +266,12 @@ def faits_de(facture: Facture,
         key=lambda r: (r.envoyee_le, _ORDRE_ETAPES.index(r.etape), r.pk),
     )
     decede = _patient_decede(facture)
+    declaration = None
+    if decede:
+        premiere = (DeclarationCreance.objects
+                    .filter(factures=facture.pk, statut=StatutRelance.ENVOYEE)
+                    .order_by("envoyee_le").values_list("envoyee_le", flat=True).first())
+        declaration = _jour(premiere) if premiere else None
     return regles.FaitsFacture(
         date_envoi=_jour(facture.envoyee_le) if facture.envoyee_le else None,
         montant=Decimal(facture.total),
@@ -257,6 +283,7 @@ def faits_de(facture: Facture,
                                     or Avoir.objects.filter(facture_id=facture.pk).exists()),
         abandonnee=bool(suivi and suivi.abandonnee_le),
         destinataire_succession_connu=decede and facture.patient.notaire() is not None,
+        declaration_succession_le=declaration,
     )
 
 
@@ -321,8 +348,9 @@ class DestinatairePropose:
 
     ``sans_email`` (D44) : l'étape passe par e-mail et ce destinataire n'en a pas ; l'écran
     ne propose pas d'envoyer, mais de saisir ses coordonnées (``url_fiche``) ou, s'il a une
-    adresse (``courrier_possible``) et que la somme n'est pas petite, d'envoyer
-    exceptionnellement un courrier payant, à cocher exprès. Jamais de courrier d'office.
+    adresse (``courrier_possible``), d'envoyer exceptionnellement un courrier payant, à
+    cocher exprès — même pour une petite somme (décision du 14/11/2026). Jamais de
+    courrier d'office.
     """
 
     contact: Contact | None
@@ -410,9 +438,52 @@ class DecisionDue:
 
 
 @dataclass(frozen=True)
+class DeclarationDue:
+    """Déclaration de créance à la succession à préparer (décision du 14/11/2026) : une
+    par patient décédé dont le notaire est connu, avec toutes ses factures dues.
+
+    ``courrier_d_office`` : le courrier part avec l'e-mail (au-dessus du montant minimal,
+    adresse connue) ; sous le montant minimal, il ne part que coché exprès
+    (``courrier_possible``)."""
+
+    patient: Patient
+    notaire: Contact
+    factures: tuple[Facture, ...]
+    soldes: tuple[Decimal, ...]
+    total: Decimal
+    petite_somme: bool
+    en_cours: DeclarationCreance | None
+
+    @property
+    def email(self) -> str:
+        return self.notaire.email or ""
+
+    @property
+    def courrier_possible(self) -> bool:
+        return service_envois.adresse_postale_du_contact(self.notaire) is not None
+
+    @property
+    def courrier_d_office(self) -> bool:
+        return self.courrier_possible and not self.petite_somme
+
+    @property
+    def joignable(self) -> bool:
+        return bool(self.email) or self.courrier_possible
+
+    @property
+    def lignes(self) -> list[tuple[Facture, Decimal]]:
+        return list(zip(self.factures, self.soldes))
+
+    @property
+    def url_fiche(self) -> str:
+        return _url_ou_vide("referentiels:contact", self.notaire.pk)
+
+
+@dataclass(frozen=True)
 class Examen:
     dues: tuple[RelanceDue, ...]
     decisions: tuple[DecisionDue, ...]
+    declarations: tuple[DeclarationDue, ...] = ()
 
 
 def destinataire_par_defaut(facture: Facture) -> Contact | None:
@@ -560,7 +631,7 @@ def destinataires_proposes(facture: Facture, etape: EtapeCalendrier,
                 sans_email=sans_email, params=params),
             nom=coordonnees.nom, email=coordonnees.email,
             adresse_postale=coordonnees.adresse_postale, sans_email=sans_email,
-            courrier_possible=bool(coordonnees.adresse_postale) and not petite_somme,
+            courrier_possible=bool(coordonnees.adresse_postale),
             url_fiche=_url_ou_vide("referentiels:lieu", facture.lieu_id),
         ),)
     defaut = destinataire_par_defaut(facture)
@@ -597,8 +668,7 @@ def destinataires_proposes(facture: Facture, etape: EtapeCalendrier,
                 joignables, possibles, med=med, petite_somme=petite_somme,
                 sans_email=sans_email, params=params),
             sans_email=sans_email,
-            courrier_possible=(CanalEnvoi.COURRIER_SIMPLE.value in joignables
-                               and not petite_somme),
+            courrier_possible=CanalEnvoi.COURRIER_SIMPLE.value in joignables,
             url_fiche=_url_ou_vide("referentiels:contact", contact.pk),
         ))
     return tuple(proposes)
@@ -623,6 +693,7 @@ def examiner(aujourd_hui: date | None = None) -> Examen:
     params = parametres()
     calendrier = params.vers_calendrier()
     dues, decisions = [], []
+    successions: dict[int, list[tuple[Facture, Decimal]]] = {}
     for facture in _factures_suivies():
         try:
             resultat = regles.prochaine_action(faits_de(facture, calendrier), calendrier,
@@ -634,7 +705,9 @@ def examiner(aujourd_hui: date | None = None) -> Examen:
             continue
         decision, etape = resultat.decision, etape_autorisee(resultat)
         montant = resultat.montant_a_relancer
-        if decision is Decision.ETAPE_DUE and etape.code is CodeEtape.FIN_AMIABLE:
+        if decision is Decision.DECLARATION_DUE:
+            successions.setdefault(facture.patient_id, []).append((facture, montant))
+        elif decision is Decision.ETAPE_DUE and etape.code is CodeEtape.FIN_AMIABLE:
             decisions.append(DecisionDue(facture, decision, "fin_procedure", etape,
                                          resultat.date_due, montant))
         elif decision is Decision.ETAPE_DUE:
@@ -661,13 +734,31 @@ def examiner(aujourd_hui: date | None = None) -> Examen:
             }[decision]
             decisions.append(DecisionDue(facture, decision, motif, etape, resultat.date_due,
                                          montant))
-    return Examen(dues=tuple(dues), decisions=tuple(decisions))
+    declarations = []
+    for lignes in successions.values():
+        patient = lignes[0][0].patient
+        notaire = patient.notaire()
+        total = sum((m for _, m in lignes), ZERO)
+        declarations.append(DeclarationDue(
+            patient=patient, notaire=notaire, factures=tuple(f for f, _ in lignes),
+            soldes=tuple(m for _, m in lignes), total=total,
+            petite_somme=sous_le_seuil(total, calendrier),
+            en_cours=DeclarationCreance.objects.filter(
+                patient_id=patient.pk, statut__in=STATUTS_EN_COURS).first(),
+        ))
+    return Examen(dues=tuple(dues), decisions=tuple(decisions),
+                  declarations=tuple(declarations))
 
 
 def relances_dues(aujourd_hui: date | None = None) -> list[RelanceDue]:
     """Étapes dues aujourd'hui (relances 1 à 3, mise en demeure, rappels), destinataires
     proposés. Rien un jour sans envoi (D41)."""
     return list(examiner(aujourd_hui).dues)
+
+
+def declarations_dues(aujourd_hui: date | None = None) -> list[DeclarationDue]:
+    """Déclarations de créance à la succession à préparer (décision du 14/11/2026)."""
+    return list(examiner(aujourd_hui).declarations)
 
 
 def decisions_dues(aujourd_hui: date | None = None) -> list[DecisionDue]:
@@ -914,8 +1005,10 @@ def _plan_canaux(cibles: list[_Cible], etape: EtapeCalendrier, canaux,
     """Canaux retenus par destinataire et signalements. ``canaux`` : None (canaux de
     l'étape, déjà réduits aux canaux autorisés), une liste pour tous, ou ``{contact,
     identifiant ou ETABLISSEMENT: [canaux]}``. ``gratuits`` : petite somme (D42), seuls
-    ces canaux sont permis, même choisis à la main. Un canal absent des coordonnées n'est
-    jamais remplacé par un autre (D44 : jamais de courrier d'office)."""
+    ces canaux sont permis, sauf le courrier simple choisi exprès pour un destinataire
+    sans e-mail (décision du 14/11/2026 : c'est la case « Envoyer exceptionnellement par
+    courrier (payant) »). Un canal absent des coordonnées n'est jamais remplacé par un
+    autre (D44 : jamais de courrier d'office)."""
     defaut = _canaux_etape(etape)
     explicites: dict[str, list[str]] = {}
     if isinstance(canaux, dict):
@@ -934,7 +1027,9 @@ def _plan_canaux(cibles: list[_Cible], etape: EtapeCalendrier, canaux,
             canal = CanalEnvoi(canal).value
             if canal not in CANAUX_RELANCE:
                 raise ValueError(f"Canal « {canal} » non permis pour une relance 1 à 3.")
-            if gratuits is not None and canal not in gratuits:
+            courrier_expres = (explicite and canal == CanalEnvoi.COURRIER_SIMPLE
+                               and not cible.email)
+            if gratuits is not None and canal not in gratuits and not courrier_expres:
                 signalements.append({"contact": ident, "canal": canal,
                                      "motif": "payant_petite_somme"})
                 continue
@@ -1259,7 +1354,7 @@ def synchroniser_envois() -> int:
         with transaction.atomic():
             if _actualiser_statut(Relance.objects.select_for_update().get(pk=relance.pk)):
                 n += 1
-    return n
+    return n + synchroniser_declarations()
 
 
 # --- Mise en demeure ------------------------------------------------------------------------
@@ -1272,14 +1367,19 @@ def _lettre_et_envois(facture: Facture, relance: Relance, cible: _Cible, *, sold
     """Produit la lettre datée de ``date_lettre`` et prépare ses envois (recommandé, copie
     par e-mail si prévue et possible) ; les enregistre sur la relance. Rien ne part."""
     ident = cible.contact.pk if cible.contact is not None else ETABLISSEMENT
+    notaire = _notaire(facture)
+    # Après un décès, la mise en demeure va au notaire : « Maître » (D45, 14/11/2026).
+    succession = (notaire is not None and cible.contact is not None
+                  and cible.contact.pk == notaire.pk)
     html = messages.html_mise_en_demeure(facture, solde, cible.bloc_lettre(),
                                          date_lettre=date_lettre, date_limite=date_limite,
-                                         parametres=params)
+                                         parametres=params, succession=succession)
     document = _produire_pdf(html, generer_pdf, facture=facture,
                              nom=f"Mise en demeure {facture.numero}.pdf")
     documents.append(document)
     objet = messages.message_copie_mise_en_demeure(
-        facture, solde, date_lettre=date_lettre, date_limite=date_limite, parametres=params)
+        facture, solde, date_lettre=date_lettre, date_limite=date_limite, parametres=params,
+        succession=succession)
     envois = [service_envois.preparer(
         canal=CanalEnvoi.RECOMMANDE_AR, destinataire=cible.contact,
         adresse=cible.adresse(CanalEnvoi.RECOMMANDE_AR), objet=objet.objet,
@@ -1500,10 +1600,31 @@ def enregistrer_avis_reception(relance: Relance, contenu: bytes | Path, nom: str
 # --- Arrêts et suspensions --------------------------------------------------------------------
 
 
+def _apres_arret(facture: Facture, utilisateur, motif: str) -> None:
+    """Facture payée, annulée ou relances arrêtées : la déclaration de créance en cours
+    qui la porte est annulée (son total n'est plus juste ; elle se prépare de nouveau
+    pour les autres factures), et la tâche « Trouver le téléphone ou l'e-mail » de son
+    destinataire est revue (close si plus aucune relance ne l'attend)."""
+    for declaration in DeclarationCreance.objects.filter(factures=facture.pk,
+                                                          statut__in=STATUTS_EN_COURS):
+        _annuler_declaration(declaration, utilisateur, motif)
+    reverifier_coordonnees(facture)
+
+
+def reverifier_coordonnees(facture: Facture) -> None:
+    """Revoit la tâche de coordonnées du destinataire de la facture (idempotent)."""
+    if facture.est_etablissement or facture.patient_id is None:
+        return
+    for contact in {c.pk: c for c in (destinataire_par_defaut(facture), facture.destinataire)
+                    if c is not None}.values():
+        regles_coordonnees.verifier_contact(Contact.objects.get(pk=contact.pk))
+
+
 def arreter_apres_paiement(facture: Facture, utilisateur=None) -> int:
     """Paiement rapproché (règle 2) : relances en cours annulées, tâches de suivi closes."""
     n = _annuler_en_cours(facture.pk, utilisateur, "paiement")
     _clore_taches(facture.pk, utilisateur)
+    _apres_arret(facture, utilisateur, "paiement")
     if n:
         tracer("relances_arretees", facture, utilisateur=utilisateur, motif="paiement",
                relances=n)
@@ -1528,6 +1649,7 @@ def arreter_apres_annulation(facture: Facture, utilisateur=None) -> int:
     Appelée par le signal ``facturation.signals.facture_annulee``."""
     n = _annuler_en_cours(facture.pk, utilisateur, "facture_annulee")
     _clore_taches(facture.pk, utilisateur, cles=(*_CLES_DE_SUIVI, cle_contestation))
+    _apres_arret(facture, utilisateur, "facture_annulee")
     tracer("relances_arretees", facture, utilisateur=utilisateur, motif="facture_annulee",
            relances=n)
     return n
@@ -1656,6 +1778,7 @@ def ouvrir_taches_decision(aujourd_hui: date | None = None, utilisateur=None) ->
     l'utilisatrice (``arreter_relances``)."""
     resultat = []
     _clore_taches_notaire_resolues(utilisateur)
+    ouvrir_taches_coordonnees(aujourd_hui)
     patients_vus = set()
     for decision in decisions_dues(aujourd_hui):
         facture = decision.facture
@@ -1728,6 +1851,7 @@ def decider(facture: Facture, decision: str, motif: str, utilisateur) -> SuiviRe
         _clore_taches(facture.pk, utilisateur, statut=Tache.Statut.FAITE,
                       cles=(cle_abandon, cle_decision, cle_deces))
         _clore_taches(facture.pk, utilisateur, cles=(cle_appel,))
+        _apres_arret(facture, utilisateur, "decision")
         tracer("recouvrement_decide", facture, utilisateur=utilisateur, decision=decision)
     return suivi
 
@@ -1810,3 +1934,277 @@ def alertes_prescription(aujourd_hui: date | None = None, utilisateur=None) -> l
             cle=cle_prescription(facture.pk), objet=facture, echeance=prescrite_le,
             utilisateur=utilisateur))
     return resultat
+
+
+# --- Destinataire sans e-mail ni portable (décision du 14/11/2026) ---------------------------
+
+
+def _factures_du_contact(contact: Contact):
+    """Factures suivies dont le contact peut être le destinataire des relances : payeur
+    de la facture, représentant légal ou notaire du patient."""
+    patients = ContactPatient.objects.filter(
+        contact_id=contact.pk, archive_le__isnull=True,
+        role__in=(RoleContact.REPRESENTANT_LEGAL, RoleContact.NOTAIRE),
+    ).values_list("patient_id", flat=True)
+    from django.db.models import Q
+
+    return (_factures_suivies().exclude(type=TypeFacture.ETABLISSEMENT)
+            .filter(Q(destinataire_id=contact.pk) | Q(patient_id__in=list(patients))))
+
+
+def relance_sans_moyen_de_contact(contact: Contact, aujourd_hui: date | None = None) -> bool:
+    """Vrai si une relance (ou une déclaration de créance) est due, ou déjà commencée,
+    pour une facture dont ce contact est le destinataire, et qu'il n'a ni e-mail ni
+    portable. Faux dès que la facture est payée, annulée, contestée ou ses relances
+    arrêtées. Règle inscrite dans ``apps.referentiels.coordonnees`` : elle ouvre et ferme
+    la tâche « Trouver le téléphone ou l'e-mail de … » (une seule par personne)."""
+    if contact is None or contact.pk is None or contact.email or contact.telephone_portable:
+        return False
+    aujourd_hui = aujourd_hui or horloge.aujourdhui()
+    calendrier = parametres().vers_calendrier()
+    for facture in _factures_du_contact(contact):
+        defaut = destinataire_par_defaut(facture)
+        if defaut is None or defaut.pk != contact.pk:
+            continue
+        try:
+            resultat = regles.prochaine_action(faits_de(facture, calendrier), calendrier,
+                                               aujourd_hui)
+        except regles.HistoriqueIncoherent:
+            continue
+        if resultat.decision in (Decision.ETAPE_DUE, Decision.DECLARATION_DUE):
+            return True
+        if resultat.decision is Decision.RIEN and (
+                Relance.objects.filter(facture_id=facture.pk,
+                                       statut=StatutRelance.ENVOYEE).exists()
+                or DeclarationCreance.objects.filter(factures=facture.pk).exclude(
+                    statut=StatutRelance.ANNULEE).exists()):
+            return True  # relances commencées : la tâche reste ouverte entre deux étapes
+    return False
+
+
+def ouvrir_taches_coordonnees(aujourd_hui: date | None = None) -> int:
+    """Revoit la tâche de coordonnées de chaque destinataire d'une relance ou d'une
+    déclaration due (idempotent). Rend le nombre de contacts revus."""
+    examen = examiner(aujourd_hui)
+    contacts = {}
+    for due in examen.dues:
+        if due.etablissement:
+            continue
+        defaut = destinataire_par_defaut(due.facture)
+        if defaut is not None:
+            contacts[defaut.pk] = defaut
+    for declaration in examen.declarations:
+        contacts[declaration.notaire.pk] = declaration.notaire
+    for contact in contacts.values():
+        regles_coordonnees.verifier_contact(contact)
+    return len(contacts)
+
+
+# --- Déclaration de créance à la succession (décision du 14/11/2026) -------------------------
+
+
+def _declaration_due(patient: Patient, aujourd_hui: date) -> DeclarationDue | None:
+    return next((d for d in examiner(aujourd_hui).declarations if d.patient.pk == patient.pk),
+                None)
+
+
+def preparer_declaration(patient: Patient, *, courrier: bool | None = None, utilisateur=None,
+                         generer_pdf: GenerateurPDF | None = None) -> DeclarationCreance:
+    """Prépare « à confirmer » la déclaration de créance à la succession du patient
+    décédé : rien ne part (brief §1). Une seule déclaration par succession, qui regroupe
+    toutes les factures dues du patient.
+
+    La lettre (PDF, datée du jour) part :
+    - par e-mail si le notaire en a un (lettre et factures jointes) ;
+    - et par courrier simple si son adresse est connue : d'office au-dessus du montant
+      minimal (``courrier`` None ou vrai), sous ce montant seulement si ``courrier`` est
+      vrai (coché exprès, décision du 14/11/2026) ; ``courrier=False`` : pas de courrier.
+    Sans aucun moyen possible : ``AucunEnvoiPossible``, rien n'est créé (la tâche
+    « Trouver le téléphone ou l'e-mail de Maître … » est ouverte par la règle des
+    coordonnées). Rendue telle quelle si une déclaration est déjà en cours."""
+    generer_pdf = _generateur(generer_pdf)
+    documents: list[Document] = []
+    try:
+        with transaction.atomic():
+            patient = Patient.objects.select_for_update().get(pk=patient.pk)
+            params = parametres()
+            calendrier = params.vers_calendrier()
+            aujourd_hui = horloge.aujourdhui()
+            _exiger_jour_d_envoi(calendrier, aujourd_hui)
+            existante = DeclarationCreance.objects.filter(
+                patient_id=patient.pk, statut__in=STATUTS_EN_COURS).first()
+            if existante is not None:
+                return existante
+            due = _declaration_due(patient, aujourd_hui)
+            if due is None:
+                raise EtapeNonDue("Aucune déclaration de créance n'est due pour ce patient.")
+            notaire = due.notaire
+            adresse = service_envois.adresse_postale_du_contact(notaire)
+            signalements = []
+            canaux = []
+            if notaire.email:
+                canaux.append(CanalEnvoi.EMAIL.value)
+            veut_courrier = courrier if courrier is not None else not due.petite_somme
+            if veut_courrier:
+                if adresse is not None:
+                    canaux.append(CanalEnvoi.COURRIER_SIMPLE.value)
+                else:
+                    signalements.append({"contact": notaire.pk, "canal": "courrier_simple",
+                                         "motif": "coordonnee_manquante"})
+            elif adresse is not None and due.petite_somme:
+                signalements.append({"contact": notaire.pk, "canal": "courrier_simple",
+                                     "motif": "payant_petite_somme"})
+            if not canaux:
+                if not notaire.email:
+                    signalements.append({"contact": notaire.pk, "canal": "email",
+                                         "motif": "coordonnee_manquante"})
+                raise AucunEnvoiPossible(signalements)
+
+            declaration = DeclarationCreance.objects.create(
+                patient=patient, notaire=notaire, montant=due.total,
+                statut=StatutRelance.A_CONFIRMER, canaux=canaux, date_lettre=aujourd_hui)
+            declaration.factures.set(due.factures)
+            message = messages.message_declaration(patient, due.lignes, parametres=params,
+                                                   date_lettre=aujourd_hui)
+            html = messages.html_declaration(patient, due.lignes, notaire,
+                                             date_lettre=aujourd_hui, parametres=params)
+            with tempfile.TemporaryDirectory(prefix="ortho-declaration-") as dossier:
+                chemin = Path(dossier) / "declaration.pdf"
+                generer_pdf(html, chemin)
+                if not chemin.is_file() or chemin.read_bytes()[:5] != b"%PDF-":
+                    raise PDFInvalide("Le générateur n'a pas produit de PDF.")
+                document = stockage.ranger(
+                    chemin, type=TypeDocument.COURRIER, patient=patient,
+                    nom=f"Declaration de creance {patient.pk}.pdf")
+            documents.append(document)
+            envois = []
+            if CanalEnvoi.EMAIL.value in canaux:
+                pieces = [document] + [f.document for f in due.factures if f.document_id]
+                envois.append(service_envois.preparer(
+                    canal=CanalEnvoi.EMAIL, destinataire=notaire, objet=message.objet,
+                    corps=message.corps, pieces=pieces, objet_lie=declaration))
+            if CanalEnvoi.COURRIER_SIMPLE.value in canaux:
+                envois.append(service_envois.preparer(
+                    canal=CanalEnvoi.COURRIER_SIMPLE, destinataire=notaire,
+                    objet=message.objet, pieces=[document], objet_lie=declaration))
+            declaration.envois.set(envois)
+            declaration.document = document
+            declaration.signalements = signalements
+            declaration.save(update_fields=["document", "signalements", "modifie_le"])
+            tracer("declaration_preparee", declaration, utilisateur=utilisateur,
+                   patient=patient.pk, factures=[f.pk for f in due.factures],
+                   montant=due.total, envois=[e.pk for e in envois],
+                   petite_somme=due.petite_somme)
+    except BaseException:
+        _retirer_fichiers(documents)
+        raise
+    return declaration
+
+
+def apercu_declaration(declaration: DeclarationCreance) -> dict:
+    declaration = DeclarationCreance.objects.get(pk=declaration.pk)
+    return {
+        "id": declaration.pk,
+        "statut": declaration.statut,
+        "montant_texte": euros(declaration.montant),
+        "envois": [service_envois.apercu(e) for e in declaration.envois.order_by("pk")],
+        "signalements": list(declaration.signalements),
+        "document": declaration.document_id,
+    }
+
+
+def _annuler_declaration(declaration: DeclarationCreance, utilisateur,
+                         motif: str) -> DeclarationCreance:
+    if not declaration.en_cours:
+        return declaration
+    for envoi in declaration.envois.filter(statut__in=_ENVOIS_NON_PARTIS):
+        _annuler_envoi(envoi, utilisateur, motif)
+    declaration.statut = StatutRelance.ANNULEE
+    declaration.annulee_le = horloge.maintenant()
+    declaration.motif_annulation = motif[:40]
+    declaration.save(update_fields=["statut", "annulee_le", "motif_annulation", "modifie_le"])
+    tracer("declaration_annulee", declaration, utilisateur=utilisateur, motif=motif)
+    return declaration
+
+
+def annuler_declaration(declaration: DeclarationCreance, utilisateur,
+                        motif: str = "manuel") -> DeclarationCreance:
+    """Annule une déclaration préparée et ses envois non partis ; elle se prépare de
+    nouveau. Une déclaration envoyée ne s'annule plus."""
+    _exiger_utilisateur(utilisateur)
+    with transaction.atomic():
+        declaration = DeclarationCreance.objects.select_for_update().get(pk=declaration.pk)
+        if declaration.statut == StatutRelance.ENVOYEE:
+            raise ErreurRelance("Une déclaration envoyée ne s'annule plus.")
+        return _annuler_declaration(declaration, utilisateur, motif)
+
+
+def _actualiser_declaration(declaration: DeclarationCreance) -> bool:
+    if declaration.statut != StatutRelance.A_CONFIRMER or declaration.validee_le is None:
+        return False
+    premier = (declaration.envois.filter(statut=StatutEnvoi.ENVOYE)
+               .order_by("envoye_le", "pk").first())
+    if premier is None:
+        return False
+    declaration.statut = StatutRelance.ENVOYEE
+    declaration.envoyee_le = premier.envoye_le
+    declaration.save(update_fields=["statut", "envoyee_le", "modifie_le"])
+    tracer("declaration_envoyee", declaration, patient=declaration.patient_id,
+           montant=declaration.montant)
+    return True
+
+
+def valider_declaration(declaration: DeclarationCreance, utilisateur, *, confirmation: bool,
+                        generer_pdf: GenerateurPDF | None = None) -> DeclarationCreance:
+    """Envoie la déclaration après confirmation explicite, hors lot, jamais un jour sans
+    envoi. Devenue sans objet (factures payées, notaire changé…) : annulée, rien ne part
+    (``EtapeNonDue``). Préparée un autre jour : refaite à la date du jour, puis envoyée."""
+    if confirmation is not True:
+        raise ConfirmationRequise("La déclaration de créance exige une confirmation.")
+    _exiger_utilisateur(utilisateur)
+    declaration = DeclarationCreance.objects.get(pk=declaration.pk)
+    if declaration.statut != StatutRelance.A_CONFIRMER:
+        raise ErreurRelance(f"Déclaration {declaration.get_statut_display().lower()}.")
+    aujourd_hui = horloge.aujourdhui()
+    if declaration.validee_le is None:
+        _exiger_jour_d_envoi(parametres().vers_calendrier(), aujourd_hui)
+        due = _declaration_due(declaration.patient, aujourd_hui)
+        factures = set(declaration.factures.values_list("pk", flat=True))
+        if (due is None or {f.pk for f in due.factures} != factures
+                or due.notaire.pk != declaration.notaire_id
+                or Decimal(due.total) != Decimal(declaration.montant)):
+            with transaction.atomic():
+                _annuler_declaration(declaration, utilisateur, "perimee")
+            raise EtapeNonDue("La déclaration n'est plus à jour (paiement, facture ou notaire "
+                              "changé) : elle est annulée, préparez-la de nouveau.")
+        if declaration.date_lettre != aujourd_hui:
+            courrier = CanalEnvoi.COURRIER_SIMPLE.value in (declaration.canaux or [])
+            with transaction.atomic():
+                _annuler_declaration(declaration, utilisateur, "redatee")
+            declaration = preparer_declaration(declaration.patient, courrier=courrier,
+                                               utilisateur=utilisateur,
+                                               generer_pdf=generer_pdf)
+    envois = list(declaration.envois.filter(statut__in=_ENVOIS_NON_PARTIS).order_by("pk"))
+    if envois:
+        service_envois.confirmer_et_expedier_lot(envois, utilisateur)
+    with transaction.atomic():
+        declaration = DeclarationCreance.objects.select_for_update().get(pk=declaration.pk)
+        if declaration.validee_le is None:
+            declaration.validee_le, declaration.validee_par = horloge.maintenant(), utilisateur
+            declaration.save(update_fields=["validee_le", "validee_par", "modifie_le"])
+            tracer("declaration_validee", declaration, utilisateur=utilisateur,
+                   patient=declaration.patient_id, montant=declaration.montant)
+        _actualiser_declaration(declaration)
+    return DeclarationCreance.objects.get(pk=declaration.pk)
+
+
+def synchroniser_declarations() -> int:
+    """Passe à « envoyée » les déclarations validées dont un envoi est parti depuis."""
+    n = 0
+    for declaration in DeclarationCreance.objects.filter(statut=StatutRelance.A_CONFIRMER,
+                                                         validee_le__isnull=False):
+        with transaction.atomic():
+            if _actualiser_declaration(
+                    DeclarationCreance.objects.select_for_update().get(pk=declaration.pk)):
+                n += 1
+    return n
