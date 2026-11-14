@@ -833,7 +833,9 @@ def brancher() -> None:
         preparer=preparer_email, interpreter=interpreter_email, accepter=accepter_email,
         exemple=exemple_email, presentation="propre",
         titre_objet=lambda objet: "Demandes de bilan lues dans un e-mail collé",
-        url_objet=lambda objet: reverse("actes:assistant_email"),
+        # L'écran des demandes (page entière), à l'endroit du bloc de l'assistant —
+        # « actes:assistant_email » n'est que le fragment rafraîchi par cet écran.
+        url_objet=lambda objet: reverse("actes:demandes") + "#assistant-email",
         description=("Lit un e-mail collé et prépare une demande de bilan par patient "
                      "nommé dans l'e-mail ; vous vérifiez avant de créer.")))
     enregistrer(Competence(

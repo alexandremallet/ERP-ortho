@@ -944,3 +944,14 @@ def test_pages_sans_objet_de_l_assistant_introuvables(connecte, allume):  # noqa
 ])
 def test_prenom_repete_dans_le_nom(nom, prenom, attendu):
     assert ia.sans_prenom_repete(nom, prenom) == attendu
+
+
+def test_a_verifier_mene_a_des_pages_entieres(connecte, allume):  # noqa: F811
+    """Vu sur la démonstration : « Ouvrir » menait au fragment de suivi de l'e-mail, une page
+    sans mise en forme. Les liens des deux compétences mènent à des pages entières."""
+    from apps.assistant import registre
+
+    url = registre.competence(ia.CODE_EMAIL).url_objet(None)
+    assert url == reverse("actes:demandes") + "#assistant-email"
+    page = connecte.get(url.split("#")[0]).content.decode()
+    assert "<!doctype html>" in page.lower() and 'id="assistant-email"' in page
