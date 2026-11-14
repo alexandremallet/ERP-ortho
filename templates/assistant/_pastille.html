@@ -1,0 +1,8 @@
+{% comment %}Lien « À vérifier » du menu (balise {% pastille_assistant %}). Le nombre se
+rafraîchit après chaque geste de l'assistant (événement « assistant-change », 1,5 s après :
+la zone de la page, elle, écoute avec delay:400ms ; jamais deux rechargements simultanés) et
+toutes les 30 s, par une requête qui ne fait que compter.{% endcomment %}
+<a href="{{ url }}" class="assistant-pastille" id="assistant-pastille"
+   hx-get="{{ url_compte }}{% if actuel %}?actuel=1{% endif %}" hx-trigger="assistant-change from:body delay:1500ms, every 30s" hx-swap="outerHTML"
+   {% if actuel %}aria-current="page"{% endif %}
+   aria-label="À vérifier{% if nombre %} : {{ nombre }} élément{{ nombre|pluralize }} préparé{{ nombre|pluralize }} par l'assistant{% endif %}">À vérifier{% if nombre %}<span class="assistant-compte" aria-hidden="true">{{ nombre }}</span>{% endif %}</a>

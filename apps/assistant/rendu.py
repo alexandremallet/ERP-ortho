@@ -16,7 +16,14 @@ from django.utils.safestring import mark_safe
 from apps.socle import edition, horloge
 
 from . import services
-from .models import DemandeIA, ParametresIA, Proposition, StatutDemande, StatutProposition
+from .models import (
+    DemandeIA,
+    ParametresIA,
+    Proposition,
+    StatutDemande,
+    StatutProposition,
+    objet_depuis,
+)
 
 SEL_OBJET = "assistant.objet"
 SEL_BOUTON = "assistant.bouton"
@@ -31,12 +38,26 @@ PATIENCE = "Cela peut prendre quelques minutes ; vous pouvez continuer à travai
 # --- Jetons -----------------------------------------------------------------------------
 
 
-def jeton_objet(objet_type: str, objet_id, titre: str = TITRE_DEFAUT) -> str:
-    return signing.dumps({"t": objet_type, "i": objet_id, "ti": titre[:200]}, salt=SEL_OBJET)
+def jeton_objet(objet_type: str, objet_id, titre: str = TITRE_DEFAUT, *,
+                competences=None, groupe: bool = False, actions: str = "") -> str:
+    """Jeton signé d'un bloc. `competences` : filtre (codes ou préfixes) gardé d'un geste à
+    l'autre ; `actions` : gabarit d'actions de l'application ; `groupe` : bloc de l'écran
+    « À vérifier » (titre recalculé à chaque rendu, jamais transporté)."""
+    donnees = {"t": objet_type, "i": objet_id, "ti": titre[:200]}
+    codes = services.normaliser_competences(competences)
+    if codes is not None:
+        donnees["c"] = list(codes)
+    if actions:
+        donnees["a"] = str(actions)[:200]
+    if groupe:
+        donnees["g"] = 1
+        donnees["ti"] = ""
+    return signing.dumps(donnees, salt=SEL_OBJET)
 
 
 def lire_jeton_objet(jeton: str) -> dict:
-    """{"t", "i", "ti"} ; lève signing.BadSignature."""
+    """{"t", "i", "ti"} (+ "c" : filtre des compétences, "g" : bloc de l'écran « À
+    vérifier ») ; lève signing.BadSignature."""
     donnees = signing.loads(jeton or "", salt=SEL_OBJET)
     if not isinstance(donnees, dict) or "t" not in donnees or "i" not in donnees:
         raise signing.BadSignature("jeton incomplet")
@@ -100,33 +121,65 @@ def phrase_etat(demande: DemandeIA) -> str:
 # --- Bloc « L'assistant propose » -----------------------------------------------------------
 
 
-def id_bloc(objet_type: str, objet_id) -> str:
-    return "assistant-" + re.sub(r"[^a-z0-9]+", "-", f"{objet_type}-{objet_id}".lower())
+def id_bloc(objet_type: str, objet_id, competences=None) -> str:
+    """Identifiant HTML du bloc d'un objet ; un bloc filtré par compétence a le sien (deux
+    blocs filtrés différemment peuvent cohabiter sur une page)."""
+    base = f"{objet_type}-{objet_id}"
+    codes = services.normaliser_competences(competences)
+    if codes is not None:
+        base += "-" + "-".join(codes)
+    return "assistant-" + re.sub(r"[^a-z0-9]+", "-", base.lower()).strip("-")
+
+
+def _rendre_actions(gabarit: str, objet_type: str, objet_id, *, jeton: str, bloc: str,
+                    propositions) -> str:
+    """Gabarit d'actions de l'application, inclus à côté de « Tout accepter », avec
+    `objet` (l'objet métier), `jeton`, `id_bloc` et `propositions` dans son contexte. Le
+    chemin vient du gabarit de l'application (jamais de la requête : il voyage dans le
+    jeton signé)."""
+    if not gabarit:
+        return ""
+    objet = objet_depuis(objet_type, objet_id)
+    if objet is None:
+        return ""
+    return mark_safe(render_to_string(gabarit, {"objet": objet, "jeton": jeton,
+                                                 "id_bloc": bloc,
+                                                 "propositions": propositions}))
 
 
 def rendre_bloc(objet_type: str, objet_id, titre: str = TITRE_DEFAUT, *,
-                erreurs: dict | None = None, message: str = "") -> str:
-    """Bloc des propositions d'un objet. Chaîne vide si l'assistant est éteint."""
+                erreurs: dict | None = None, message: str = "", competences=None,
+                actions: str = "") -> str:
+    """Bloc des propositions d'un objet. Chaîne vide si l'assistant est éteint.
+    `competences` : seulement les propositions et demandes de ces compétences (codes, ou
+    préfixes terminés par un point). `actions` : chemin d'un gabarit de l'application
+    inclus à côté de « Tout accepter » (avec `objet` dans son contexte)."""
     if not services.actif():
         return ""
     filtre = {"objet_type": objet_type, "objet_id": objet_id}
+    filtre_p = services.filtre_competences(competences, "demande__competence")
+    filtre_d = services.filtre_competences(competences, "competence")
     propositions = list(Proposition.objects.filter(statut=StatutProposition.PROPOSEE, **filtre)
-                        .select_related("demande").order_by("id"))
+                        .filter(filtre_p).select_related("demande").order_by("id"))
     ouverte = (DemandeIA.objects.filter(statut__in=[StatutDemande.EN_ATTENTE,
                                                     StatutDemande.EN_COURS], **filtre)
-               .order_by("-cree_le", "-id").first())
-    derniere = (DemandeIA.objects.filter(**filtre).exclude(statut=StatutDemande.ANNULEE)
-                .order_by("-cree_le", "-id").first())
+               .filter(filtre_d).order_by("-cree_le", "-id").first())
+    derniere = (DemandeIA.objects.filter(**filtre).filter(filtre_d)
+                .exclude(statut=StatutDemande.ANNULEE).order_by("-cree_le", "-id").first())
     echec = derniere if derniere is not None and derniere.statut == StatutDemande.ECHEC else None
     erreurs = erreurs or {}
     for proposition in propositions:
         proposition.erreurs = erreurs.get(proposition.pk, [])
-    jeton = jeton_objet(objet_type, objet_id, titre)
+    jeton = jeton_objet(objet_type, objet_id, titre, competences=competences, actions=actions)
+    bloc = id_bloc(objet_type, objet_id, competences)
     contexte = {
-        "id_bloc": id_bloc(objet_type, objet_id),
+        "id_bloc": bloc,
         "titre": titre,
         "jeton": jeton,
         "propositions": propositions,
+        "acceptables": sum(1 for p in propositions if not p.information),
+        "actions_html": _rendre_actions(actions, objet_type, objet_id, jeton=jeton, bloc=bloc,
+                                        propositions=propositions) if propositions else "",
         "ouverte": ouverte,
         "phrase_ouverte": phrase_etat(ouverte) if ouverte else "",
         "echec": echec,
@@ -135,6 +188,70 @@ def rendre_bloc(objet_type: str, objet_id, titre: str = TITRE_DEFAUT, *,
         "url_etat": reverse("assistant:etat"),
     }
     return mark_safe(render_to_string("assistant/_propositions.html", contexte))
+
+
+# --- Écran « À vérifier » ------------------------------------------------------------------------
+
+
+def id_groupe(objet_type: str, objet_id) -> str:
+    return "a-verifier-" + re.sub(r"[^a-z0-9]+", "-", f"{objet_type}-{objet_id}".lower())
+
+
+def rendre_groupe(objet_type: str, objet_id, *, groupe=None, erreurs: dict | None = None,
+                  message: str = "", verifier_actif: bool = True) -> str:
+    """Un objet de l'écran « À vérifier » : titre, nombre, « Ouvrir », et — pour les
+    compétences de présentation standard — les propositions avec « Accepter »,
+    « Ignorer », « Tout accepter ». Les gestes répondent par ce même groupe (jeton
+    « groupe ») ; vide, il est rendu masqué. Chaîne vide si l'assistant est éteint."""
+    from . import a_verifier
+
+    if verifier_actif and not services.actif():
+        return ""
+    if groupe is None:
+        groupe = a_verifier.groupe(objet_type, objet_id)
+    standard = [] if groupe.introuvable else groupe.standard
+    erreurs = erreurs or {}
+    for proposition in standard:
+        proposition.erreurs = erreurs.get(proposition.pk, [])
+    return mark_safe(render_to_string("assistant/_groupe.html", {
+        "g": groupe,
+        "id_bloc": id_groupe(objet_type, objet_id),
+        "jeton": jeton_objet(objet_type, objet_id, groupe=True),
+        "propositions": standard,
+        "acceptables": sum(1 for p in standard if not p.information),
+        "autres": groupe.nombre - len(standard),
+        "vide": groupe.nombre == 0,
+        "message": message,
+    }))
+
+
+def rendre_pastille(chemin: str = "") -> str:
+    """Lien « À vérifier » du menu, avec le nombre d'objets à vérifier. Rien si
+    l'assistant est éteint et que rien n'attend. Deux requêtes : réglages et compte."""
+    from . import a_verifier
+
+    nombre = a_verifier.nombre_groupes()
+    if not nombre and not services.actif():
+        return ""
+    url = reverse("assistant:a_verifier")
+    return mark_safe(render_to_string("assistant/_pastille.html", {
+        "nombre": nombre, "url": url, "url_compte": reverse("assistant:compte"),
+        "actuel": bool(chemin) and chemin.startswith(url),
+    }))
+
+
+def rendre_resume(nombre_titres: int = 3) -> str:
+    """Bloc compact de la page d'accueil. Rien si rien à vérifier."""
+    from . import a_verifier
+
+    groupes, total = a_verifier.groupes(nombre_titres, avec_propositions=False)
+    if not total:
+        return ""
+    return mark_safe(render_to_string("assistant/_resume.html", {
+        "groupes": groupes, "total": total, "reste": total - len(groupes),
+        "actif": services.actif(),
+        "url": reverse("assistant:a_verifier"),
+    }))
 
 
 # --- Bouton « Demander à l'assistant » ------------------------------------------------------
@@ -184,12 +301,15 @@ def rendre_demande(demande: DemandeIA) -> str:
 # --- Réglages éditables en ligne ---------------------------------------------------------------
 
 CHAMPS_REGLAGES = ("active", "url", "modele", "modele_images", "delai_secondes",
-                   "raisonnement", "essais_max")
+                   "raisonnement", "essais_max", "conservation_jours")
 IMPORTANTS_REGLAGES = ("url", "modele")
 AIDES_REGLAGES = {
     "url": "Exemple : http://192.168.1.134:1234 — l'adresse de l'ordinateur de la maison où "
            "tourne l'assistant. Seules les adresses de votre réseau sont acceptées.",
     "modele": "Le plus simple : bouton « Tester la connexion », puis choisir dans la liste.",
+    "conservation_jours": "Les textes que l'assistant a lus (un e-mail collé, par exemple) et "
+                          "ses réponses brutes sont effacés passé ce nombre de jours ; vos "
+                          "décisions (accepté, corrigé, ignoré) sont gardées. Au moins 1 jour.",
 }
 
 

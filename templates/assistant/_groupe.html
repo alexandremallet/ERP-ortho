@@ -1,0 +1,37 @@
+{% comment %}Un objet de l'écran « À vérifier » (rendu.rendre_groupe). Les gestes répondent par ce
+même groupe ; vide, il est rendu masqué (il disparaît sans recharger la page). Pas de
+rafraîchissement automatique : une correction en cours de frappe n'est jamais effacée.{% endcomment %}
+<section class="assistant-bloc a-verifier-groupe{% if vide %} assistant-bloc-vide{% endif %}" id="{{ id_bloc }}"{% if not vide %} aria-labelledby="{{ id_bloc }}-titre"{% endif %} aria-live="polite">
+  {% if not vide %}
+    <header class="a-verifier-entete">
+      <div class="a-verifier-entete-texte">
+        <h2 class="assistant-titre" id="{{ id_bloc }}-titre">{{ g.titre }}</h2>
+        <span class="a-verifier-nombre">{{ g.nombre }} proposition{{ g.nombre|pluralize }} à vérifier</span>
+      </div>
+      {% if g.url %}<a class="bouton a-verifier-ouvrir" href="{{ g.url }}">Ouvrir</a>{% endif %}
+    </header>
+    {% if message %}<p class="assistant-message">{{ message }}</p>{% endif %}
+    {% if g.introuvable %}
+      <p class="aide">L'élément sur lequel l'assistant avait travaillé n'existe plus : ces propositions ne peuvent plus servir.</p>
+      <form hx-post="{% url 'assistant:ecarter' %}" hx-target="#{{ id_bloc }}" hx-swap="outerHTML" class="assistant-ligne-boutons">
+        <input type="hidden" name="jeton" value="{{ jeton }}">
+        <button type="submit" class="bouton">Ne plus afficher</button>
+      </form>
+    {% else %}
+      {% if propositions %}
+        <ul class="assistant-propositions">
+          {% for p in propositions %}{% include "assistant/_proposition.html" %}{% endfor %}
+        </ul>
+        {% if acceptables > 1 %}
+          <form hx-post="{% url 'assistant:tout_accepter' %}" hx-target="#{{ id_bloc }}" hx-swap="outerHTML" class="assistant-ligne-boutons">
+            <input type="hidden" name="jeton" value="{{ jeton }}">
+            <button type="submit" class="bouton bouton-principal">Tout accepter</button>
+          </form>
+        {% endif %}
+      {% endif %}
+      {% if autres %}
+        <p class="aide a-verifier-autres">{% if propositions %}{{ autres }} autre{{ autres|pluralize }} proposition{{ autres|pluralize }} se vérifi{{ autres|pluralize:"e,ent" }}{% else %}{{ autres|pluralize:"Cette,Ces" }} proposition{{ autres|pluralize }} se vérifi{{ autres|pluralize:"e,ent" }}{% endif %} sur l'écran de l'élément{% if g.url %} : touchez « Ouvrir »{% endif %}.</p>
+      {% endif %}
+    {% endif %}
+  {% endif %}
+</section>

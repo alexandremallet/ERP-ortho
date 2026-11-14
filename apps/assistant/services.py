@@ -55,6 +55,7 @@ logger = logging.getLogger("ortho.assistant")
 
 MESSAGE_ERREUR_INTERNE = "L'assistant n'a pas pu traiter cette demande (erreur interne)."
 MESSAGE_COMPETENCE_INCONNUE = "Cette demande n'est plus prise en charge par le logiciel."
+MESSAGE_INFORMATION = "C'est une information : touchez « Vu » quand vous l'avez lue."
 # Jetons ajoutés quand l'utilisateur laisse l'assistant réfléchir (réglage) : le
 # raisonnement consomme des jetons avant la réponse elle-même.
 RESERVE_RAISONNEMENT = 2000
@@ -316,6 +317,11 @@ def traiter(demande: DemandeIA, client: ClientIA | None = None) -> DemandeIA:
         demande.refresh_from_db()
         demande.injoignable = True
         return demande
+    except registre.ErreurDefinitive as exc:  # refaire ne changerait rien : échec tout de suite
+        _essai_rate(demande, debut_le, str(exc) or MESSAGE_ERREUR_INTERNE, "definitive",
+                    parametres.essais_max, duree(), definitif=True)
+        demande.refresh_from_db()
+        return demande
     except ErreurIA as exc:
         motif = "reponse_invalide" if type(exc).__name__ == "ReponseIAInvalide" else "erreur"
         _essai_rate(demande, debut_le, str(exc), motif, parametres.essais_max, duree())
@@ -346,6 +352,7 @@ def traiter(demande: DemandeIA, client: ClientIA | None = None) -> DemandeIA:
                     champ=projet.champ[:100], libelle=projet.libelle[:200],
                     valeur=projet.valeur, valeur_affichee=(projet.valeur_affichee or "")[:500],
                     explication=(projet.explication or "")[:300],
+                    information=bool(projet.information),
                 )
             tracer("ia_demande_terminee", demande, competence=demande.competence,
                    duree_ms=duree_ms, propositions=len(projets), simulee=bool(reponse.simule),
@@ -461,6 +468,85 @@ def relancer(demande: DemandeIA, utilisateur) -> DemandeIA:
     return demande
 
 
+def relancer_tout(utilisateur) -> int:
+    """« Réessayer maintenant » de l'écran « À vérifier » : le prochain essai de TOUTES
+    les demandes en file passe à maintenant (l'assistant était injoignable, la tablette
+    est revenue sur le réseau de la maison). Rend le nombre de demandes concernées."""
+    n = DemandeIA.objects.filter(statut=StatutDemande.EN_ATTENTE).update(
+        prochain_essai_le=horloge.maintenant(), message_erreur="")
+    tracer("ia_relance_generale", utilisateur=utilisateur, demandes=n)
+    logger.info("assistant relance generale demandes=%d", n)
+    return n
+
+
+def _perimer_reference(objet_type: str, objet_id, *, competences=None, utilisateur=None,
+                       objet=None) -> int:
+    instant = horloge.maintenant()
+    with transaction.atomic():
+        n = (Proposition.objects
+             .filter(objet_type=objet_type, objet_id=objet_id,
+                     statut=StatutProposition.PROPOSEE)
+             .filter(filtre_competences(competences, "demande__competence"))
+             .update(statut=StatutProposition.PERIMEE, decidee_le=instant))
+        annulees = (DemandeIA.objects
+                    .filter(objet_type=objet_type, objet_id=objet_id,
+                            statut__in=STATUTS_OUVERTS)
+                    .filter(filtre_competences(competences, "competence"))
+                    .update(statut=StatutDemande.ANNULEE, fin_le=instant,
+                            prochain_essai_le=None))
+        if n or annulees:
+            codes = normaliser_competences(competences)
+            detail = {"propositions": n, "demandes_annulees": annulees,
+                      "competences": list(codes) if codes is not None else None}
+            if objet is None:
+                detail.update(objet_type=objet_type, objet_id=objet_id)
+            tracer("ia_propositions_perimees", objet, utilisateur=utilisateur, **detail)
+    if n or annulees:
+        logger.info("assistant objet=%s#%s propositions perimees=%d demandes annulees=%d",
+                    objet_type or "-", objet_id if objet_id is not None else "-", n, annulees)
+    return n
+
+
+def perimer(objet, *, competences=None, utilisateur=None) -> int:
+    """L'objet a changé : ses propositions encore ouvertes passent « périmées » (toutes, ou
+    celles des `competences` données : codes, ou préfixes terminés par un point) et ses
+    demandes encore en file ou en cours sont annulées (le résultat d'une demande en cours
+    sera écarté à son arrivée). Journalisé sans contenu. Rend le nombre de propositions
+    périmées."""
+    objet_type, objet_id = _reference(objet)
+    return _perimer_reference(objet_type, objet_id, competences=competences,
+                              utilisateur=utilisateur, objet=objet)
+
+
+# --- Conservation -------------------------------------------------------------------------
+
+STATUTS_CLOS = (StatutDemande.TERMINEE, StatutDemande.ANNULEE, StatutDemande.ECHEC)
+TAILLE_LOT_ALLEGEMENT = 500
+
+
+def alleger_demandes_anciennes() -> int:
+    """Fonction d'entretien. Pour les demandes terminées, annulées ou en échec depuis plus
+    de `ParametresIA.conservation_jours`, vide `entree` (texte collé éventuel) et
+    `resultat` (réponse brute du modèle). Les lignes restent (on archive, on ne supprime
+    pas) ; les propositions gardent leur valeur et leur décision. Une demande dont une
+    proposition attend encore une décision n'est pas touchée (l'acceptation peut avoir
+    besoin de son entrée). Rend le nombre de demandes allégées."""
+    jours = max(1, int(_parametres().conservation_jours or 1))
+    limite = horloge.maintenant() - timedelta(days=jours)
+    candidates = (DemandeIA.objects.filter(statut__in=STATUTS_CLOS)
+                  .filter(Q(fin_le__lte=limite) | Q(fin_le__isnull=True, cree_le__lte=limite))
+                  .exclude(propositions__statut=StatutProposition.PROPOSEE)
+                  .values_list("pk", "entree", "resultat"))
+    a_vider = [pk for pk, entree, resultat in candidates if entree or resultat is not None]
+    for debut in range(0, len(a_vider), TAILLE_LOT_ALLEGEMENT):
+        DemandeIA.objects.filter(pk__in=a_vider[debut:debut + TAILLE_LOT_ALLEGEMENT]).update(
+            entree={}, resultat=None)
+    if a_vider:
+        tracer("ia_demandes_allegees", demandes=len(a_vider), jours=jours)
+        logger.info("assistant %d demande(s) allegee(s) (conservation %d j)", len(a_vider), jours)
+    return len(a_vider)
+
+
 # --- Lecture ------------------------------------------------------------------------------
 
 
@@ -469,10 +555,41 @@ def _filtre_objet(objet) -> dict:
     return {"objet_type": objet_type, "objet_id": objet_id}
 
 
-def propositions_de(objet, *, ouvertes: bool = True) -> models.QuerySet:
+def normaliser_competences(competences) -> tuple[str, ...] | None:
+    """Filtre par compétence : None ou "" → pas de filtre ; sinon un tuple de codes (texte
+    « code.a,code.b » ou liste). Un code terminé par un point est un préfixe
+    (« bilans.dictee. »). Une liste vide ne laisse rien passer."""
+    if competences is None:
+        return None
+    if isinstance(competences, str):
+        if not competences.strip():
+            return None
+        competences = competences.split(",")
+    return tuple(c.strip() for c in competences if isinstance(c, str) and c.strip())
+
+
+def filtre_competences(competences, champ: str = "competence") -> Q:
+    """Q sur `champ` (« competence » pour une demande, « demande__competence » pour une
+    proposition) d'après `normaliser_competences`."""
+    codes = normaliser_competences(competences)
+    if codes is None:
+        return Q()
+    if not codes:
+        return Q(pk__in=[])
+    filtre = Q(pk__in=[])
+    for code in codes:
+        filtre |= Q(**{f"{champ}__startswith": code}) if code.endswith(".") \
+            else Q(**{champ: code})
+    return filtre
+
+
+def propositions_de(objet, *, ouvertes: bool = True, competences=None) -> models.QuerySet:
+    """Propositions d'un objet (ouvertes par défaut) ; `competences` : filtre facultatif
+    (voir `normaliser_competences`)."""
     qs = Proposition.objects.filter(**_filtre_objet(objet)).select_related("demande")
     if ouvertes:
         qs = qs.filter(statut=StatutProposition.PROPOSEE)
+    qs = qs.filter(filtre_competences(competences, "demande__competence"))
     return qs.order_by("id")
 
 
@@ -513,6 +630,8 @@ def accepter(proposition: Proposition, utilisateur, valeur=None) -> Proposition:
     proposition.refresh_from_db()
     if not proposition.ouverte:
         raise ValidationError("Cette proposition a déjà été traitée.")
+    if proposition.information:
+        raise ValidationError(MESSAGE_INFORMATION)
     competence = registre.competence_ou_none(proposition.demande.competence)
     if competence is None:
         raise ValidationError(MESSAGE_COMPETENCE_INCONNUE)
@@ -539,14 +658,18 @@ def accepter(proposition: Proposition, utilisateur, valeur=None) -> Proposition:
     return proposition
 
 
-def tout_accepter(objet, utilisateur, erreurs: dict | None = None) -> list[Proposition]:
+def tout_accepter(objet, utilisateur, erreurs: dict | None = None, *,
+                  competences=None) -> list[Proposition]:
     """Accepte chaque proposition ouverte de l'objet, chacune dans sa transaction.
 
     Celles que le métier refuse restent « proposées » ; leurs messages vont dans
-    `erreurs` ({pk: [messages]}) si ce dictionnaire est fourni.
+    `erreurs` ({pk: [messages]}) si ce dictionnaire est fourni. `competences` : seulement
+    celles de ces compétences (codes, ou préfixes terminés par un point). Les
+    informations (« Vu » seulement) ne sont ni acceptées ni comptées en erreur.
     """
     acceptees = []
-    for proposition in list(propositions_de(objet)):
+    for proposition in list(propositions_de(objet, competences=competences)
+                            .filter(information=False)):
         try:
             acceptees.append(accepter(proposition, utilisateur))
         except ValidationError as exc:
@@ -562,7 +685,13 @@ def ignorer(proposition: Proposition, utilisateur) -> Proposition:
     proposition.refresh_from_db()
     if not n:
         raise ValidationError("Cette proposition a déjà été traitée.")
+    detail = {"information": True} if proposition.information else {}
     tracer("ia_proposition_ignoree", proposition, utilisateur=utilisateur,
            competence=proposition.demande.competence, champ=proposition.champ,
-           objet_type=proposition.objet_type, objet_id=proposition.objet_id)
+           objet_type=proposition.objet_type, objet_id=proposition.objet_id, **detail)
     return proposition
+
+
+def marquer_vu(proposition: Proposition, utilisateur) -> Proposition:
+    """« Vu » sur une information : même effet qu'« Ignorer » (statut « ignorée »)."""
+    return ignorer(proposition, utilisateur)

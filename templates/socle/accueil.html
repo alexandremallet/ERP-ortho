@@ -97,6 +97,7 @@
 
   <section id="liste-a-faire" aria-labelledby="titre-a-faire">
     <h2 id="titre-a-faire" class="titre-a-faire">À faire</h2>
+    {% load assistant %}{% resume_assistant %}
     {% if avertissements %}
       <ul class="avertissements">
         {% for a in avertissements %}

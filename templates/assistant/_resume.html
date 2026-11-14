@@ -1,0 +1,12 @@
+{% comment %}Bloc compact de la page d'accueil (balise {% resume_assistant %}). Rien si rien à
+vérifier. Pas de rechargement automatique (la pastille du menu suit déjà les changements) ;
+fragment `?fragment=resume` de l'écran « À vérifier » si une page veut le recharger.{% endcomment %}
+<section class="assistant-resume" id="assistant-resume" aria-labelledby="assistant-resume-titre">
+  <h2 id="assistant-resume-titre" class="assistant-titre">L'assistant a préparé {{ total }} chose{{ total|pluralize }} à vérifier</h2>
+  <ul class="assistant-resume-liste">
+    {% for g in groupes %}<li>{{ g.titre }}{% if g.nombre > 1 %} <span class="assistant-resume-nombre">({{ g.nombre }} propositions)</span>{% endif %}</li>{% endfor %}
+    {% if reste %}<li class="assistant-resume-reste">et {{ reste }} autre{{ reste|pluralize }}…</li>{% endif %}
+  </ul>
+  {% if not actif %}<p class="aide">L'assistant est éteint : rallumez-le pour vérifier ce qu'il a préparé.</p>{% endif %}
+  <a class="bouton bouton-principal" href="{{ url }}">Vérifier</a>
+</section>

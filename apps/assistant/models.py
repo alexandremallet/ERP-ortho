@@ -4,6 +4,9 @@ L'assistant PROPOSE, l'utilisateur VÉRIFIE : rien ici ne modifie une donnée m�
 Une proposition n'est appliquée que par l'acceptation de l'utilisateur (voir
 `apps.assistant.services.accepter`). On archive, on ne supprime jamais.
 """
+import re
+from datetime import date
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.serializers.json import DjangoJSONEncoder
@@ -15,6 +18,15 @@ from apps.socle import horloge
 from connecteurs.ia import AdresseIARefusee, verifier_adresse
 
 MESSAGE_SANS_SUPPRESSION = "On archive, on ne supprime jamais."
+
+# Correction d'une valeur proposée avant acceptation (voir Proposition.type_correction).
+CORRECTION_TEXTE = "texte"
+CORRECTION_TEXTE_LONG = "texte_long"
+CORRECTION_DATE = "date"
+CORRECTION_OUI_NON = "oui_non"
+CORRECTION_COMPOSEE = "composee"
+LONGUEUR_TEXTE_COURT = 80
+RE_DATE_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 class SansSuppressionQuerySet(models.QuerySet):
@@ -56,6 +68,12 @@ class ParametresIA(models.Model):
         validators=[MinValueValidator(1), MaxValueValidator(10)],
         help_text="Si l'assistant répond de travers. Quand il est injoignable, il réessaie "
                   "sans limite.",
+    )
+    conservation_jours = models.PositiveIntegerField(
+        "Durée de conservation des textes lus par l'assistant (jours)", default=30,
+        validators=[MinValueValidator(1), MaxValueValidator(3650)],
+        help_text="Passé ce délai, le logiciel efface les textes collés et les réponses "
+                  "brutes de l'assistant ; vos décisions (accepté, corrigé, ignoré) restent.",
     )
 
     class Meta:
@@ -198,6 +216,8 @@ class Proposition(models.Model):
     valeur = models.JSONField(null=True, blank=True, encoder=DjangoJSONEncoder)
     valeur_affichee = models.CharField(max_length=500, blank=True)
     explication = models.CharField(max_length=300, blank=True)
+    # Information seulement : se marque « Vu » (statut « ignorée »), ne s'accepte pas.
+    information = models.BooleanField(default=False)
     # Valeur finalement retenue par l'utilisateur (identique, ou corrigée).
     valeur_retenue = models.JSONField(null=True, blank=True, encoder=DjangoJSONEncoder)
     statut = models.CharField(max_length=10, choices=StatutProposition.choices,
@@ -230,6 +250,34 @@ class Proposition(models.Model):
         if isinstance(self.valeur, (str, int, float)):
             return str(self.valeur)
         return ""
+
+    @property
+    def type_correction(self) -> str:
+        """Champ proposé pour corriger la valeur avant de l'accepter :
+        « composee » (liste, dictionnaire : pas de correction ici), « oui_non », « date »
+        (texte AAAA-MM-JJ), « texte_long » (plus de 80 caractères ou plusieurs lignes),
+        sinon « texte »."""
+        valeur = self.valeur
+        if self.information or isinstance(valeur, (list, dict)):
+            return CORRECTION_COMPOSEE
+        if isinstance(valeur, bool):
+            return CORRECTION_OUI_NON
+        if isinstance(valeur, str):
+            if RE_DATE_ISO.match(valeur):
+                return CORRECTION_DATE
+            if len(valeur) > LONGUEUR_TEXTE_COURT or "\n" in valeur:
+                return CORRECTION_TEXTE_LONG
+        return CORRECTION_TEXTE
+
+    @property
+    def date_proposee(self):
+        """La valeur proposée en date (affichage jj/mm/aaaa), ou None."""
+        if self.type_correction != CORRECTION_DATE:
+            return None
+        try:
+            return date.fromisoformat(self.valeur)
+        except ValueError:
+            return None
 
     def objet(self):
         return objet_depuis(self.objet_type, self.objet_id)

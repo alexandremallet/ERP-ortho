@@ -164,6 +164,7 @@ ENTRETIEN_FONCTIONS = [
     "apps.actes.demandes.signaler_demandes_anciennes",
     "apps.referentiels.coordonnees.verifier_tout",
     "apps.assistant.services.reprendre_demandes_interrompues",
+    "apps.assistant.services.alleger_demandes_anciennes",
     # La sauvegarde reste la dernière (longue, hors transaction).
     "apps.sauvegarde.automatique.sauvegarder_si_due",
 ]

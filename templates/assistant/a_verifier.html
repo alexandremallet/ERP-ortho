@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block titre %}À vérifier{% endblock %}
+{% block contenu %}
+  <div class="a-verifier">
+    <h1>À vérifier</h1>
+    <p class="aide a-verifier-principe">Tout ce que l'assistant a préparé pour vous, les plus anciens d'abord. Rien n'est enregistré tant que vous n'avez pas accepté : vérifiez, corrigez si besoin, puis acceptez ou ignorez.</p>
+
+    {% include "assistant/_a_verifier_etat.html" %}
+
+    {% if etat.actif %}
+      <div class="a-verifier-groupes" id="a-verifier-groupes">
+        {% for html in groupes_html %}{{ html }}{% endfor %}
+      </div>
+      <p class="vide a-verifier-rien">Rien à vérifier pour l'instant.</p>
+      {% if reste %}<p class="aide a-verifier-reste">Et {{ reste }} autre{{ reste|pluralize }} élément{{ reste|pluralize }} : {{ reste|pluralize:"il s'affichera,ils s'afficheront" }} quand vous rouvrirez cet écran.</p>{% endif %}
+    {% endif %}
+  </div>
+{% endblock %}

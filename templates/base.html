@@ -36,6 +36,7 @@
       {% url 'referentiels:contacts' as u_contacts %}{% url 'referentiels:medecins_a_appeler' as u_medecins %}
       <a href="{{ u_accueil }}" {% if request.path == u_accueil %}aria-current="page"{% endif %}>Accueil</a>
       <a href="{{ u_taches }}" {% if request.path == u_taches %}aria-current="page"{% endif %}>Tâches</a>
+      {% load assistant %}{% pastille_assistant %}
       {% url 'actes:journee' as u_journee %}<a href="{{ u_journee }}" {% if u_journee in request.path %}aria-current="page"{% endif %}>Ma journée</a>
       <a href="{{ u_visites }}" {% if u_visites in request.path and u_journee not in request.path %}aria-current="page"{% endif %}>Visites</a>
       {% if u_bilans %}<a href="{{ u_bilans }}" {% if u_bilans in request.path %}aria-current="page"{% endif %}>Bilans</a>{% endif %}
@@ -61,7 +62,7 @@
           {% if u_envois %}<a href="{{ u_envois }}" {% if request.path == u_envois %}aria-current="page"{% endif %}>Envois (e-mails et courriers)</a>{% endif %}
           {% if u_messagerie %}<a href="{{ u_messagerie }}" {% if u_messagerie in request.path %}aria-current="page"{% endif %}>Messagerie (réglage des e-mails)</a>{% endif %}
           {% url 'assistant:ecran' as u_assistant %}
-          {% if u_assistant %}<a href="{{ u_assistant }}" {% if u_assistant in request.path %}aria-current="page"{% endif %}>Assistant</a>{% endif %}
+          {% if u_assistant %}<a href="{{ u_assistant }}" {% if request.path == u_assistant %}aria-current="page"{% endif %}>Assistant</a>{% endif %}
         </div>
       </details>
     </nav>

@@ -81,7 +81,8 @@ marqué « vérifié » par l'assistant.
 | `connecteurs/ia.py` | `ClientIALocal` (http.client : ni redirection ni proxy), `ClientIASimule`, `verifier_adresse`, `valider_schema` |
 | `apps/assistant/models.py` | `ParametresIA` (éteint par défaut), `DemandeIA` (la file), `Proposition` |
 | `apps/assistant/registre.py` | `Competence`, `ProjetProposition`, `enregistrer`, `competence` |
-| `apps/assistant/services.py` | `demander`, `traiter`, `traiter_file`, `accepter`, `ignorer`, `tout_accepter`… |
+| `apps/assistant/services.py` | `demander`, `traiter`, `traiter_file`, `accepter`, `ignorer`, `tout_accepter`, `perimer`, `relancer_tout`, `alleger_demandes_anciennes`… |
+| `apps/assistant/a_verifier.py` | écran « À vérifier » : propositions ouvertes regroupées par objet, état de la file (lecture seule) |
 | `apps/assistant/travailleur.py` | fil unique, démarré par `manage.py lancer`, une demande à la fois |
 | `apps/assistant/images.py` | `reduire` : image ramenée à 800 px de côté par Chrome sans interface |
 | `apps/assistant/essais.py` | `reponses_simulees`, `allumer` : outils de test des autres applications |
@@ -132,6 +133,65 @@ Dans un gabarit : `{% load assistant %}{% bouton_assistant ordonnance "ordonnanc
 et `{% propositions ordonnance %}`. Les deux ne rendent rien si l'assistant est éteint.
 Avec une entrée (texte collé), la vue métier appelle `services.demander(code, objet=…,
 entree={…}, utilisateur=request.user, cle=…)`.
+
+Champs facultatifs de `Competence`, pour l'écran « À vérifier » et l'écran de réglages :
+`titre_objet(objet) -> str` (sinon le libellé de la compétence), `url_objet(objet) -> str`
+(adresse de l'application commençant par « / » ; sinon pas de lien « Ouvrir »),
+`presentation` (`"standard"` : l'écran affiche et fait accepter les propositions ;
+`"propre"` : l'application a sa présentation, l'écran n'affiche que titre, nombre et
+« Ouvrir »), `description` (une phrase pour le tableau « Ce que l'assistant sait faire »).
+
+**Écran « À vérifier »** (`/assistant/a-verifier/`, `assistant:a_verifier`) : toutes les
+propositions ouvertes, regroupées par objet, les plus anciennes d'abord (50 groupes au
+plus) ; chaque geste répond par le groupe (jeton « groupe », titre recalculé, jamais dans
+l'adresse) ; un groupe vide est rendu masqué. En haut : demandes en cours, bandeau
+« injoignable » avec « Réessayer maintenant » (`services.relancer_tout`), nouvelles
+propositions arrivées, demandes en échec (« Réessayer », « Abandonner »). Un objet
+introuvable n'est jamais une erreur : titre de repli et « Ne plus afficher » (propositions
+périmées). Balises : `{% pastille_assistant %}` (lien du menu avec le nombre d'objets ;
+rafraîchi par `assistant-change` et toutes les 30 s par `assistant:compte`, une requête de
+comptage) et `{% resume_assistant %}` (bloc de la page d'accueil).
+
+**Compléments.** `{% propositions objet competences="code.a,code.b" %}`,
+`services.tout_accepter(…, competences=…)` et `services.propositions_de(…, competences=…)` :
+filtre par codes, ou par préfixe terminé par un point (`"bilans.dictee."`).
+`services.perimer(objet, competences=None, utilisateur=None)` : propositions ouvertes
+« périmées », demandes en file ou en cours annulées (un résultat en cours est écarté à
+son arrivée), journal sans contenu. Correction avant acceptation selon la valeur
+proposée : date (`AAAA-MM-JJ` → sélecteur de date), oui/non (deux boutons, rendu en
+booléen), texte long (plus de 80 caractères ou plusieurs lignes → zone de texte), texte
+court ; une valeur composée (liste, dictionnaire) ne se corrige pas ici.
+
+**Erreur définitive.** `apps.assistant.registre.ErreurDefinitive` (sous-classe de
+`connecteurs.ia.ErreurIA`), levée par `preparer` ou `interpreter` : la demande passe tout
+de suite « en échec » avec ce message simple (affiché à l'écran : jamais de donnée), sans
+appel au modèle s'il n'a pas eu lieu et sans nouvel essai (journal : motif `definitive`).
+Exemple : « L'assistant ne sait lire que les photos. » pour un PDF.
+
+**Information seulement.** `ProjetProposition(…, information=True)` (champ
+`Proposition.information`) : se marque « Vu » (statut « ignorée »,
+`services.marquer_vu`), sans « Accepter » ni « Corriger » ; `accepter` la refuse,
+`tout_accepter` l'ignore sans la compter en erreur ; style d'avertissement. Exemple :
+« Le nom lu sur l'ordonnance ne correspond pas au patient du dossier ».
+
+**Actions de l'application dans le bloc.** `{% propositions objet actions="app/_x.html" %}` :
+gabarit inclus à côté de « Tout accepter » quand il y a des propositions, avec `objet`,
+`jeton`, `id_bloc` et `propositions` dans son contexte ; le chemin voyage dans le jeton
+signé et suit le bloc après chaque geste.
+
+**Un seul rechargement à la fois (règle trouvée à l'usage).** Après une acceptation, UNE
+seule zone de la page écoute `assistant-change` (avec `hx-trigger="assistant-change
+from:body delay:400ms"`) ; les autres fragments à mettre à jour suivent « hors bande »
+(`hx-swap-oob`) dans la même réponse. Des rechargements simultanés donnaient des 401 et
+404 aléatoires sur le serveur de test (connexion SQLite unique partagée entre les fils).
+La pastille du menu écoute avec `delay:1500ms` (après la zone de la page) ; l'écran « À
+vérifier » ne fait écouter que la pastille (son état se redemande toutes les 10 s
+seulement pendant que l'assistant travaille) ; le bloc d'accueil ne se recharge pas.
+
+**Conservation.** `ParametresIA.conservation_jours` (30 par défaut, au moins 1).
+L'entretien `alleger_demandes_anciennes` vide `entree` et `resultat` des demandes
+terminées, annulées ou en échec depuis plus longtemps, sauf si une de leurs propositions
+attend encore une décision ; les lignes et les propositions restent.
 
 **Événement `assistant-change`.** Quand un résultat arrive, qu'une demande est mise en
 file ou qu'une proposition est acceptée, la réponse porte l'en-tête

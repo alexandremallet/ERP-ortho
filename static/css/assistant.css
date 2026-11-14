@@ -60,7 +60,120 @@
 .assistant-compteur { font-weight: 650; }
 .assistant-simule { color: var(--texte-doux); font-size: 0.85rem; }
 
+/* Correction typée avant acceptation : date, oui/non, texte long ; valeur composée non
+   modifiable ici. */
+.assistant-corriger input[type="date"] { min-height: var(--cible); flex: 0 1 14rem; }
+.assistant-corriger textarea { min-height: 8rem; flex: 1 1 100%; width: 100%; resize: vertical; }
+.assistant-corriger label { flex: 1 1 100%; font-weight: 650; color: var(--libelle); }
+.assistant-oui-non { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  margin: 0; padding: 0; border: 0; flex: 1 1 100%; }
+.assistant-oui-non legend { padding: 0; margin-bottom: 6px; font-weight: 650; color: var(--libelle); }
+.assistant-corriger .assistant-oui-non label {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 8px;
+  min-height: var(--cible); min-width: 6rem; padding: 0 16px; font-weight: 500;
+  border: 1px solid var(--bord-fort); border-radius: var(--rayon);
+  background: var(--bouton-fond); color: var(--texte); cursor: pointer;
+}
+.assistant-corriger .assistant-oui-non label:has(input:checked) {
+  background: var(--accent-pale); border-color: var(--accent); color: var(--accent-fonce);
+  font-weight: 650;
+}
+.assistant-non-modifiable { grid-column: 1 / -1; margin: 0; }
+
+/* Information seulement (« Vu ») : style d'avertissement. */
+.assistant-information {
+  background: var(--attention-pale); border-color: var(--attention);
+  border-left: 4px solid var(--attention);
+}
+.assistant-information .assistant-libelle { color: var(--attention); display: flex;
+  align-items: center; gap: 8px; }
+.assistant-signe {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 20px; height: 20px; border-radius: 50%; background: var(--attention);
+  color: var(--sur-couleur); font-size: 0.8rem; font-weight: 800;
+}
+.assistant-actions { margin-top: 4px; }
+
+/* Écran de réglages : principe et « Ce que l'assistant sait faire ». */
+.assistant-principe { margin: 0 0 10px; }
+.assistant-competences { width: 100%; }
+.assistant-competences td:first-child { font-weight: 650; }
+.assistant-competences td { overflow-wrap: anywhere; }
+
+/* --- Lien « À vérifier » du menu (balise {% pastille_assistant %}) ------------------- */
+.barre .navigation > a[href^="/assistant/a-verifier"] { --icone: url("../icones/a-verifier.svg"); }
+.assistant-pastille { position: relative; }
+.assistant-compte {
+  display: inline-block; min-width: 22px; height: 22px; padding: 0 6px; margin-left: 6px;
+  border-radius: 11px; background: var(--violet-fort); color: var(--sur-couleur);
+  font-size: 0.72rem; font-weight: 700; line-height: 22px; text-align: center;
+}
+.barre .navigation > a.assistant-pastille .assistant-compte {
+  position: absolute; top: 3px; left: calc(50% + 6px); margin: 0;
+  box-shadow: 0 0 0 2px var(--rail-fond);
+}
+
+/* --- Bloc d'accueil (balise {% resume_assistant %}) --------------------------------- */
+.assistant-resume {
+  margin: 0 0 var(--espace); padding: 14px 16px;
+  border: 1px solid var(--violet-fort); border-left: 6px solid var(--violet);
+  border-radius: var(--rayon-carte); background: var(--violet-pale);
+}
+.assistant-resume-liste { margin: 4px 0 12px; padding-left: 1.3rem; }
+.assistant-resume-liste li { overflow-wrap: anywhere; }
+.assistant-resume-nombre, .assistant-resume-reste { color: var(--texte-doux); }
+.assistant-resume .bouton { min-height: var(--cible); display: inline-flex; align-items: center; }
+
+/* --- Écran « À vérifier » -------------------------------------------------------------- */
+.a-verifier-principe { margin: 0 0 var(--espace); }
+.a-verifier-groupes { display: grid; gap: var(--espace); }
+.a-verifier-groupe { margin: 0; }
+.a-verifier-entete {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px 14px; margin-bottom: 6px;
+}
+.a-verifier-entete-texte { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 16rem; }
+.a-verifier-entete .assistant-titre { margin: 0; overflow-wrap: anywhere; }
+.a-verifier-nombre { font-size: 0.85rem; color: var(--texte-doux); }
+.a-verifier-ouvrir { min-height: var(--cible); min-width: var(--cible); display: inline-flex;
+  align-items: center; justify-content: center; }
+.a-verifier-autres { margin: 6px 0 0; }
+
+/* « Rien à vérifier » : affiché quand aucun groupe n'est visible (aussi quand le dernier
+   vient d'être vérifié, sans recharger la page). */
+.a-verifier-rien { display: none; }
+.a-verifier-groupes:not(:has(> .a-verifier-groupe:not(.assistant-bloc-vide))) + .a-verifier-rien {
+  display: block;
+}
+
+.a-verifier-etat { margin-bottom: var(--espace); }
+.a-verifier-etat:empty { display: none; }
+.a-verifier-en-cours { color: var(--texte); }
+.a-verifier-bandeau {
+  display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: space-between;
+  margin: 0 0 var(--espace); padding: 12px 16px;
+  border: 1px solid var(--attention); border-left: 6px solid var(--attention);
+  border-radius: var(--rayon-carte); background: var(--attention-pale); color: var(--texte);
+}
+.a-verifier-bandeau p { margin: 0; flex: 1 1 20rem; }
+.a-verifier-bandeau form { margin: 0; }
+.a-verifier-nouvelles { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.a-verifier-nouvelles .bouton { min-height: var(--cible); display: inline-flex; align-items: center; }
+
+.a-verifier-echecs h2 { margin: var(--espace) 0 4px; }
+.a-verifier-liste-echecs { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
+.a-verifier-echec {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; align-items: center;
+  padding: 10px 12px; border-radius: var(--rayon); background: var(--surface);
+  border: 1px solid var(--bord); border-left: 4px solid var(--erreur);
+}
+.a-verifier-echec-texte { display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  overflow-wrap: anywhere; }
+.a-verifier-echec-texte a { display: inline-block; min-height: var(--cible); line-height: var(--cible); }
+.a-verifier-etat button, .a-verifier-groupe button { min-height: var(--cible); min-width: var(--cible); }
+
 /* Tablette tenue debout : boutons sous la valeur. */
 @media (max-width: 1023px) {
   .assistant-proposition { grid-template-columns: minmax(0, 1fr); }
+  .a-verifier-echec { grid-template-columns: minmax(0, 1fr); }
 }

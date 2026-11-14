@@ -1,0 +1,67 @@
+{% comment %}Une proposition (bloc « L'assistant propose » et écran « À vérifier »).
+Variables : p (proposition), id_bloc (cible des gestes), jeton (jeton signé du bloc).
+La correction avant acceptation prend la forme de la valeur proposée : date, oui/non, texte
+court ou long ; une valeur composée (liste, choix multiples) ne se corrige pas ici.
+Une information (p.information) ne se marque que « Vu ».{% endcomment %}
+{% if p.information %}
+<li class="assistant-proposition assistant-information" id="assistant-proposition-{{ p.pk }}">
+  <div class="assistant-proposition-texte">
+    <span class="assistant-libelle"><span class="assistant-signe" aria-hidden="true">!</span>{{ p.libelle }}</span>
+    {% if p.valeur_affichee %}<strong class="assistant-valeur">{{ p.valeur_affichee }}</strong>{% elif p.valeur is not None and p.valeur != "" %}<strong class="assistant-valeur">{{ p.valeur }}</strong>{% endif %}
+    {% if p.explication %}<span class="assistant-explication">{{ p.explication }}</span>{% endif %}
+    {% if p.erreurs %}<ul class="erreurs">{% for e in p.erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+  <div class="assistant-ligne-boutons">
+    <form hx-post="{% url 'assistant:ignorer' p.pk %}" hx-target="#{{ id_bloc }}" hx-swap="outerHTML">
+      <input type="hidden" name="jeton" value="{{ jeton }}">
+      <button type="submit" class="bouton">Vu</button>
+    </form>
+  </div>
+</li>
+{% else %}
+<li class="assistant-proposition" id="assistant-proposition-{{ p.pk }}">
+  <div class="assistant-proposition-texte">
+    <span class="assistant-libelle">{{ p.libelle }}</span>
+    <strong class="assistant-valeur">{% if p.valeur_affichee %}{{ p.valeur_affichee }}{% elif p.type_correction == "oui_non" %}{{ p.valeur|yesno:"Oui,Non" }}{% elif p.date_proposee %}{{ p.date_proposee|date:"d/m/Y" }}{% else %}{{ p.valeur }}{% endif %}</strong>
+    {% if p.explication %}<span class="assistant-explication">{{ p.explication }}</span>{% endif %}
+    {% if p.erreurs %}<ul class="erreurs">{% for e in p.erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+  <div class="assistant-ligne-boutons">
+    <form hx-post="{% url 'assistant:accepter' p.pk %}" hx-target="#{{ id_bloc }}" hx-swap="outerHTML">
+      <input type="hidden" name="jeton" value="{{ jeton }}">
+      <button type="submit" class="bouton bouton-principal">Accepter</button>
+    </form>
+    <form hx-post="{% url 'assistant:ignorer' p.pk %}" hx-target="#{{ id_bloc }}" hx-swap="outerHTML">
+      <input type="hidden" name="jeton" value="{{ jeton }}">
+      <button type="submit" class="bouton">Ignorer</button>
+    </form>
+  </div>
+  {% if p.type_correction == "composee" %}
+    <p class="aide assistant-non-modifiable">Pour changer ce choix, ignorez la proposition et saisissez directement.</p>
+  {% else %}
+    <details class="assistant-corriger">
+      <summary>Corriger avant d'accepter</summary>
+      <form hx-post="{% url 'assistant:accepter' p.pk %}" hx-target="#{{ id_bloc }}" hx-swap="outerHTML" class="assistant-corriger-{{ p.type_correction }}">
+        <input type="hidden" name="jeton" value="{{ jeton }}">
+        {% if p.type_correction == "oui_non" %}
+          <fieldset class="assistant-oui-non">
+            <legend>Valeur à retenir</legend>
+            <label><input type="radio" name="valeur" value="oui"{% if p.valeur %} checked{% endif %}> Oui</label>
+            <label><input type="radio" name="valeur" value="non"{% if not p.valeur %} checked{% endif %}> Non</label>
+          </fieldset>
+        {% elif p.type_correction == "date" %}
+          <label for="assistant-valeur-{{ p.pk }}">Date à retenir</label>
+          <input type="date" id="assistant-valeur-{{ p.pk }}" name="valeur" value="{{ p.valeur }}">
+        {% elif p.type_correction == "texte_long" %}
+          <label for="assistant-valeur-{{ p.pk }}">Texte à retenir</label>
+          <textarea id="assistant-valeur-{{ p.pk }}" name="valeur" rows="6">{{ p.valeur }}</textarea>
+        {% else %}
+          <label for="assistant-valeur-{{ p.pk }}">Valeur à retenir</label>
+          <input type="text" id="assistant-valeur-{{ p.pk }}" name="valeur" value="{{ p.valeur_modifiable }}" autocomplete="off">
+        {% endif %}
+        <button type="submit" class="bouton bouton-principal">Enregistrer ma correction</button>
+      </form>
+    </details>
+  {% endif %}
+</li>
+{% endif %}

@@ -2,6 +2,24 @@
 {% block titre %}Assistant{% endblock %}
 {% block contenu %}
   <h1>Assistant</h1>
+  <section class="groupe-champs assistant-savoir-faire" aria-labelledby="assistant-savoir-faire-titre">
+    <p class="assistant-principe"><strong>L'assistant prépare ; rien n'est envoyé, facturé ni validé sans vous. Il ne parle qu'à un ordinateur de votre réseau.</strong></p>
+    <h2 id="assistant-savoir-faire-titre">Ce que l'assistant sait faire</h2>
+    {% if competences %}
+      <table class="tableau assistant-competences">
+        <thead><tr><th scope="col">Travail</th><th scope="col">En pratique</th></tr></thead>
+        <tbody>
+          {% for c in competences %}
+            <tr><td>{{ c.libelle }}</td><td>{{ c.description }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="vide">Aucun travail n'est encore confié à l'assistant dans ce logiciel.</p>
+    {% endif %}
+    <p><a class="bouton" href="{% url 'assistant:a_verifier' %}">Voir ce qu'il a préparé (À vérifier)</a></p>
+  </section>
+
   <section class="groupe-champs assistant-presentation">
     <p>L'assistant lit à votre place (une ordonnance, un courrier, un texte collé) et
       <strong>propose</strong> les valeurs à remplir.</p>
@@ -32,6 +50,12 @@
       <summary>Réglages avancés</summary>
       {% for html in reglages_avances %}{{ html }}{% endfor %}
     </details>
+  </section>
+
+  <section class="groupe-champs" id="assistant-conservation">
+    <h2>Conservation</h2>
+    <p>Pour ne garder que le nécessaire, le logiciel efface les textes que l'assistant a lus et ses réponses brutes une fois le délai ci-dessous passé ; vos décisions restent.</p>
+    {{ reglage_conservation }}
   </section>
 
   <section class="groupe-champs" id="assistant-demandes">

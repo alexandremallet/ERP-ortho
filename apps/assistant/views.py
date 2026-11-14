@@ -9,6 +9,7 @@ délai court) ; tout le reste passe par la file traitée en arrière-plan.
 from __future__ import annotations
 
 import logging
+from datetime import date
 
 from django.contrib import messages
 from django.core import signing
@@ -16,14 +17,24 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
 from apps.socle import edition
 from apps.socle.journal import tracer
 from connecteurs.ia import AdresseIARefusee, ErreurIA, verifier_adresse
 
-from . import rendu, services
-from .models import STATUTS_OUVERTS, DemandeIA, ParametresIA, Proposition, objet_depuis
+from . import a_verifier, registre, rendu, services
+from .models import (
+    CORRECTION_COMPOSEE,
+    CORRECTION_DATE,
+    CORRECTION_OUI_NON,
+    STATUTS_OUVERTS,
+    DemandeIA,
+    ParametresIA,
+    Proposition,
+    objet_depuis,
+)
 
 logger = logging.getLogger("ortho.assistant")
 
@@ -61,6 +72,8 @@ def _contexte_ecran() -> dict:
         "reglages": [rendu.rendre_reglage(parametres, c) for c in ("active", "url", "modele")],
         "reglages_avances": [rendu.rendre_reglage(parametres, c) for c in
                              ("modele_images", "delai_secondes", "raisonnement", "essais_max")],
+        "reglage_conservation": rendu.rendre_reglage(parametres, "conservation_jours"),
+        "competences": [c for c in registre.toutes() if not c.hors_interrupteur],
         "demandes": demandes,
         "en_attente": DemandeIA.objects.filter(statut__in=STATUTS_OUVERTS).count(),
         "ouvertes": any(d.ouverte for d in demandes),
@@ -146,7 +159,10 @@ def _jeton_objet(request, source) -> dict | None:
 
 
 def _bloc(donnees: dict, **options) -> str:
+    if donnees.get("g"):  # groupe de l'écran « À vérifier »
+        return rendu.rendre_groupe(donnees["t"], donnees["i"], **options)
     return rendu.rendre_bloc(donnees["t"], donnees["i"], donnees.get("ti") or rendu.TITRE_DEFAUT,
+                             competences=donnees.get("c"), actions=donnees.get("a", ""),
                              **options)
 
 
@@ -209,13 +225,40 @@ def _reponse_bloc(request, objet_type, objet_id, *, erreurs=None, message="",
     return _avec_evenement(reponse) if succes else reponse
 
 
+MESSAGE_COMPOSEE = ("Pour changer ce choix, ignorez la proposition et saisissez "
+                    "directement.")
+
+
+def _valeur_postee(proposition: Proposition, brut: str | None):
+    """Valeur corrigée envoyée par le formulaire, ramenée au type de la valeur proposée
+    (oui/non → booléen ; date contrôlée). Vide → None (la valeur proposée est gardée).
+    Lève ValidationError si la correction n'a pas la bonne forme."""
+    if brut is None:
+        return None
+    brut = brut.replace("\r\n", "\n")
+    if not brut.strip():
+        return None
+    sorte = proposition.type_correction
+    if sorte == CORRECTION_COMPOSEE:
+        raise ValidationError(MESSAGE_COMPOSEE)
+    if sorte == CORRECTION_OUI_NON:
+        choix = {"oui": True, "non": False}.get(brut.strip().lower())
+        if choix is None:
+            raise ValidationError("Choisissez « Oui » ou « Non ».")
+        return choix
+    if sorte == CORRECTION_DATE:
+        try:
+            return date.fromisoformat(brut.strip()).isoformat()
+        except ValueError:
+            raise ValidationError("Date attendue (jour, mois, année).") from None
+    return brut
+
+
 @require_POST
 def accepter(request, pk: int):
-    proposition = get_object_or_404(Proposition, pk=pk)
-    valeur = request.POST.get("valeur")
-    if valeur is not None and not valeur.strip():
-        valeur = None
+    proposition = get_object_or_404(Proposition.objects.select_related("demande"), pk=pk)
     try:
+        valeur = _valeur_postee(proposition, request.POST.get("valeur"))
         services.accepter(proposition, request.user, valeur)
     except ValidationError as exc:
         return _reponse_bloc(request, proposition.objet_type, proposition.objet_id,
@@ -243,7 +286,10 @@ def tout_accepter(request):
     if objet is None:
         raise Http404("Objet introuvable.")
     erreurs: dict = {}
-    services.tout_accepter(objet, request.user, erreurs=erreurs)
+    competences = donnees.get("c")
+    if donnees.get("g"):  # écran « À vérifier » : seulement la présentation standard
+        competences = a_verifier.codes_standard(donnees["t"], donnees["i"])
+    services.tout_accepter(objet, request.user, erreurs=erreurs, competences=competences)
     message = ("Certaines valeurs n'ont pas pu être enregistrées : voyez les messages "
                "ci-dessous." if erreurs else "")
     return _reponse_bloc(request, donnees["t"], donnees["i"], erreurs=erreurs, message=message,
@@ -260,6 +306,14 @@ def _geste_demande(request, pk: int, geste):
     if request.POST.get("jeton"):
         return _reponse_bloc(request, demande.objet_type, demande.objet_id, message=erreur,
                              succes=not erreur)
+    if request.POST.get("suite") == "a_verifier":
+        if edition_htmx(request):
+            reponse = render(request, "assistant/_a_verifier_etat.html",
+                             _contexte_a_verifier(request, message=erreur))
+            return _avec_evenement(reponse) if not erreur else reponse
+        if erreur:
+            messages.error(request, erreur)
+        return redirect("assistant:a_verifier")
     if erreur:
         messages.error(request, erreur)
     return redirect("assistant:ecran")
@@ -273,3 +327,91 @@ def relancer(request, pk: int):
 @require_POST
 def annuler(request, pk: int):
     return _geste_demande(request, pk, services.annuler)
+
+
+# --- Écran « À vérifier » ---------------------------------------------------------------------
+
+
+def edition_htmx(request) -> bool:
+    return request.headers.get("HX-Request") == "true"
+
+
+def _entier(valeur) -> int | None:
+    return int(valeur) if isinstance(valeur, str) and valeur.isdigit() else None
+
+
+def _contexte_a_verifier(request, *, message: str = "", avec_groupes: bool = False) -> dict:
+    """Contexte de l'écran (et de son fragment d'état). `depuis` : plus grand identifiant
+    de proposition affiché à l'ouverture, pour signaler les nouvelles."""
+    etat = services.etat()
+    depuis = _entier(request.POST.get("depuis") or request.GET.get("depuis"))
+    file = a_verifier.etat_file()
+    contexte = {
+        "etat": etat,
+        "file": file,
+        "attente": rendu.depuis(file.plus_ancienne.cree_le) if file.plus_ancienne else "",
+        "message": message,
+        "nombre_groupes": 0,
+        "nouvelles": 0,
+        "depuis": depuis if depuis is not None else 0,
+    }
+    if not etat.actif:
+        contexte["nombre_groupes"] = a_verifier.nombre_groupes()
+        return contexte
+    if avec_groupes:
+        contexte["depuis"] = a_verifier.dernier_identifiant()
+        groupes, total = a_verifier.groupes()
+        contexte["groupes_html"] = [rendu.rendre_groupe(g.objet_type, g.objet_id, groupe=g,
+                                                        verifier_actif=False)
+                                    for g in groupes]
+        contexte["reste"] = total - len(groupes)
+    elif depuis is not None:
+        contexte["nouvelles"] = a_verifier.nouvelles_depuis(depuis)
+    return contexte
+
+
+@require_GET
+def a_verifier_ecran(request):
+    """Tout ce que l'assistant a préparé et qui attend un geste, regroupé par objet."""
+    fragment = request.GET.get("fragment")
+    if fragment == "resume":
+        return HttpResponse(rendu.rendre_resume())
+    if fragment == "etat":
+        return render(request, "assistant/_a_verifier_etat.html", _contexte_a_verifier(request))
+    return render(request, "assistant/a_verifier.html",
+                  _contexte_a_verifier(request, avec_groupes=True))
+
+
+@require_GET
+def compte(request):
+    """Pastille du menu : ne fait que compter (requête légère, rafraîchie toutes les 30 s)."""
+    return HttpResponse(rendu.rendre_pastille(reverse("assistant:a_verifier")
+                                              if request.GET.get("actuel") else ""))
+
+
+@require_POST
+def relancer_tout(request):
+    """« Réessayer maintenant » : toutes les demandes en file repartent tout de suite."""
+    n = services.relancer_tout(request.user)
+    message = (f"Nouvel essai demandé pour {n} demande{'s' if n > 1 else ''}." if n
+               else "Aucune demande n'attend.")
+    if edition_htmx(request):
+        reponse = render(request, "assistant/_a_verifier_etat.html",
+                         _contexte_a_verifier(request, message=message))
+        return _avec_evenement(reponse)
+    messages.info(request, message)
+    return redirect("assistant:a_verifier")
+
+
+@require_POST
+def ecarter(request):
+    """« Ne plus afficher » : propositions d'un élément devenu introuvable, passées
+    « périmées » (gardées, jamais supprimées)."""
+    donnees = _jeton_objet(request, request.POST)
+    if donnees is None or not donnees.get("g"):
+        return HttpResponseBadRequest("Jeton invalide.")
+    if objet_depuis(donnees["t"], donnees["i"]) is not None:
+        return _reponse_bloc(request, donnees["t"], donnees["i"], succes=False,
+                             message="Cet élément existe : ouvrez-le pour vérifier.")
+    services._perimer_reference(donnees["t"], donnees["i"], utilisateur=request.user)
+    return _reponse_bloc(request, donnees["t"], donnees["i"])

@@ -1,0 +1,62 @@
+{% comment %}Haut de l'écran « À vérifier » : ce qui est en cours, assistant injoignable,
+nouvelles propositions arrivées, demandes en échec. Se rafraîchit toutes les 10 s tant que
+l'assistant travaille (sur cet écran, seule la pastille du menu écoute « assistant-change »). Aucun contenu de demande : libellés, titres
+et messages simples seulement.{% endcomment %}
+<div id="a-verifier-etat" class="a-verifier-etat"
+     {% if etat.actif and file.ouvertes %}hx-get="{% url 'assistant:a_verifier' %}?fragment=etat&amp;depuis={{ depuis }}"
+     hx-trigger="every 10s" hx-swap="outerHTML"{% endif %} aria-live="polite">
+  {% if not etat.actif %}
+    <section class="groupe-champs a-verifier-eteint">
+      <p><strong>L'assistant est éteint.</strong> Tant qu'il l'est, il ne lit rien et ne prépare rien : vous travaillez comme d'habitude.</p>
+      <p>Pour l'allumer ou le régler, ouvrez l'écran <a href="{% url 'assistant:ecran' %}">Réglages de l'assistant</a>.</p>
+      {% if nombre_groupes %}<p class="aide">{{ nombre_groupes }} élément{{ nombre_groupes|pluralize }} préparé{{ nombre_groupes|pluralize }} avant l'arrêt attend{{ nombre_groupes|pluralize:",ent" }} encore : {{ nombre_groupes|pluralize:"il réapparaîtra,ils réapparaîtront" }} ici dès que l'assistant sera rallumé.</p>{% endif %}
+    </section>
+  {% else %}
+    {% if file.injoignable %}
+      <div class="a-verifier-bandeau" role="status">
+        <p>L'assistant est injoignable : il reprendra dès que la tablette sera sur le réseau de la maison. {{ file.en_attente }} demande{{ file.en_attente|pluralize }} attend{{ file.en_attente|pluralize:",ent" }}.</p>
+        <form method="post" action="{% url 'assistant:relancer_tout' %}"
+              hx-post="{% url 'assistant:relancer_tout' %}" hx-target="#a-verifier-etat" hx-swap="outerHTML">
+          {% csrf_token %}<input type="hidden" name="depuis" value="{{ depuis }}">
+          <button type="submit" class="bouton bouton-principal">Réessayer maintenant</button>
+        </form>
+      </div>
+    {% elif file.ouvertes %}
+      <p class="assistant-etat a-verifier-en-cours"><span class="assistant-sablier" aria-hidden="true"></span>L'assistant travaille sur {{ file.ouvertes }} demande{{ file.ouvertes|pluralize }} · {% if file.ouvertes > 1 %}la plus ancienne{% else %}elle{% endif %} attend depuis {{ attente }}.</p>
+    {% endif %}
+    {% if message %}<p class="assistant-message">{{ message }}</p>{% endif %}
+    {% if nouvelles %}
+      <p class="a-verifier-nouvelles">L'assistant vient de préparer autre chose.
+        <a class="bouton" href="{% url 'assistant:a_verifier' %}">Afficher</a></p>
+    {% endif %}
+    {% if file.echecs %}
+      <section class="a-verifier-echecs" aria-labelledby="a-verifier-echecs-titre">
+        <h2 id="a-verifier-echecs-titre">Demandes en échec</h2>
+        <p class="aide">L'assistant n'a pas réussi ces demandes. Réessayez, ou abandonnez celles qui ne servent plus.</p>
+        <ul class="a-verifier-liste-echecs">
+          {% for d in file.echecs %}
+            <li class="a-verifier-echec" id="a-verifier-echec-{{ d.pk }}">
+              <div class="a-verifier-echec-texte">
+                <strong>{{ d.libelle_competence }}</strong>{% if d.titre_objet %} — {% if d.url_objet %}<a href="{{ d.url_objet }}">{{ d.titre_objet }}</a>{% else %}{{ d.titre_objet }}{% endif %}{% endif %}
+                <span class="aide">{{ d.message_erreur|default:"L'assistant n'a pas pu répondre." }}</span>
+              </div>
+              <div class="assistant-ligne-boutons">
+                <form method="post" action="{% url 'assistant:relancer' d.pk %}"
+                      hx-post="{% url 'assistant:relancer' d.pk %}" hx-target="#a-verifier-etat" hx-swap="outerHTML">
+                  {% csrf_token %}<input type="hidden" name="suite" value="a_verifier"><input type="hidden" name="depuis" value="{{ depuis }}">
+                  <button type="submit" class="bouton">Réessayer</button>
+                </form>
+                <form method="post" action="{% url 'assistant:annuler' d.pk %}"
+                      hx-post="{% url 'assistant:annuler' d.pk %}" hx-target="#a-verifier-etat" hx-swap="outerHTML">
+                  {% csrf_token %}<input type="hidden" name="suite" value="a_verifier"><input type="hidden" name="depuis" value="{{ depuis }}">
+                  <button type="submit" class="bouton">Abandonner</button>
+                </form>
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+        {% if file.echecs_total > file.echecs|length %}<p class="aide">{{ file.echecs_total }} demandes en échec en tout : seules les {{ file.echecs|length }} plus récentes sont affichées.</p>{% endif %}
+      </section>
+    {% endif %}
+  {% endif %}
+</div>

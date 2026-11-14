@@ -6,7 +6,8 @@
   "use strict";
 
   function prevenir() {
-    if (window.htmx && document.querySelector(".assistant-bloc, .assistant-bouton")) {
+    if (window.htmx && document.querySelector(
+        ".assistant-bloc, .assistant-bouton, .assistant-pastille, .assistant-resume, .a-verifier-etat")) {
       window.htmx.trigger(document.body, "assistant-change");
     }
   }
