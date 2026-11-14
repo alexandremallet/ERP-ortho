@@ -1,0 +1,15 @@
+{% comment %}Bouton « Demander à l'assistant » (balise {% bouton_assistant objet "code" %}).
+Pendant le traitement, l'état s'affiche à sa place et se rafraîchit toutes les 2 s.{% endcomment %}
+<div class="assistant-bouton" id="{{ id_bouton }}" aria-live="polite"
+     {% if demande and demande.ouverte %}hx-get="{% url 'assistant:etat' %}?demande={{ demande.pk }}&amp;bouton={{ jeton|urlencode }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% if demande and demande.ouverte %}
+    <p class="assistant-etat assistant-etat-{{ demande.statut }}"><span class="assistant-sablier" aria-hidden="true"></span>{{ phrase }}</p>
+  {% else %}
+    <form hx-post="{% url 'assistant:demander' %}" hx-target="#{{ id_bouton }}" hx-swap="outerHTML">
+      <input type="hidden" name="jeton" value="{{ jeton }}">
+      <button type="submit" class="bouton">{{ libelle }}</button>
+    </form>
+    {% if message %}<p class="assistant-message">{{ message }}</p>
+    {% elif demande %}<p class="assistant-etat assistant-etat-{{ demande.statut }}">{{ phrase }}</p>{% endif %}
+  {% endif %}
+</div>

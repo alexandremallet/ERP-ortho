@@ -1,0 +1,32 @@
+<div id="assistant-liste-demandes"
+     {% if ouvertes %}hx-get="{% url 'assistant:ecran' %}?fragment=demandes" hx-trigger="every 5s" hx-swap="outerHTML"{% endif %}>
+  <h2>Dernières demandes</h2>
+  <p class="assistant-compteur">{{ en_attente }} demande{{ en_attente|pluralize }} en attente.</p>
+  {% if demandes %}
+    <table class="tableau assistant-tableau">
+      <thead><tr><th>Demande</th><th>État</th><th>Durée</th><th title="Mots lus puis écrits par l'assistant, comptés en « jetons » : plus il y en a, plus c'est long">Taille (lu / écrit)</th><th>Date</th><th></th></tr></thead>
+      <tbody>
+        {% for d in demandes %}
+          <tr>
+            <td>{{ d.libelle_competence }}{% if d.simulee %} <span class="assistant-simule">(simulée)</span>{% endif %}</td>
+            <td>{{ d.get_statut_display }}{% if d.message_erreur and d.statut != "terminee" %}<br><span class="aide">{{ d.message_erreur }}</span>{% endif %}</td>
+            <td>{{ d.duree_texte }}</td>
+            <td>{% if d.jetons_entree is not None or d.jetons_sortie is not None %}{{ d.jetons_entree|default_if_none:"?" }} / {{ d.jetons_sortie|default_if_none:"?" }}{% endif %}</td>
+            <td>{{ d.cree_le|date:"d/m/Y H:i" }}</td>
+            <td>
+              {% if d.statut == "echec" %}
+                <form method="post" action="{% url 'assistant:relancer' d.pk %}">{% csrf_token %}<button type="submit" class="bouton">Réessayer</button></form>
+              {% elif d.statut == "en_attente" %}
+                <form method="post" action="{% url 'assistant:annuler' d.pk %}">{% csrf_token %}<button type="submit" class="bouton">Annuler</button></form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="vide">Aucune demande pour l'instant.</p>
+  {% endif %}
+  <p class="assistant-moyenne">Durée moyenne des 20 dernières demandes :
+    {% if duree_moyenne %}<strong>{{ duree_moyenne }}</strong>{% if nombre_moyenne < 20 %} (sur {{ nombre_moyenne }}){% endif %}{% else %}pas encore de mesure{% endif %}.</p>
+</div>

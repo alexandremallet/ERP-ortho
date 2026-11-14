@@ -1,0 +1,10 @@
+<div id="assistant-etat" hx-get="{% url 'assistant:ecran' %}?fragment=etat"
+     hx-trigger="assistant-reglages from:body" hx-swap="outerHTML" aria-live="polite">
+  <h2>État</h2>
+  {% if etat.actif %}
+    <p class="assistant-etat assistant-etat-allume"><strong>Allumé.</strong>
+      {% if etat.simule %}Mode simulé : réponses d'exemple, aucun appel à un ordinateur.{% else %}Modèle : {{ parametres.modele }}.{% endif %}</p>
+  {% else %}
+    <p class="assistant-etat assistant-etat-eteint"><strong>{% if parametres.active %}Pas encore prêt.{% else %}Éteint.{% endif %}</strong> {{ etat.raison }}</p>
+  {% endif %}
+</div>

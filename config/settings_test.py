@@ -12,7 +12,12 @@ CONNECTEURS_MODE_SIMULATION = True
 CONTROLE_DISQUE_ACTIF = False  # pas de PowerShell pendant les tests
 # Les tests gardent la connexion par mot de passe, même si le réglage du cabinet la désactive.
 FORCER_MOT_DE_PASSE = True
-PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]  # tests rapides
+# Assistant : réponses simulées seulement ; le client réel est impossible à obtenir
+# (apps.assistant.services.client_courant) ; aucun travailleur démarré d'office.
+ASSISTANT_SIMULE = True
+ASSISTANT_CLIENT_REEL_INTERDIT = True
+ASSISTANT_TRAVAILLEUR_AUTO = False
+PASSWORD_HASHERS =["django.contrib.auth.hashers.MD5PasswordHasher"]  # tests rapides
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},

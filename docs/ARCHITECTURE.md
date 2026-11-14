@@ -67,6 +67,78 @@ générales, conclusion, projet thérapeutique). Les rubriques évolueront avec 
 futurs types de bilan et ne servent ni aux calculs ni aux recherches ; un schéma
 versionné évite une migration à chaque retouche du formulaire.
 
+## Assistant IA (décision de l'utilisateur du 14/11/2026)
+
+« De l'IA partout, pour que le travail de l'utilisateur soit uniquement de la
+vérification. » Un modèle de langage (Gemma, servi par LM Studio, API compatible OpenAI)
+tourne sur un ordinateur du réseau de la maison. **L'assistant propose, l'utilisateur
+vérifie** : le socle n'écrit jamais une donnée métier ; il enregistre des propositions,
+appliquées seulement quand l'utilisateur les accepte. Rien n'est envoyé, facturé ni
+marqué « vérifié » par l'assistant.
+
+| Brique | Rôle |
+| --- | --- |
+| `connecteurs/ia.py` | `ClientIALocal` (http.client : ni redirection ni proxy), `ClientIASimule`, `verifier_adresse`, `valider_schema` |
+| `apps/assistant/models.py` | `ParametresIA` (éteint par défaut), `DemandeIA` (la file), `Proposition` |
+| `apps/assistant/registre.py` | `Competence`, `ProjetProposition`, `enregistrer`, `competence` |
+| `apps/assistant/services.py` | `demander`, `traiter`, `traiter_file`, `accepter`, `ignorer`, `tout_accepter`… |
+| `apps/assistant/travailleur.py` | fil unique, démarré par `manage.py lancer`, une demande à la fois |
+| `apps/assistant/images.py` | `reduire` : image ramenée à 800 px de côté par Chrome sans interface |
+| `apps/assistant/essais.py` | `reponses_simulees`, `allumer` : outils de test des autres applications |
+
+**Garde-fous.** Adresse du serveur : `http`/`https`, sans identifiants, hôte de
+bouclage, privé (10/8, 172.16/12, 192.168/16, fc00::/7) ou de lien local ; un nom est
+résolu et toutes ses adresses doivent l'être ; le contrôle est refait à chaque
+connexion. Jamais d'appel au modèle pendant une requête web (seule exception : la liste
+des modèles du bouton « Tester la connexion », délai 5 s) ; jamais de transaction ouverte
+pendant l'appel. Journal d'audit et journaux techniques : code de compétence, durée,
+identifiants — jamais le texte envoyé ou reçu. Tests : `ASSISTANT_SIMULE` et
+`ASSISTANT_CLIENT_REEL_INTERDIT` dans `config/settings_test.py`.
+
+**Lenteur mesurée** (0,15 s par jeton lu, 0,5 s par jeton écrit ; une image : 1 à 5 min).
+Délai par défaut 600 s ; injoignable → nouvel essai après 1, 5 puis 15 min, sans limite ;
+réponse invalide → `essais_max` essais puis échec ; demande « en cours » depuis plus de
+10 min (ou délai + 5 min) remise en file par l'entretien. Les compétences qui lisent une
+image appellent `images.reduire` dans leur `preparer`.
+
+**Brancher une compétence** (dans le `ready()` de l'application métier) :
+
+```python
+from apps.assistant.images import reduire
+from apps.assistant.registre import Competence, ProjetProposition, enregistrer
+from connecteurs.ia import RequeteIA
+
+SCHEMA = {"type": "object", "properties": {"date": {"type": "string"}},
+          "required": ["date"], "additionalProperties": False}
+
+def preparer(demande):                      # lit la base au moment du traitement
+    ordonnance = demande.objet()
+    image = reduire(ordonnance.lire_image(), "image/jpeg")
+    return RequeteIA(systeme="Lis la date.", utilisateur="Date ?", images=(image,),
+                     schema=SCHEMA, max_jetons=60)
+
+def interpreter(demande, reponse):          # ne touche pas à la base
+    return [ProjetProposition("date", "Date de l'ordonnance", reponse.donnees["date"],
+                              explication="lue en haut à droite")]
+
+def accepter(proposition, utilisateur, valeur):   # services du métier ; ValidationError permise
+    services_ordonnances.fixer_date(proposition.objet(), valeur, utilisateur)
+
+enregistrer(Competence("ordonnances.date", "Lire la date", preparer, interpreter,
+                       accepter=accepter, exemple=lambda d: {"date": "2026-03-12"}))
+```
+
+Dans un gabarit : `{% load assistant %}{% bouton_assistant ordonnance "ordonnances.date" %}`
+et `{% propositions ordonnance %}`. Les deux ne rendent rien si l'assistant est éteint.
+Avec une entrée (texte collé), la vue métier appelle `services.demander(code, objet=…,
+entree={…}, utilisateur=request.user, cle=…)`.
+
+**Événement `assistant-change`.** Quand un résultat arrive, qu'une demande est mise en
+file ou qu'une proposition est acceptée, la réponse porte l'en-tête
+`HX-Trigger-After-Swap: assistant-change` (après le remplacement du fragment, pour qu'un
+bloc ne se redemande pas lui-même en boucle). Une zone de la page hôte se recharge avec
+`hx-get="…" hx-trigger="assistant-change from:body"`.
+
 ## Commandes
 
 ```
@@ -76,4 +148,5 @@ versionné évite une migration à chaque retouche du formulaire.
 .venv\Scripts\python.exe manage.py donnees_fictives  # jeu de données de démonstration
 .venv\Scripts\python.exe manage.py sauvegarder     # sauvegarde chiffrée
 .venv\Scripts\python.exe manage.py restaurer <fichier> --vers <dossier>
+.venv\Scripts\python.exe manage.py assistant_traiter [--limite N]  # vide la file de l'assistant
 ```

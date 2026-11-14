@@ -161,6 +161,21 @@ def arreter_entretien() -> None:
     entretien.arreter()
 
 
+def demarrer_assistant() -> None:
+    """Travailleur de l'assistant (file traitée en arrière-plan, un fil unique). Ne fait
+    rien si settings.ASSISTANT_TRAVAILLEUR_AUTO est faux (tests) ; ne traite rien tant
+    que l'assistant est éteint."""
+    from apps.assistant import travailleur
+
+    travailleur.demarrer()
+
+
+def arreter_assistant() -> None:
+    from apps.assistant import travailleur
+
+    travailleur.arreter()
+
+
 def servir(arguments: dict) -> None:
     from waitress import serve
 
@@ -197,11 +212,13 @@ class Command(BaseCommand):
             self.stdout.write("Entretien périodique désactivé (--sans-entretien).")
         else:
             demarrer_entretien()
+        demarrer_assistant()
         if not sans_navigateur:
             threading.Timer(1.0, ouvrir_fenetre, args=(url,)).start()
         self.stdout.write(f"Application servie sur {url} (Ctrl+C pour arrêter)")
         try:
             servir(arguments)
         finally:
+            arreter_assistant()
             if not sans_entretien:
                 arreter_entretien()

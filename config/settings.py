@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     "apps.facturation",
     "apps.paiements",
     "apps.relances",
+    "apps.assistant",
     "apps.ordonnances",
     "apps.bilans",
     "apps.soins2000",
@@ -162,8 +163,20 @@ ENTRETIEN_FONCTIONS = [
     "apps.actes.veille.ouvrir_tache_de_veille",
     "apps.actes.demandes.signaler_demandes_anciennes",
     "apps.referentiels.coordonnees.verifier_tout",
+    "apps.assistant.services.reprendre_demandes_interrompues",
+    # La sauvegarde reste la dernière (longue, hors transaction).
     "apps.sauvegarde.automatique.sauvegarder_si_due",
 ]
+
+# --- Assistant (modèle de langage sur le réseau privé ; décision du 14/11/2026) --------
+# Réglages de l'utilisateur dans l'écran « Assistant » (ParametresIA, éteint par défaut).
+# ORTHO_IA_SIMULEE=1 : réponses d'exemple, aucun appel (démonstration).
+ASSISTANT_SIMULE = os.environ.get("ORTHO_IA_SIMULEE") == "1"
+ASSISTANT_CLIENT_REEL_INTERDIT = False
+ASSISTANT_TRAVAILLEUR_AUTO = True  # démarré par `manage.py lancer`
+ASSISTANT_INTERVALLE_SECONDES = 2
+# Assistant injoignable : nouvel essai après 1, 5 puis 15 minutes (puis toutes les 15).
+ASSISTANT_DELAIS_REPRISE_MINUTES = (1, 5, 15)
 
 # --- Journaux techniques : ni nom de patient ni contenu de document -------
 LOGGING = {

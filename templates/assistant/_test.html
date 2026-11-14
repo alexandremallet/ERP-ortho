@@ -1,0 +1,20 @@
+{% if erreur %}
+  <p class="assistant-etat assistant-etat-echec">{{ erreur }}</p>
+{% else %}
+  <p class="assistant-etat assistant-etat-allume">L'ordinateur de l'assistant répond :
+    {{ modeles|length }} modèle{{ modeles|length|pluralize }} disponible{{ modeles|length|pluralize }}.</p>
+  {% if modeles %}
+    <p class="aide">{% if modele_absent %}Le modèle choisi n'est pas proposé par ce serveur. {% endif %}{% if not demande %}Choisissez le modèle à utiliser, puis testez à nouveau.{% else %}Modèle utilisé : {{ parametres.modele|default:"(simulé)" }}.{% endif %}</p>
+    <ul class="assistant-modeles">
+      {% for m in modeles %}
+        <li>
+          <form hx-post="{% url 'assistant:parametre' 'modele' %}" hx-target="#champ-assistant-parametresia-{{ parametres.pk }}-modele" hx-swap="outerHTML">
+            <input type="hidden" name="modele" value="{{ m }}">
+            <button type="submit" class="bouton{% if m == parametres.modele %} bouton-principal{% endif %}">{% if m == parametres.modele %}✓ {% endif %}{{ m }}</button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if demande_html %}{{ demande_html }}{% endif %}
+{% endif %}

@@ -1,0 +1,73 @@
+{% comment %}Bloc « L'assistant propose » d'un objet métier (balise {% propositions objet %}).
+Se rafraîchit seul toutes les 3 s tant qu'une demande est en file ou en cours, et à chaque
+événement « assistant-change ». Les boutons répondent par ce même bloc.{% endcomment %}
+<section class="assistant-bloc{% if not propositions and not ouverte and not echec and not message %} assistant-bloc-vide{% endif %}" id="{{ id_bloc }}"
+         hx-get="{{ url_etat }}?jeton={{ jeton|urlencode }}{% if ouverte %}&amp;suivi={{ ouverte.pk }}{% endif %}"
+         hx-trigger="{% if ouverte %}every 3s, {% endif %}assistant-change from:body"
+         hx-swap="outerHTML" aria-live="polite">
+  {% if propositions or ouverte or echec or message %}
+    <h2 class="assistant-titre">{{ titre }}</h2>
+    {% if message %}<p class="assistant-message">{{ message }}</p>{% endif %}
+    {% if ouverte %}
+      <p class="assistant-etat assistant-etat-{{ ouverte.statut }}"><span class="assistant-sablier" aria-hidden="true"></span>{{ phrase_ouverte }}</p>
+      {% if ouverte.statut == "en_attente" and ouverte.message_erreur %}
+        <form hx-post="{% url 'assistant:relancer' ouverte.pk %}" hx-target="#{{ id_bloc }}" hx-swap="outerHTML" class="assistant-ligne-boutons">
+          <input type="hidden" name="jeton" value="{{ jeton }}">
+          <button type="submit" class="bouton">Réessayer maintenant</button>
+        </form>
+      {% endif %}
+    {% elif echec %}
+      <p class="assistant-etat assistant-etat-echec">{{ phrase_echec }}</p>
+      <div class="assistant-ligne-boutons">
+        <form hx-post="{% url 'assistant:relancer' echec.pk %}" hx-target="#{{ id_bloc }}" hx-swap="outerHTML">
+          <input type="hidden" name="jeton" value="{{ jeton }}">
+          <button type="submit" class="bouton">Réessayer</button>
+        </form>
+        <form hx-post="{% url 'assistant:annuler' echec.pk %}" hx-target="#{{ id_bloc }}" hx-swap="outerHTML">
+          <input type="hidden" name="jeton" value="{{ jeton }}">
+          <button type="submit" class="bouton">Ne plus afficher</button>
+        </form>
+      </div>
+    {% endif %}
+    {% if propositions %}
+      <p class="aide">Vérifiez chaque valeur : rien n'est enregistré tant que vous n'avez pas accepté.</p>
+      <ul class="assistant-propositions">
+        {% for p in propositions %}
+          <li class="assistant-proposition" id="assistant-proposition-{{ p.pk }}">
+            <div class="assistant-proposition-texte">
+              <span class="assistant-libelle">{{ p.libelle }}</span>
+              <strong class="assistant-valeur">{% if p.valeur_affichee %}{{ p.valeur_affichee }}{% else %}{{ p.valeur }}{% endif %}</strong>
+              {% if p.explication %}<span class="assistant-explication">{{ p.explication }}</span>{% endif %}
+              {% if p.erreurs %}<ul class="erreurs">{% for e in p.erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+            </div>
+            <div class="assistant-ligne-boutons">
+              <form hx-post="{% url 'assistant:accepter' p.pk %}" hx-target="#{{ id_bloc }}" hx-swap="outerHTML">
+                <input type="hidden" name="jeton" value="{{ jeton }}">
+                <button type="submit" class="bouton bouton-principal">Accepter</button>
+              </form>
+              <form hx-post="{% url 'assistant:ignorer' p.pk %}" hx-target="#{{ id_bloc }}" hx-swap="outerHTML">
+                <input type="hidden" name="jeton" value="{{ jeton }}">
+                <button type="submit" class="bouton">Ignorer</button>
+              </form>
+            </div>
+            <details class="assistant-corriger">
+              <summary>Corriger avant d'accepter</summary>
+              <form hx-post="{% url 'assistant:accepter' p.pk %}" hx-target="#{{ id_bloc }}" hx-swap="outerHTML">
+                <input type="hidden" name="jeton" value="{{ jeton }}">
+                <label for="assistant-valeur-{{ p.pk }}">Valeur à retenir</label>
+                <input type="text" id="assistant-valeur-{{ p.pk }}" name="valeur" value="{{ p.valeur_modifiable }}" autocomplete="off">
+                <button type="submit" class="bouton bouton-principal">Enregistrer ma correction</button>
+              </form>
+            </details>
+          </li>
+        {% endfor %}
+      </ul>
+      {% if propositions|length > 1 %}
+        <form hx-post="{% url 'assistant:tout_accepter' %}" hx-target="#{{ id_bloc }}" hx-swap="outerHTML" class="assistant-ligne-boutons">
+          <input type="hidden" name="jeton" value="{{ jeton }}">
+          <button type="submit" class="bouton bouton-principal">Tout accepter</button>
+        </form>
+      {% endif %}
+    {% endif %}
+  {% endif %}
+</section>

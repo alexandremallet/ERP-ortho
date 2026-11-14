@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block titre %}Assistant{% endblock %}
+{% block contenu %}
+  <h1>Assistant</h1>
+  <section class="groupe-champs assistant-presentation">
+    <p>L'assistant lit à votre place (une ordonnance, un courrier, un texte collé) et
+      <strong>propose</strong> les valeurs à remplir.</p>
+    <p>Il ne modifie jamais rien lui-même : chaque proposition attend que vous la vérifiiez,
+      puis que vous l'acceptiez, la corrigiez ou l'ignoriez. Il n'envoie rien, ne facture
+      rien et ne coche jamais « vérifié ».</p>
+    <p>Il tourne sur un ordinateur de votre réseau (maison ou cabinet) : vos données ne
+      partent jamais sur Internet. Hors de ce réseau, ses demandes attendent votre retour.</p>
+  </section>
+
+  <section class="groupe-champs" id="assistant-etat-zone">
+    {% include "assistant/_etat.html" %}
+  </section>
+
+  <section class="groupe-champs" id="assistant-reglages">
+    <h2>Réglages</h2>
+    <p class="aide">Chaque réglage s'enregistre dès que vous le quittez.</p>
+    {% for html in reglages %}{{ html }}{% endfor %}
+    <div class="assistant-test">
+      <button type="button" class="bouton bouton-principal"
+              hx-post="{% url 'assistant:tester' %}" hx-target="#assistant-resultat-test"
+              hx-swap="innerHTML" hx-disabled-elt="this">Tester la connexion</button>
+      <p class="aide">Demande à l'ordinateur de l'assistant la liste de ses modèles, puis lui
+        fait répondre « OK » pour mesurer son temps de réponse.</p>
+      <div id="assistant-resultat-test" aria-live="polite"></div>
+    </div>
+    <details class="assistant-avances">
+      <summary>Réglages avancés</summary>
+      {% for html in reglages_avances %}{{ html }}{% endfor %}
+    </details>
+  </section>
+
+  <section class="groupe-champs" id="assistant-demandes">
+    {% include "assistant/_liste_demandes.html" %}
+  </section>
+{% endblock %}

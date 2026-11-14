@@ -1,0 +1,66 @@
+/* Assistant : bloc « L'assistant propose », bouton, écran de réglages.
+   S'appuie sur les variables de theme.css (thème sombre) ; cibles tactiles ≥ 48 px. */
+
+.assistant-bloc {
+  margin: 0 0 var(--espace);
+  padding: 14px 16px;
+  border: 1px solid var(--violet-fort);
+  border-left: 6px solid var(--violet);
+  border-radius: var(--rayon-carte);
+  background: var(--violet-pale);
+}
+.assistant-bloc-vide { display: none; }
+.assistant-titre { margin: 0 0 8px; font-size: 1.05rem; color: var(--violet); }
+
+.assistant-etat { margin: 6px 0; display: flex; align-items: center; gap: 10px; }
+.assistant-etat-echec { color: var(--erreur); }
+.assistant-etat-terminee, .assistant-etat-allume { color: var(--ok); }
+.assistant-etat-eteint { color: var(--texte-doux); }
+.assistant-message { margin: 6px 0; color: var(--attention); }
+
+.assistant-sablier {
+  display: inline-block; width: 16px; height: 16px; flex: none;
+  border: 3px solid var(--violet); border-top-color: transparent; border-radius: 50%;
+  animation: assistant-tourne 1s linear infinite;
+}
+@keyframes assistant-tourne { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .assistant-sablier { animation: none; } }
+
+.assistant-propositions { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 10px; }
+.assistant-proposition {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; align-items: center;
+  padding: 10px 12px; border-radius: var(--rayon); background: var(--surface);
+  border: 1px solid var(--bord);
+}
+.assistant-proposition-texte { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.assistant-libelle { font-size: 0.85rem; font-weight: 650; color: var(--libelle); }
+.assistant-valeur { font-size: 1.1rem; overflow-wrap: anywhere; }
+.assistant-explication { font-size: 0.85rem; color: var(--texte-doux); }
+
+.assistant-ligne-boutons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.assistant-ligne-boutons form { margin: 0; }
+.assistant-bloc button, .assistant-bouton button, .assistant-modeles button,
+.assistant-tableau button { min-height: var(--cible); min-width: var(--cible); }
+
+.assistant-corriger { grid-column: 1 / -1; }
+.assistant-corriger summary { min-height: var(--cible); display: flex; align-items: center;
+  cursor: pointer; color: var(--accent-fonce); }
+.assistant-corriger form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.assistant-corriger input[type="text"] { min-height: var(--cible); flex: 1 1 14rem; }
+
+.assistant-bouton { display: inline-flex; flex-direction: column; gap: 4px; }
+.assistant-bouton form { margin: 0; }
+
+.assistant-presentation p { margin: 0 0 8px; }
+.assistant-test { margin: 12px 0; }
+.assistant-modeles { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.assistant-modeles form { margin: 0; }
+.assistant-avances summary { min-height: var(--cible); display: flex; align-items: center;
+  cursor: pointer; font-weight: 650; }
+.assistant-compteur { font-weight: 650; }
+.assistant-simule { color: var(--texte-doux); font-size: 0.85rem; }
+
+/* Tablette tenue debout : boutons sous la valeur. */
+@media (max-width: 1023px) {
+  .assistant-proposition { grid-template-columns: minmax(0, 1fr); }
+}

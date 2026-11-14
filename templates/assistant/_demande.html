@@ -1,0 +1,5 @@
+<div class="assistant-demande" id="assistant-demande-{{ demande.pk }}" aria-live="polite"
+     {% if demande.ouverte %}hx-get="{% url 'assistant:etat' %}?demande={{ demande.pk }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  <p class="assistant-etat assistant-etat-{{ demande.statut }}">{% if demande.ouverte %}<span class="assistant-sablier" aria-hidden="true"></span>{% endif %}{{ phrase }}</p>
+  {% if texte_essai %}<p>Réponse de l'assistant : « {{ texte_essai }} ». La connexion fonctionne.</p>{% endif %}
+</div>

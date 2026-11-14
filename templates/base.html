@@ -11,12 +11,14 @@
   <link rel="stylesheet" href="{% static 'css/socle.css' %}">
   <link rel="stylesheet" href="{% static 'css/referentiels.css' %}">
   <link rel="stylesheet" href="{% static 'css/theme.css' %}">
+  <link rel="stylesheet" href="{% static 'css/assistant.css' %}">
   <meta name="theme-color" content="#0e1416">
   <link rel="icon" type="image/svg+xml" href="{% static 'icones/favicon.svg' %}">
   <meta name="color-scheme" content="dark">
   <script src="{% static 'vendor/htmx.min.js' %}" defer></script>
   <script src="{% static 'js/socle.js' %}" defer></script>
   <script src="{% static 'js/referentiels.js' %}" defer></script>
+  <script src="{% static 'js/assistant.js' %}" defer></script>
 </head>
 <body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
       {% block attributs_body %}{% if user.is_authenticated and verrouillage_minutes %}data-verrouillage-minutes="{{ verrouillage_minutes }}" data-url-activite="{% url 'socle:activite' %}"{% endif %}{% endblock %}>
@@ -33,7 +35,8 @@
       {% url 'referentiels:contacts' as u_contacts %}{% url 'referentiels:medecins_a_appeler' as u_medecins %}
       <a href="{{ u_accueil }}" {% if request.path == u_accueil %}aria-current="page"{% endif %}>Accueil</a>
       <a href="{{ u_taches }}" {% if request.path == u_taches %}aria-current="page"{% endif %}>Tâches</a>
-      <a href="{{ u_visites }}" {% if u_visites in request.path %}aria-current="page"{% endif %}>Visites</a>
+      {% url 'actes:journee' as u_journee %}<a href="{{ u_journee }}" {% if u_journee in request.path %}aria-current="page"{% endif %}>Ma journée</a>
+      <a href="{{ u_visites }}" {% if u_visites in request.path and u_journee not in request.path %}aria-current="page"{% endif %}>Visites</a>
       {% if u_bilans %}<a href="{{ u_bilans }}" {% if u_bilans in request.path %}aria-current="page"{% endif %}>Bilans</a>{% endif %}
       <a href="{{ u_ordonnances }}" {% if u_ordonnances in request.path %}aria-current="page"{% endif %}>Ordonnances</a>
       <a href="{{ u_facturation }}" {% if u_facturation in request.path %}aria-current="page"{% endif %}>Facturation</a>
@@ -55,6 +58,8 @@
           {% url 'documents:envois' as u_envois %}{% url 'documents:messagerie' as u_messagerie %}
           {% if u_envois %}<a href="{{ u_envois }}" {% if request.path == u_envois %}aria-current="page"{% endif %}>Envois (e-mails et courriers)</a>{% endif %}
           {% if u_messagerie %}<a href="{{ u_messagerie }}" {% if u_messagerie in request.path %}aria-current="page"{% endif %}>Messagerie (réglage des e-mails)</a>{% endif %}
+          {% url 'assistant:ecran' as u_assistant %}
+          {% if u_assistant %}<a href="{{ u_assistant }}" {% if u_assistant in request.path %}aria-current="page"{% endif %}>Assistant</a>{% endif %}
         </div>
       </details>
     </nav>
