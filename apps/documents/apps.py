@@ -27,3 +27,10 @@ class DocumentsConfig(AppConfig):
         avertissements.enregistrer(messagerie.avertissement_messagerie)
         # Le registre ne consulte ce fournisseur que si le garde-fou global est coupé.
         registre.definir_fournisseur_messagerie(messagerie.connecteur_reel)
+
+        # Assistant (décision D60) : reformuler un modèle de message à la demande.
+        from apps.assistant.registre import enregistrer
+
+        from .reformulation import COMPETENCE
+
+        enregistrer(COMPETENCE)

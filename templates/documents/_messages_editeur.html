@@ -1,0 +1,76 @@
+<div id="editeur" class="messages-editeur">
+  <div class="messages-colonne-texte">
+    <header class="messages-entete">
+      <p class="messages-groupe">{{ m.groupe }}</p>
+      <h2>{{ m.libelle }}</h2>
+      <p class="aide">{{ m.phrase_quand }} Destinataire : {{ m.destinataire }}.</p>
+    </header>
+    {% if note %}<p class="message message-info" role="status">{{ note }}</p>{% endif %}
+    <form id="form-message" class="messages-formulaire" method="post"
+          action="{% url 'documents:message_enregistrer' m.code %}"
+          hx-post="{% url 'documents:message_apercu' m.code %}" hx-trigger="input delay:400ms"
+          hx-target="#apercu" hx-swap="outerHTML" hx-sync="this:replace" hx-disinherit="*">
+      {% csrf_token %}
+      {% for c in champs %}
+        <div class="message-champ" id="bloc-{{ c.id }}">
+          <label class="libelle" for="{{ c.id }}">{{ c.champ.libelle }}</label>
+          {% if c.champ.multiligne %}
+            <textarea id="{{ c.id }}" name="{{ c.champ.nom }}" rows="{% if c.valeur|length > 280 %}12{% elif c.valeur|length > 90 %}5{% else %}3{% endif %}"
+                      spellcheck="true" aria-describedby="etat-{{ c.id }}">{{ c.valeur }}</textarea>
+          {% else %}
+            <input type="text" id="{{ c.id }}" name="{{ c.champ.nom }}" value="{{ c.valeur }}"
+                   autocomplete="off" spellcheck="true" aria-describedby="etat-{{ c.id }}">
+          {% endif %}
+          {% include "documents/_messages_etat_champ.html" %}
+          {% if c.champ.aide %}<p class="aide">{{ c.champ.aide }}</p>{% endif %}
+          {% if c.champ.variables %}
+            <div class="message-variables" role="group" aria-label="Insérer une variable dans « {{ c.champ.libelle }} »">
+              <span class="aide">Insérer :</span>
+              {% for v in c.champ.variables %}
+                <button type="button" class="bouton bouton-variable{% if v.nom in c.obligatoires %} variable-obligatoire{% endif %}"
+                        data-inserer="{{ v.jeton }}" data-cible="{{ c.id }}" title="{{ v.explication }}">{{ v.jeton }}</button>
+              {% endfor %}
+            </div>
+            <details class="message-explications">
+              <summary>Que veulent dire ces variables ?</summary>
+              <dl>
+                {% for v in c.champ.variables %}
+                  <dt>{{ v.jeton }}{% if v.nom in c.obligatoires %} <span class="etiquette">obligatoire</span>{% endif %}</dt>
+                  <dd>{{ v.explication }}</dd>
+                {% endfor %}
+              </dl>
+            </details>
+          {% endif %}
+          {% if assistant_actif %}
+            <details class="message-reformuler">
+              <summary>Demander à l'assistant de reformuler</summary>
+              <div class="message-styles">
+                {% for code_style, style in styles.items %}
+                  <button type="button" class="bouton"
+                          hx-post="{% url 'documents:message_reformuler' m.code %}"
+                          hx-vals='{"champ": "{{ c.champ.nom }}", "style": "{{ code_style }}"}'
+                          hx-target="#propositions-{{ c.id }}" hx-swap="outerHTML">{{ style.libelle }}</button>
+                {% endfor %}
+              </div>
+              <p class="aide">L'assistant travaille pendant que vous continuez. Sa proposition
+                s'affichera sous ce champ : rien n'est remplacé ni enregistré sans vous.</p>
+            </details>
+          {% endif %}
+          {% with zone=c.zone %}{% include "documents/_messages_propositions.html" %}{% endwith %}
+        </div>
+      {% endfor %}
+      {% include "documents/_messages_generaux.html" %}
+      <div class="messages-actions">
+        <button type="submit" class="bouton bouton-principal">Enregistrer</button>
+        <a class="bouton" href="{% url 'documents:message' m.code %}">Annuler mes changements</a>
+      </div>
+      <details class="messages-origine">
+        <summary>Revenir au texte d'origine…</summary>
+        <p>Les textes de ce message redeviennent ceux livrés avec le logiciel. Ils remplacent ce
+          qui est dans les champs ; rien n'est enregistré avant « Enregistrer ».</p>
+        <button type="submit" class="bouton" formaction="{% url 'documents:message_origine' m.code %}">Oui, remettre le texte d'origine</button>
+      </details>
+    </form>
+  </div>
+  {% include "documents/_messages_apercu.html" %}
+</div>

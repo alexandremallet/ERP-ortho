@@ -1,0 +1,3 @@
+{% include "documents/_messages_apercu.html" %}
+{% for c in champs %}{% include "documents/_messages_etat_champ.html" with oob=True %}{% endfor %}
+{% include "documents/_messages_generaux.html" with oob=True %}

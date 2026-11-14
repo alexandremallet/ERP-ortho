@@ -366,6 +366,36 @@ class ParametresMessagerie(models.Model):
         raise ValidationError("Les paramètres de la messagerie ne se suppriment pas.")
 
 
+# --- Modèles de messages (écran « Messages ») ---------------------------------------
+
+
+class MessageType(models.Model):
+    """Repère d'un modèle de message déclaré (``modeles_messages``) : l'objet auquel
+    l'assistant rattache ses propositions de reformulation, pour que l'écran « À
+    vérifier » sache les titrer et ouvrir le bon message. Aucun texte ici : les textes
+    vivent dans les paramètres de chaque application. Créé à la première demande."""
+
+    code = models.CharField("code du message", max_length=80, unique=True)
+    cree_le = models.DateTimeField(default=horloge.maintenant)
+
+    objects = SansSuppressionQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "modèle de message"
+        verbose_name_plural = "modèles de messages"
+
+    def __str__(self):
+        return f"Message {self.code}"
+
+    @classmethod
+    def pour(cls, code: str) -> "MessageType":
+        objet, _ = cls.objects.get_or_create(code=code)
+        return objet
+
+    def delete(self, *args, **kwargs):
+        raise SuppressionInterdite("Un repère de message ne se supprime pas.")
+
+
 @receiver(m2m_changed, sender=Envoi.pieces.through, dispatch_uid="documents.pieces_figees")
 def _pieces_figees(sender, instance, action, reverse, pk_set, **kwargs):
     """Les pièces jointes d'un envoi confirmé ne changent plus, dans un sens comme dans l'autre."""

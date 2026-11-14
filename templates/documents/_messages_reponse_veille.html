@@ -1,0 +1,2 @@
+{% include "documents/_messages_veille.html" %}
+{% for c in champs %}{% with zone=c.zone %}{% include "documents/_messages_propositions.html" with oob=True %}{% endwith %}{% endfor %}

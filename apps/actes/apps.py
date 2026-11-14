@@ -57,3 +57,8 @@ class ActesConfig(AppConfig):
                     "formule_fin", "acces_direct_propose"),
             importants=("delai_attente_jours",),
         )
+
+        # Écran « Messages » (apps.documents) : textes modifiables avec aperçu en direct.
+        from . import messages_declares
+
+        messages_declares.declarer_messages()

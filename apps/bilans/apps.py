@@ -35,3 +35,8 @@ class BilansConfig(AppConfig):
         # Compétences de l'assistant : remplir le formulaire depuis les notes dictées,
         # proposer les textes de synthèse (décision D60).
         ia.brancher()
+
+        # Écran « Messages » (apps.documents) : textes modifiables avec aperçu en direct.
+        from . import messages_declares
+
+        messages_declares.declarer_messages()

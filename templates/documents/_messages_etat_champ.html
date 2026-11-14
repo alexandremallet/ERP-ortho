@@ -1,0 +1,5 @@
+<div class="message-etat{% if c.erreurs %} message-etat-erreur{% endif %}" id="etat-{{ c.id }}"{% if oob %} hx-swap-oob="true"{% endif %} aria-live="polite">
+  {% if c.erreurs %}<ul class="erreurs">{% for e in c.erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  {% if c.avertissements %}<ul class="message-avertissements">{% for a in c.avertissements %}<li>{{ a }}</li>{% endfor %}</ul>{% endif %}
+  {% if c.modifie and not c.erreurs %}<span class="etat">Modifié, pas encore enregistré</span>{% endif %}
+</div>

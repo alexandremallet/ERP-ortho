@@ -1,0 +1,4 @@
+{# Seule zone de la page qui écoute « assistant-change » (docs/ARCHITECTURE.md) : elle redemande les propositions de chaque champ, rendues hors bande. Tant que l'assistant travaille, elle se redemande toutes les 4 s. #}<div id="messages-veille" hidden
+     hx-post="{% url 'documents:message_propositions' m.code %}" hx-include="#form-message"
+     hx-trigger="assistant-change from:body delay:400ms{% if attente %}, load delay:4s{% endif %}"
+     hx-swap="outerHTML"></div>

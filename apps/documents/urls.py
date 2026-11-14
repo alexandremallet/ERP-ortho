@@ -1,7 +1,7 @@
 """URL de l'application documents (montées sous /envois/)."""
 from django.urls import path
 
-from . import views
+from . import views, vues_messages
 
 app_name = "documents"
 
@@ -19,4 +19,19 @@ urlpatterns = [
     path("messagerie/essai/", views.preparer_essai, name="preparer_essai"),
     path("messagerie/essai/<int:pk>/", views.essai, name="essai"),
     path("messagerie/essai/<int:pk>/confirmer/", views.confirmer_essai, name="confirmer_essai"),
+    # Écran « Messages » : modèles de messages, aperçu en direct, aide de l'assistant.
+    path("messages/", vues_messages.liste, name="messages"),
+    path("messages/<str:code>/", vues_messages.message, name="message"),
+    path("messages/<str:code>/apercu/", vues_messages.apercu, name="message_apercu"),
+    path("messages/<str:code>/enregistrer/", vues_messages.enregistrer,
+         name="message_enregistrer"),
+    path("messages/<str:code>/origine/", vues_messages.origine, name="message_origine"),
+    path("messages/<str:code>/reformuler/", vues_messages.reformuler,
+         name="message_reformuler"),
+    path("messages/<str:code>/propositions/", vues_messages.propositions,
+         name="message_propositions"),
+    path("messages/<str:code>/propositions/<int:pk>/utiliser/", vues_messages.utiliser,
+         name="message_utiliser"),
+    path("messages/<str:code>/propositions/<int:pk>/ignorer/", vues_messages.ignorer,
+         name="message_ignorer"),
 ]

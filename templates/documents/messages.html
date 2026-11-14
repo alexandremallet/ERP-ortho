@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% load static %}
+{% block titre %}Messages{% endblock %}
+{% block contenu %}
+  <link rel="stylesheet" href="{% static 'css/documents.css' %}">
+  <script src="{% static 'js/documents.js' %}" defer></script>
+  <div class="messages-ecran">
+    <div class="messages-tete">
+      <h1>Messages</h1>
+      <p class="aide">Les textes des e-mails et des courriers que le logiciel prépare. Modifiez un
+        texte : l'aperçu se met à jour avec un exemple inventé. Cet écran n'envoie rien ; vos
+        changements servent aux prochains envois, une fois enregistrés.
+        <a href="{% url 'documents:envois' %}">Journal des envois</a> ·
+        <a href="{% url 'documents:messagerie' %}">Réglage des e-mails</a></p>
+    </div>
+    {% if not m %}
+      <p class="vide">Aucun message n'est déclaré.</p>
+    {% else %}
+      <div class="messages-grille">
+        <nav class="messages-liste" aria-label="Liste des messages">
+          <details class="messages-liste-repliable" open data-replier-en-portrait>
+            <summary>Choisir un message <span class="messages-courant">— {{ m.libelle }}</span></summary>
+            {% for groupe, liste in groupes %}
+              <h2>{{ groupe }}</h2>
+              <ul>
+                {% for x in liste %}
+                  <li><a class="messages-lien" href="{% url 'documents:message' x.code %}"{% if x.code == m.code %} aria-current="page"{% endif %}>{{ x.libelle }}</a></li>
+                {% endfor %}
+              </ul>
+            {% endfor %}
+          </details>
+        </nav>
+        {% include "documents/_messages_editeur.html" %}
+      </div>
+      {% include "documents/_messages_veille.html" %}
+    {% endif %}
+  </div>
+{% endblock %}

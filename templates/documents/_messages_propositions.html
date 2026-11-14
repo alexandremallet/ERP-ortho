@@ -1,0 +1,33 @@
+<div class="message-propositions" id="propositions-{{ zone.id }}"{% if oob %} hx-swap-oob="true"{% endif %} aria-live="polite">
+  {% if zone.note %}<p class="message message-info">{{ zone.note }}</p>{% endif %}
+  {% for style in zone.en_cours %}
+    <p class="message-attente">L'assistant prépare une version « {{ style }} »… Cela peut prendre une
+      à deux minutes : vous pouvez continuer, elle s'affichera ici.</p>
+  {% endfor %}
+  {% if zone.echec %}<p class="message message-warning">« {{ zone.echec.style }} » : {{ zone.echec.message }}</p>{% endif %}
+  {% for x in zone.propositions %}
+    <article class="message-proposition" aria-label="Proposition de l'assistant : {{ x.style }}">
+      <h3>Proposition de l'assistant : {{ x.style }}</h3>
+      <pre class="apercu-corps">{{ x.texte }}</pre>
+      <details class="message-proposition-apercu">
+        <summary>Voir l'aperçu avec ce texte</summary>
+        {% if x.apercu %}
+          {% if x.apercu.objet %}<p class="apercu-objet"><span class="apercu-etiquette">Objet</span> {{ x.apercu.objet }}</p>{% endif %}
+          <pre class="apercu-corps">{{ x.apercu.corps }}</pre>
+        {% else %}
+          <p class="message message-error">{{ x.explication }}</p>
+        {% endif %}
+      </details>
+      <div class="messages-actions">
+        <button type="button" class="bouton bouton-principal"
+                hx-post="{% url 'documents:message_utiliser' m.code x.p.pk %}"
+                hx-target="#editeur" hx-swap="outerHTML">Utiliser ce texte</button>
+        <button type="button" class="bouton"
+                hx-post="{% url 'documents:message_ignorer' m.code x.p.pk %}"
+                hx-target="#propositions-{{ zone.id }}" hx-swap="outerHTML">Ignorer</button>
+      </div>
+      <p class="aide">« Utiliser ce texte » le place dans le champ sans l'enregistrer : relisez,
+        puis touchez « Enregistrer ».</p>
+    </article>
+  {% endfor %}
+</div>

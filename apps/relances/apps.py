@@ -46,3 +46,8 @@ class RelancesConfig(AppConfig):
         # Décision du 14/11/2026 : relance due pour un destinataire sans e-mail ni
         # portable → tâche « Trouver le téléphone ou l'e-mail de … » (une par personne).
         coordonnees.enregistrer_regle_relance(services.relance_sans_moyen_de_contact)
+
+        # Écran « Messages » (apps.documents) : textes modifiables avec aperçu en direct.
+        from . import messages_declares
+
+        messages_declares.declarer_messages()

@@ -1,0 +1,5 @@
+<div id="messages-generaux" class="messages-generaux"{% if oob %} hx-swap-oob="true"{% endif %} aria-live="polite">
+  {% if erreurs_generales %}<ul class="erreurs">{% for e in erreurs_generales %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  {% if avertissements_generaux %}<ul class="message-avertissements">{% for a in avertissements_generaux %}<li>{{ a }}</li>{% endfor %}</ul>{% endif %}
+  <p class="messages-etat-enregistrement">{% if modifie %}<strong>Modifications pas encore enregistrées.</strong>{% else %}Textes identiques à ceux enregistrés.{% endif %}</p>
+</div>

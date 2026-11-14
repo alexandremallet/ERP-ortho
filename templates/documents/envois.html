@@ -4,6 +4,8 @@
 {% block contenu %}
   <link rel="stylesheet" href="{% static 'css/documents.css' %}">
   <h1>Envois</h1>
+  <p class="aide">Les textes de ces e-mails et courriers se modifient dans l'écran
+    <a href="{% url 'documents:messages' %}">Messages</a>, avec un aperçu.</p>
   {% if simulation_email %}
     <p class="bandeau-simulation" role="status"><strong>SIMULATION : aucun message ne quitte le poste.</strong>
       <a href="{% url 'documents:messagerie' %}">Réglages de la messagerie</a></p>

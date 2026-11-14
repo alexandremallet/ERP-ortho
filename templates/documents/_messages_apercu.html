@@ -1,0 +1,20 @@
+<section id="apercu" class="messages-apercu" aria-labelledby="apercu-titre">
+  <h2 id="apercu-titre">Aperçu</h2>
+  <p class="aide">Exemple inventé{% if m.exemple %} : {{ m.exemple }}{% endif %}. Rien n'est envoyé d'ici.</p>
+  <div aria-live="polite">
+    {% if apercu %}
+      {% if apercu.objet %}<p class="apercu-objet"><span class="apercu-etiquette">Objet</span> {{ apercu.objet }}</p>{% endif %}
+      <pre class="apercu-corps">{{ apercu.corps }}</pre>
+      {% if apercu.pieces %}<p class="aide">Joint : {{ apercu.pieces|join:", " }}.</p>{% endif %}
+      {% for r in apercu.remarques %}<p class="aide">{{ r }}</p>{% endfor %}
+      {% if apercu.lettre_html %}
+        <details class="apercu-lettre">
+          <summary>Voir la lettre imprimée</summary>
+          <iframe sandbox title="Lettre imprimée (exemple inventé)" srcdoc="{{ apercu.lettre_html }}"></iframe>
+        </details>
+      {% endif %}
+    {% else %}
+      <p class="message message-error">{{ explication_apercu }}</p>
+    {% endif %}
+  </div>
+</section>

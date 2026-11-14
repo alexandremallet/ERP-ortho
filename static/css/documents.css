@@ -31,3 +31,110 @@
 .apercu dd { margin: 0 0 4px; }
 .apercu pre.corps { white-space: pre-wrap; font: inherit; margin: 0; padding: 8px;
   background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }
+
+/* --- Écran « Messages » : liste, texte, aperçu ------------------------------------------- */
+/* Paysage : trois colonnes (liste, texte, aperçu) quand la zone de travail est large ;
+   liste repliable au-dessus sinon. Portrait : liste repliable, texte puis aperçu. */
+
+.detail > .messages-ecran { max-width: none; }
+.messages-ecran { container-type: inline-size; }
+.messages-tete h1 { margin-bottom: 4px; }
+.messages-tete .aide { margin: 0 0 var(--espace); }
+
+.messages-grille { display: grid; grid-template-columns: 210px minmax(0, 1fr);
+  gap: var(--espace); align-items: start; }
+.messages-editeur { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--espace); align-items: start; min-width: 0; }
+.messages-colonne-texte { min-width: 0; }
+
+.messages-liste { min-width: 0; }
+.messages-liste-repliable { border: 1px solid var(--bord); border-radius: var(--rayon-carte, var(--rayon));
+  background: var(--surface); padding: 4px 10px 10px; }
+.messages-liste-repliable > summary { display: flex; align-items: center; min-height: var(--cible);
+  font-weight: 650; cursor: pointer; }
+.messages-courant { display: none; margin-left: 6px; font-weight: 500; color: var(--texte-doux);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.messages-liste h2 { margin: 12px 0 4px; font-size: 0.8rem; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--texte-doux); }
+.messages-liste ul { list-style: none; margin: 0; padding: 0; }
+.messages-lien { display: flex; align-items: center; min-height: var(--cible); padding: 4px 10px;
+  border-radius: var(--rayon); color: var(--texte); text-decoration: none; line-height: 1.25; }
+.messages-lien[aria-current="page"] { background: var(--accent-pale); color: var(--accent-fonce, var(--accent));
+  font-weight: 650; box-shadow: inset 4px 0 0 var(--accent); }
+
+.messages-entete h2 { margin: 0 0 4px; }
+.messages-groupe { margin: 0; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--texte-doux); }
+.messages-entete .aide { margin: 0 0 var(--espace); }
+
+.message-champ { margin-bottom: calc(var(--espace) * 1.4); padding-bottom: var(--espace);
+  border-bottom: 1px solid var(--bord); }
+.message-champ textarea, .message-champ input[type="text"] { display: block; width: 100%;
+  box-sizing: border-box; font: inherit; line-height: 1.45; }
+.message-champ textarea { resize: vertical; }
+.message-champ:has(.message-etat-erreur) textarea,
+.message-champ:has(.message-etat-erreur) input[type="text"] { border: 2px solid var(--erreur);
+  background-color: var(--erreur-pale); }
+.message-etat { min-height: 1.2em; margin-top: 4px; }
+.message-etat .etat { font-size: 0.85rem; color: var(--attention); font-weight: 600; }
+.message-avertissements { margin: 4px 0 0; padding: 8px 12px 8px 28px; font-size: 0.9rem;
+  border-left: 5px solid var(--attention); border-radius: var(--rayon);
+  background: var(--attention-pale); color: var(--texte); }
+
+.message-variables { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.bouton-variable { padding: 4px 10px; font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.85rem; font-weight: 600; }
+.variable-obligatoire { border-color: var(--accent); }
+.message-explications, .message-reformuler, .messages-origine, .message-proposition-apercu,
+.apercu-lettre { margin-top: 6px; }
+.message-explications > summary, .message-reformuler > summary, .messages-origine > summary,
+.message-proposition-apercu > summary, .apercu-lettre > summary {
+  display: inline-flex; align-items: center; min-height: var(--cible); cursor: pointer;
+  color: var(--accent-fonce, var(--accent)); font-weight: 600; }
+.message-explications dl { margin: 4px 0 0; font-size: 0.9rem; }
+.message-explications dt { font-family: ui-monospace, Consolas, monospace; font-weight: 600; margin-top: 4px; }
+.message-explications dd { margin: 0 0 2px 12px; color: var(--texte-doux); }
+.message-styles { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.message-propositions:empty { display: none; }
+.message-attente { margin: 8px 0 0; padding: 8px 12px; border-radius: var(--rayon);
+  background: var(--accent-pale); border-left: 5px solid var(--accent); }
+.message-proposition { margin-top: 10px; padding: 10px 12px; border: 1.5px solid var(--accent);
+  border-radius: var(--rayon-carte, var(--rayon)); background: var(--surface); }
+.message-proposition h3 { margin: 0 0 6px; font-size: 1rem; }
+
+.messages-generaux { margin: var(--espace) 0; }
+.messages-etat-enregistrement { margin: 4px 0 0; color: var(--texte-doux); }
+.messages-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; }
+.messages-actions .bouton { display: inline-flex; align-items: center; text-decoration: none; }
+.messages-origine p { margin: 4px 0 8px; }
+
+.messages-apercu { position: sticky; top: 0; min-width: 0; padding: 12px 16px 16px;
+  border: 1px solid var(--bord); border-radius: var(--rayon-carte, var(--rayon));
+  background: var(--surface); box-shadow: var(--ombre); }
+.messages-apercu h2 { margin: 0 0 2px; }
+.messages-apercu .aide { margin: 0 0 10px; }
+.apercu-objet { margin: 0 0 8px; overflow-wrap: anywhere; }
+.apercu-etiquette { display: inline-block; margin-right: 6px; padding: 0 8px; border-radius: var(--rayon);
+  background: var(--gris-important); font-size: 0.8rem; font-weight: 650; }
+.apercu-corps { margin: 0; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: inherit; line-height: 1.5; background: var(--champ-fond); color: var(--texte);
+  border: 1px solid var(--bord); border-radius: var(--rayon); }
+.apercu-lettre iframe { display: block; width: 100%; height: 520px; margin-top: 6px;
+  border: 1px solid var(--bord); border-radius: var(--rayon); background: #fff; }
+
+/* Zone de travail étroite (dossiers ouverts) : la liste passe au-dessus, repliable. */
+@container (max-width: 880px) {
+  .messages-grille { grid-template-columns: minmax(0, 1fr); }
+  .messages-courant { display: inline; }
+}
+@container (max-width: 620px) {
+  .messages-editeur { grid-template-columns: minmax(0, 1fr); }
+  .messages-apercu { position: static; }
+}
+/* Portrait (Surface tenue debout) : texte puis aperçu, l'un sous l'autre. */
+@media (max-width: 1023px) {
+  .messages-grille, .messages-editeur { grid-template-columns: minmax(0, 1fr); }
+  .messages-courant { display: inline; }
+  .messages-apercu { position: static; }
+}

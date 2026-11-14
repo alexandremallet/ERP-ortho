@@ -50,3 +50,8 @@ class OrdonnancesConfig(AppConfig):
         from .ia import COMPETENCE
 
         enregistrer(COMPETENCE)
+
+        # Écran « Messages » (apps.documents) : textes modifiables avec aperçu en direct.
+        from . import messages_declares
+
+        messages_declares.declarer_messages()

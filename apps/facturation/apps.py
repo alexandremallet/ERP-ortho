@@ -33,3 +33,8 @@ class FacturationConfig(AppConfig):
         from .historique import factures_du_patient
 
         enregistrer_historique(factures_du_patient)
+
+        # Écran « Messages » (apps.documents) : textes modifiables avec aperçu en direct.
+        from . import messages_declares
+
+        messages_declares.declarer_messages()
