@@ -13,6 +13,7 @@ from apps.documents import envois as service_envois
 from apps.documents.models import CanalEnvoi, Envoi, StatutEnvoi
 from apps.referentiels.models import Canal, TypeContact
 from apps.socle.models import Journal, Tache
+from apps.actes.reglages import regler_acces_direct
 
 pytestmark = pytest.mark.django_db
 
@@ -214,6 +215,7 @@ def test_envoi_parti_hors_ligne_rattrape(finalise, utilisateur, monkeypatch):
 def test_acces_direct_clot_la_tache_crbo_au_medecin_traitant(lieu, creer_patient, creer_acte,
                                                               creer_contact, utilisateur,
                                                               faux_pdf, cabinet):
+    regler_acces_direct(True)
     traitant = creer_contact(apicrypt=True)
     autre = creer_contact(apicrypt=True)
     patient = creer_patient(lieu, medecin_traitant=traitant)

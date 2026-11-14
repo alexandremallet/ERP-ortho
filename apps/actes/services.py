@@ -18,6 +18,7 @@ from regles import deplacement as regles_deplacement
 from regles import tarifs as regles_tarifs
 from regles.argent import ZERO
 
+from . import reglages
 from .models import (
     CHAMPS_CALCULES,
     Acte,
@@ -333,6 +334,21 @@ def _exiger_entite(acte: Acte) -> None:
                               code=CODE_ENTITE_A_CHOISIR)
 
 
+def _exiger_acces_direct_ouvert(acte: Acte) -> None:
+    """Décision du 14/11/2026 (« pas d'accès direct ») : réglage désactivé, un acte ne peut
+    ni être créé en accès direct ni y passer. Un acte DÉJÀ enregistré en accès direct
+    reste modifiable tel quel (pièces, réalisation…) : on ne réécrit pas l'historique."""
+    if acte.base_prise_en_charge != BasePriseEnCharge.ACCES_DIRECT:
+        return
+    if reglages.acces_direct_ouvert():
+        return
+    if acte.pk is not None and Acte.objects.filter(
+            pk=acte.pk, base_prise_en_charge=BasePriseEnCharge.ACCES_DIRECT).exists():
+        return
+    raise ValidationError(reglages.MESSAGE_ACCES_DIRECT_FERME,
+                          code=reglages.CODE_ACCES_DIRECT_FERME)
+
+
 def _prochain_rang(visite: Visite) -> int:
     rang = Acte.objects.filter(visite=visite).aggregate(m=Max("ordre_saisie"))["m"]
     return (rang or 0) + 1
@@ -353,6 +369,10 @@ def enregistrer_acte(acte: Acte) -> Acte:
     porte plusieurs entités de facturation est refusé tant que le patient n'est rattaché
     à aucune : ``ValidationError`` de code ``CODE_ENTITE_A_CHOISIR``.
 
+    Décision du 14/11/2026 (« pas d'accès direct ») : réglage « Proposer l'accès direct »
+    désactivé, un nouvel acte en accès direct (ou un acte qui y passe) est refusé :
+    ``ValidationError`` de code ``reglages.CODE_ACCES_DIRECT_FERME``.
+
     Décision D11 : un acte coché « Facturer le déplacement sur ce patient » décoche les
     autres actes non figés de sa visite. Un acte qui change de visite perd sa case.
     """
@@ -363,6 +383,7 @@ def enregistrer_acte(acte: Acte) -> Acte:
             pk=acte.pk, fige_le__isnull=False
         ).exists():
             raise ValidationError(MESSAGE_ACTE_FIGE, code=CODE_ACTE_FIGE)
+        _exiger_acces_direct_ouvert(acte)
         ancienne_visite = None
         if acte.visite_id is None:
             # DÉCISION PROVISOIRE : sans visite précisée, le lieu de l'acte est le lieu

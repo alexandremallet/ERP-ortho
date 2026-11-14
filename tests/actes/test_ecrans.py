@@ -17,6 +17,7 @@ from apps.actes.models import (
     Visite,
     ZoneALDOrdonnance,
 )
+from apps.actes.reglages import regler_acces_direct
 from apps.referentiels.models import ALD, Contact, TypeContact
 from apps.socle import avertissements
 from apps.socle.models import Journal
@@ -92,10 +93,11 @@ def test_toutes_les_pages_exigent_une_session(client, utilisateur, creer_acte,  
     # Toute URL de l'application est vérifiée ici ou, pour le module « Demandes », dans
     # test_ecrans_demandes.py : une URL ajoutée sans son contrôle de session fait échouer ce test.
     from tests.actes.test_ecrans_demandes import NOMS_URL_DEMANDES
+    from tests.actes.test_journee import NOMS_URL_JOURNEE
 
     noms = {motif.name for motif in urls_actes.urlpatterns}
-    assert NOMS_URL_DEMANDES <= noms
-    assert len(adresses) == len(noms - NOMS_URL_DEMANDES)
+    assert NOMS_URL_DEMANDES <= noms and NOMS_URL_JOURNEE <= noms
+    assert len(adresses) == len(noms - NOMS_URL_DEMANDES - NOMS_URL_JOURNEE)
     for methode, url in adresses:
         reponse = getattr(client, methode)(url)
         assert reponse.status_code == 302, url
@@ -208,7 +210,9 @@ def test_modification_en_ligne_vers_le_circuit_d(connecte, creer_lieu, creer_pat
 def test_chaque_acte_garde_ses_choix_sur_la_meme_page(connecte, creer_acte,  # noqa: F811
                                                       creer_patient, lieu):
     # Hors de tout <form>, des boutons radio de même nom formeraient un seul groupe :
-    # chaque acte doit avoir ses propres noms de champ.
+    # chaque acte doit avoir ses propres noms de champ. Réglage « accès direct » activé :
+    # la base de prise en charge s'affiche alors en boutons radio, eux aussi indépendants.
+    regler_acces_direct(True)
     actes = [creer_acte(creer_patient(lieu)) for _ in range(3)]
     page = connecte.get(reverse("actes:visite", args=[actes[0].visite_id])).content.decode()
     for acte in actes:
@@ -271,6 +275,7 @@ def test_champ_inconnu_404(connecte, creer_acte, creer_patient, lieu):  # noqa: 
 
 def test_base_acces_direct_affiche_la_question_ald(connecte, creer_acte, creer_patient,  # noqa: F811
                                                     lieu):
+    regler_acces_direct(True)  # réglage activé : comportement d'avant la décision du 14/11
     acte = creer_acte(creer_patient(lieu, ald=ALD.OUI))
     html = _champ(connecte, acte, "base_prise_en_charge", "acces_direct").content.decode()
     groupe = re.search(rf'<div[^>]*id="acte-{acte.pk}-groupe-acces-direct"[^>]*>', html).group(0)

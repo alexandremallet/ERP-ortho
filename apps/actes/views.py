@@ -124,7 +124,14 @@ def _page_visites(request, form_visite, status=200):
 
 @require_GET
 def visites(request):
-    return _page_visites(request, f.NouvelleVisiteForm(initial={"date": horloge.aujourdhui()}))
+    """``?jour=AAAA-MM-JJ`` (lien « Créer une visite » de « Ma journée ») pré-remplit la date."""
+    from datetime import date as _date
+
+    try:
+        jour = _date.fromisoformat(request.GET.get("jour") or "")
+    except ValueError:
+        jour = horloge.aujourdhui()
+    return _page_visites(request, f.NouvelleVisiteForm(initial={"date": jour}))
 
 
 @require_POST
@@ -1058,6 +1065,8 @@ def annuler_annonce(request, pk, envoi_pk):
 
 GROUPES_PARAMETRES_DEMANDES = (
     ("Demandes", ("delai_attente_jours", "motif_par_defaut")),
+    # Décision du 14/11/2026 : « pas d'accès direct » ; désactivé par défaut.
+    ("Actes", ("acces_direct_propose",)),
     ("E-mail d'annonce d'une visite", (
         "objet_annonce", "introduction_annonce", "ligne_patient", "piece_vitale",
         "piece_payeur", "piece_ordonnance", "piece_ordonnance_sans_intitule",

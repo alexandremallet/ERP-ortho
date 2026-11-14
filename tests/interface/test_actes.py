@@ -1,9 +1,11 @@
 """Actes dans un vrai navigateur : fiche visite (interrupteurs, fragments hors bande,
 porteur du déplacement et case « Facturer le déplacement (IK/IF) sur ce patient », boutons
 radio indépendants), ajout rapide et fenêtre de choix de l'entité de facturation (site EHPAD
-+ SMR), note de séance, demande de bilan avec dépôt d'ordonnance, « Choisir un jour »."""
++ SMR), note de séance, demande de bilan avec dépôt d'ordonnance, « Choisir un jour »,
+écran « Ma journée » (en fin de fichier)."""
 import re
 from datetime import date
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect
@@ -296,3 +298,135 @@ def test_choisir_un_jour_cree_la_visite(page, url):
         == set(cochees)
     expect(page.locator(".messages")).to_contain_text("Visite du 24/11/2026")
     attendre_htmx(page)
+
+
+# --- « Ma journée » (proposition acceptée le 14/11/2026) ------------------------------------------
+
+RACINE_SORTIES = Path(__file__).resolve().parents[2] / "sorties"
+
+def _cibles_trop_petites_journee(page) -> list[str]:
+    """Même mesure que tests/interface/tactile.py, limitée à l'écran « Ma journée »."""
+    from . import tactile
+
+    script = tactile._MESURE.replace("document.querySelectorAll(selecteur)",
+                                     "document.querySelector('#journee').querySelectorAll(selecteur)")
+    return page.evaluate(script, 44)
+
+
+def _journee_preparee():
+    """Une visite le 12/11/2026 aux Tilleuls Bleus, avec un patient planifié (demande)."""
+    from apps.actes import demandes as dem
+    from apps.actes.models import CanalDemande, Nomenclature, StatutDemande
+    from apps.referentiels.forms import entites_a_choisir
+    from apps.referentiels.models import Lieu, Patient
+
+    jour = date(2026, 11, 12)
+    bilan = Nomenclature.objects.filter(type="bilan", archive_le__isnull=True).order_by("code").first()
+
+    def libres(lieu):
+        return [p for p in Patient.objects.filter(lieu_de_vie=lieu, archive_le__isnull=True)
+                .exclude(demandes_bilan__statut__in=[StatutDemande.A_PLANIFIER,
+                                                     StatutDemande.PLANIFIEE])
+                .exclude(actes__date=jour).order_by("nom")
+                if not entites_a_choisir(p, lieu)]
+
+    def planifier(patient, lieu):
+        demande = dem.creer_demande(date=date(2026, 11, 9), canal=CanalDemande.TELEPHONE,
+                                    patient=patient, lieu=lieu, nomenclature_prevue=bilan)
+        return demande, dem.planifier([demande], jour, lieu)
+
+    lieu = Lieu.objects.get(nom_affichage=LIEU)
+    patient, *autres = libres(lieu)
+    demande, visite = planifier(patient, lieu)
+    for autre in autres[:2]:  # d'autres patients du même lieu, pour un écran réaliste
+        planifier(autre, lieu)
+    # Un second lieu le même jour, s'il y en a un : les lieux côte à côte en paysage.
+    for second in Lieu.objects.filter(archive_le__isnull=True).exclude(pk=lieu.pk).order_by("pk"):
+        candidats = libres(second)
+        if candidats:
+            planifier(candidats[0], second)
+            break
+    return visite, demande, patient
+
+
+@pytest.mark.parametrize("taille", [(1440, 960), (960, 1440)], ids=["paysage", "portrait"])
+def test_ma_journee_trois_interrupteurs_au_doigt(nouvelle_page, url, taille):
+    from apps.actes.models import Acte, Realisation
+    from apps.ordonnances import services as ordonnances
+
+    largeur, hauteur = taille
+    visite, demande, patient = _journee_preparee()
+    page = nouvelle_page(viewport={"width": largeur, "height": hauteur})
+    page.goto(url("/actes/journee/2026-11-12/"))
+    expect(page.locator("#journee h1")).to_contain_text("12 novembre 2026")
+    expect(page.locator(f"#visite-{visite.pk} h2")).to_have_text(LIEU)
+    # L'arborescence est repliée d'office sur cet écran.
+    expect(page.locator("#maitre-detail")).to_have_class(re.compile("arbre-replie"))
+
+    carte = page.locator(f"#carte-demande-{demande.pk}")
+    expect(carte.locator(".journee-nom")).to_have_text(patient.reference)
+    expect(carte.locator(".interrupteur-vitale")).to_be_disabled()
+
+    # « Bilan fait » : l'acte est créé par le service, la carte devient celle de l'acte.
+    with attendre_reponse(page, f"/actes/journee/demandes/{demande.pk}/bilan-fait/"):
+        carte.get_by_role("switch", name="Bilan fait").tap()
+    demande.refresh_from_db()
+    acte = demande.acte
+    assert acte is not None and acte.realisation == Realisation.REALISE
+    carte = page.locator(f"#carte-acte-{acte.pk}")
+    expect(carte.get_by_role("switch", name="Bilan fait")).to_have_attribute("aria-checked", "true")
+    expect(carte.locator(".journee-etat")).to_have_text("Enregistré ✓")
+    expect(page.locator(f"#resume-visite-{visite.pk}")).to_contain_text("bilan")
+
+    # « Carte Vitale lue » : coché, puis défait d'un second toucher.
+    vitale = carte.get_by_role("switch", name="Carte Vitale lue")
+    with attendre_reponse(page, f"/actes/journee/actes/{acte.pk}/carte-vitale/"):
+        vitale.tap()
+    expect(carte.get_by_role("switch", name="Carte Vitale lue")).to_have_attribute(
+        "aria-checked", "true")
+    assert Acte.objects.get(pk=acte.pk).carte_vitale is True
+    with attendre_reponse(page, f"/actes/journee/actes/{acte.pk}/carte-vitale/"):
+        carte.get_by_role("switch", name="Carte Vitale lue").tap()
+    expect(carte.get_by_role("switch", name="Carte Vitale lue")).to_have_attribute(
+        "aria-checked", "false")
+    assert Acte.objects.get(pk=acte.pk).carte_vitale is False
+    with attendre_reponse(page, f"/actes/journee/actes/{acte.pk}/carte-vitale/"):
+        carte.get_by_role("switch", name="Carte Vitale lue").tap()
+    assert Acte.objects.get(pk=acte.pk).carte_vitale is True
+
+    # « Bilan fait » défait puis refait.
+    with attendre_reponse(page, f"/actes/journee/actes/{acte.pk}/bilan-fait/"):
+        carte.get_by_role("switch", name="Bilan fait").tap()
+    assert Acte.objects.get(pk=acte.pk).realisation == Realisation.ANNULE
+    with attendre_reponse(page, f"/actes/journee/actes/{acte.pk}/bilan-fait/"):
+        carte.get_by_role("switch", name="Bilan fait").tap()
+    assert Acte.objects.get(pk=acte.pk).realisation == Realisation.REALISE
+
+    # Mesures au doigt : gros interrupteurs ≥ 64 px, toutes les cibles ≥ 44 px, pas de débord.
+    for nom in ("Carte Vitale lue", "Bilan fait"):
+        boite = carte.get_by_role("switch", name=nom).bounding_box()
+        assert boite["height"] >= 64, (nom, boite)
+    boite_ordo = carte.locator("a.interrupteur-ordonnance").bounding_box()
+    assert boite_ordo["height"] >= 64
+    if largeur < hauteur:  # portrait : toute la largeur de la carte
+        boite_carte = carte.bounding_box()
+        assert boite_ordo["width"] >= boite_carte["width"] - 2 * 20
+    assert _cibles_trop_petites_journee(page) == []
+    assert page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth") <= 0
+    assert page.evaluate(
+        "() => { const d = document.getElementById('detail'); return d.scrollWidth - d.clientWidth; }"
+    ) <= 0
+    RACINE_SORTIES.mkdir(exist_ok=True)
+    nom = "paysage" if largeur > hauteur else "portrait"
+    page.screenshot(path=str(RACINE_SORTIES / f"ma-journee-{nom}.png"), full_page=False)
+
+    # « Ordonnance photographiée » : ouvre la capture existante pour ce patient et cet acte.
+    with page.expect_navigation():
+        carte.locator("a.interrupteur-ordonnance").tap()
+    expect(page).to_have_url(re.compile(rf"/ordonnances/nouvelle/\?patient={patient.pk}&acte={acte.pk}$"))
+    ordonnance = ordonnances.importer_ordonnance(png_fictif(), nom="ordonnance-fictive.png",
+                                                 patient=patient, actes=[acte])
+    page.goto(url("/actes/journee/2026-11-12/"))
+    lien = page.locator(f"#carte-acte-{acte.pk} a.interrupteur-ordonnance")
+    expect(lien).to_have_attribute("data-coche", "oui")
+    expect(lien).to_have_attribute("href", f"/ordonnances/{ordonnance.pk}/")

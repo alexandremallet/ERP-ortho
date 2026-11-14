@@ -28,6 +28,7 @@ from apps.actes.services import (
     total_visite,
     visite_pour,
 )
+from apps.actes.reglages import regler_acces_direct
 from apps.referentiels.models import ALD, ModeFacturation
 from regles.circuits import ALDPatient, EtatBase, ModeFacturationLieu, ZoneALD
 
@@ -182,6 +183,8 @@ CAS_CIRCUITS = [
 def test_tableau_des_circuits_sans_deplacement(
     creer_acte, creer_patient, creer_lieu, mode, ald, champs, circuit, cpam, payeur, etablissement
 ):
+    if champs.get("base_prise_en_charge") == BasePriseEnCharge.ACCES_DIRECT:
+        regler_acces_direct(True)  # réglage activé : l'accès direct se comporte comme avant
     lieu = creer_lieu(mode=mode)
     # Un premier acte « à domicile » porte le déplacement de la visite : l'acte testé n'en a pas.
     ancre = creer_acte(creer_patient(lieu), mention_a_domicile=True)

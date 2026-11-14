@@ -12,6 +12,7 @@ from django.utils.formats import number_format
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 
+from ..forms import base_a_choisir as _base_a_choisir
 from ..forms import rendre_champ_acte, rendre_note, rendre_nouvelle_note
 from ..models import CircuitFacturation
 
@@ -32,6 +33,13 @@ def champ_note(note, etat=""):
 @register.simple_tag
 def champ_nouvelle_note(acte):
     return rendre_nouvelle_note(acte)
+
+
+@register.filter
+def base_a_choisir(acte):
+    """Le choix « Ordonnance / Accès direct » s'affiche-t-il pour cet acte ? (réglage
+    « Proposer l'accès direct », ou acte déjà enregistré en accès direct)."""
+    return _base_a_choisir(acte)
 
 
 @register.filter

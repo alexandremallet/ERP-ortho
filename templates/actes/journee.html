@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% load static %}
+{% comment %}« Ma journée » : la journée de visite, debout et au doigt (apps/actes/journee.py).
+   Aucune donnée clinique ; aucun planning imposé (l'agenda papier reste la référence).{% endcomment %}
+{% block titre %}Ma journée{% endblock %}
+{% block contenu %}
+  <link rel="stylesheet" href="{% static 'css/actes.css' %}">
+  <script src="{% static 'js/journee.js' %}" defer></script>
+  <div class="journee" id="journee" data-jour="{{ jour|date:'Y-m-d' }}">
+    <header class="journee-entete">
+      <h1>Ma journée <span class="date-visite">— {{ jour|date:"l j F Y" }}</span></h1>
+      <nav class="journee-jours" aria-label="Changer de jour">
+        <a class="bouton" href="{{ url_veille }}" rel="prev">← Jour précédent</a>
+        {% if not est_aujourdhui %}<a class="bouton bouton-principal" href="{{ url_aujourdhui }}">Aujourd'hui</a>{% endif %}
+        <a class="bouton" href="{{ url_lendemain }}" rel="next">Jour suivant →</a>
+      </nav>
+    </header>
+
+    {% if blocs %}
+      <div class="journee-visites">
+        {% for bloc in blocs %}
+          {% with visite=bloc.visite %}
+          <section class="journee-visite" id="visite-{{ visite.pk }}" aria-labelledby="visite-{{ visite.pk }}-titre">
+            <header class="journee-visite-entete">
+              <h2 id="visite-{{ visite.pk }}-titre">{{ visite.lieu }}</h2>
+              <p class="journee-distance">
+                {% if visite.lieu.km_aller_retour is not None %}{{ visite.lieu.km_aller_retour }} km aller-retour{% else %}<span class="a-renseigner">Distance inconnue</span>{% endif %}
+                <a class="lien-discret" href="{% url 'actes:visite' visite.pk %}">Ouvrir la visite</a>
+              </p>
+            </header>
+            <div class="journee-cartes">
+              {% for carte in bloc.cartes %}
+                {% include "actes/_journee_carte.html" %}
+              {% empty %}
+                <p class="vide">Personne sur la liste : ajoutez un patient ci-dessous.</p>
+              {% endfor %}
+            </div>
+            <details class="journee-ajout">
+              <summary class="bouton">+ Ajouter un patient à cette visite</summary>
+              <div class="champ">
+                <label class="libelle" for="journee-recherche-{{ visite.pk }}">Chercher un patient (ceux de {{ visite.lieu }} d'abord)</label>
+                <input type="search" id="journee-recherche-{{ visite.pk }}" name="q" autocomplete="off" placeholder="Nom ou prénom"
+                       hx-get="{% url 'actes:journee_patients' visite.pk %}" hx-trigger="input changed delay:250ms, search"
+                       hx-target="#journee-patients-{{ visite.pk }}" hx-swap="outerHTML">
+              </div>
+              {% with du_lieu=bloc.du_lieu autres=bloc.autres recherche=bloc.recherche %}
+                {% include "actes/_journee_patients.html" %}
+              {% endwith %}
+            </details>
+            {% include "actes/_journee_resume.html" with resume=bloc.resume %}
+          </section>
+          {% endwith %}
+        {% endfor %}
+      </div>
+    {% else %}
+      <section class="journee-vide">
+        <p>Aucune visite ce jour-là.</p>
+        <p class="aide">Une visite, c'est un lieu à une date. Créez-la pour noter les patients vus.</p>
+        <a class="bouton bouton-principal" href="{{ url_creer_visite }}">Créer une visite</a>
+      </section>
+    {% endif %}
+  </div>
+  {% include "referentiels/_zone_fenetre.html" %}
+  {% include "referentiels/_script_fenetre.html" %}
+{% endblock %}

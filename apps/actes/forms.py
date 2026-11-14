@@ -24,6 +24,7 @@ from .models import (
     TypeActe,
     TypeNomenclature,
 )
+from .reglages import MESSAGE_ACCES_DIRECT_FERME, acces_direct_propose
 
 # Champs saisis d'un acte, dans l'ordre de l'écran. ``date`` n'est éditable que sur la
 # fiche de l'acte (changer la date fait changer l'acte de visite).
@@ -166,8 +167,18 @@ def formulaire_champ(acte: Acte, nom: str, data=None) -> forms.ModelForm:
         champ_form.empty_label = "— à renseigner —"
     elif nom == "nomenclature":
         champ_form.queryset = nomenclatures_possibles(acte.nomenclature_id)
+    elif nom == "base_prise_en_charge" and not base_a_choisir(acte):
+        # Décision du 14/11/2026 (« pas d'accès direct ») : seul « Ordonnance » est proposé.
+        champ_form.choices = [(BasePriseEnCharge.ORDONNANCE, BasePriseEnCharge.ORDONNANCE.label)]
+        champ_form.error_messages["invalid_choice"] = MESSAGE_ACCES_DIRECT_FERME
     champ_form.label = LIBELLES.get(nom, champ_form.label)
     return form
+
+
+def base_a_choisir(acte: Acte) -> bool:
+    """Vrai si la base de prise en charge se choisit à l'écran : réglage « Proposer l'accès
+    direct » activé, ou acte déjà enregistré en accès direct (il reste lisible tel quel)."""
+    return acte.base_prise_en_charge == BasePriseEnCharge.ACCES_DIRECT or acces_direct_propose()
 
 
 def _vide_important(acte: Acte, nom: str) -> bool:

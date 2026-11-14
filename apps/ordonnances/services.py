@@ -23,6 +23,7 @@ from django.db import transaction
 from django.urls import reverse
 
 from apps.actes import services as services_actes
+from apps.actes.reglages import acces_direct_propose
 from apps.actes.models import (
     Acte,
     BasePriseEnCharge,
@@ -453,18 +454,21 @@ def synchroniser_taches_acte(acte: Acte) -> None:
             url_cible=(reverse("ordonnances:fiche", args=[ordonnance_attente.pk])
                        if ordonnance_attente is not None else ""),
         )
-    _ouvrir_ou_clore(
-        realise and acces_direct, Tache.Type.CRBO,
-        f"Accès direct : envoyer le bilan et le CRBO au médecin traitant ({designation})",
-        cle_tache_crbo(acte.pk), acte,
-        statut_cloture=Tache.Statut.ANNULEE, rouvrir_si=Tache.Statut.ANNULEE,
-    )
-    _ouvrir_ou_clore(
-        realise and acces_direct, Tache.Type.DMP,
-        f"Accès direct : verser le bilan et le CRBO au DMP ({designation})",
-        cle_tache_dmp(acte.pk), acte,
-        statut_cloture=Tache.Statut.ANNULEE, rouvrir_si=Tache.Statut.ANNULEE,
-    )
+    # Décision D69 : sans accès direct proposé, aucune nouvelle tâche ; celles d'anciens
+    # actes en accès direct restent telles quelles (on ne réécrit pas l'historique).
+    if acces_direct_propose() or not acces_direct:
+        _ouvrir_ou_clore(
+            realise and acces_direct, Tache.Type.CRBO,
+            f"Accès direct : envoyer le bilan et le CRBO au médecin traitant ({designation})",
+            cle_tache_crbo(acte.pk), acte,
+            statut_cloture=Tache.Statut.ANNULEE, rouvrir_si=Tache.Statut.ANNULEE,
+        )
+        _ouvrir_ou_clore(
+            realise and acces_direct, Tache.Type.DMP,
+            f"Accès direct : verser le bilan et le CRBO au DMP ({designation})",
+            cle_tache_dmp(acte.pk), acte,
+            statut_cloture=Tache.Statut.ANNULEE, rouvrir_si=Tache.Statut.ANNULEE,
+        )
 
 
 # --- En attente de la décision de la CPAM (brief §6.3 « Point de vigilance sur la date »,

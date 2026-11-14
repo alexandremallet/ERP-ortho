@@ -253,3 +253,93 @@ form.en-ligne { margin: 0; display: inline-flex; }
 .acte-pieces.acte-deplacement { grid-template-columns: 1fr; }
 .acte-deplacement-info .avertissement { margin: 0 0 8px; }
 .porteur-deplacement .discret { display: block; font-weight: 400; }
+
+/* ===========================================================================================
+   « Ma journée » : la journée de visite, debout et au doigt.
+   Paysage 1440 × 960 : les lieux côte à côte ; portrait 960 × 1440 : une seule colonne.
+   Interrupteurs d'au moins 64 px de haut, toute la largeur de la carte.
+   ========================================================================================= */
+
+.entete-visites { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px var(--espace); }
+.entete-visites h1 { margin: 0; }
+.bouton-ma-journee { min-height: 56px; padding: 0 28px; font-size: 1.1rem; }
+
+.journee { max-width: 100%; overflow-x: hidden; }
+.journee-entete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px var(--espace); margin-bottom: var(--espace); }
+.journee-entete h1 { margin: 0; }
+.journee-jours { display: flex; flex-wrap: wrap; gap: 8px; }
+.journee-jours .bouton { min-height: 52px; }
+
+.journee-visites { display: grid; gap: calc(var(--espace) * 1.5);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; }
+.journee-visite { min-width: 0; background: var(--surface-2); border: 1px solid var(--bord);
+  border-radius: var(--rayon-carte); padding: var(--espace); }
+.journee-visite-entete h2 { margin: 0; font-size: 1.3rem; }
+.journee-distance { margin: 4px 0 var(--espace); color: var(--texte-doux); }
+.journee-cartes { display: grid; gap: var(--espace); }
+
+.journee-carte { min-width: 0; background: var(--surface); border: 1px solid var(--bord);
+  border-radius: var(--rayon); padding: var(--espace); transition: border-color 0.3s; }
+.journee-carte.carte-ok { border-color: var(--ok); }
+.journee-carte.carte-erreur { border-color: var(--erreur); }
+.journee-carte.carte-figee { border-style: dashed; }
+.journee-carte-titre { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  margin-bottom: 10px; }
+.journee-nom { margin: 0; flex: 1 1 100%; font-size: 1.5rem; font-weight: 700; overflow-wrap: anywhere; }
+
+.interrupteurs { display: grid; gap: 10px; }
+.interrupteur-form { margin: 0; }
+.interrupteur { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px;
+  padding: 8px 16px; border: 2px solid var(--bord-fort); border-radius: var(--rayon);
+  background: var(--bouton-fond); color: var(--texte); font: inherit; font-size: 1.15rem;
+  font-weight: 650; text-align: left; text-decoration: none; cursor: pointer;
+  justify-content: flex-start;
+  -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+.interrupteur:active:not([disabled]) { transform: scale(0.99); }
+.interrupteur:focus-visible { outline: 3px solid var(--anneau); outline-offset: 2px; }
+.interrupteur-coche { flex: none; width: 34px; height: 34px; border-radius: 10px;
+  border: 2px solid var(--bord-fort); background: var(--champ-fond); position: relative; }
+.interrupteur.est-coche { background: var(--ok-pale); border-color: var(--ok); }
+.interrupteur.est-coche .interrupteur-coche { background: var(--ok); border-color: var(--ok); }
+.interrupteur.est-coche .interrupteur-coche::after { content: ""; position: absolute; left: 10px; top: 3px;
+  width: 9px; height: 18px; border: solid var(--sur-couleur); border-width: 0 4px 4px 0;
+  transform: rotate(45deg); }
+.interrupteur[disabled], .interrupteur[aria-disabled="true"] { opacity: 0.6; cursor: not-allowed; }
+.interrupteur-libelle { display: flex; flex-direction: column; min-width: 0; }
+.interrupteur-sous { font-size: 0.85rem; font-weight: 400; color: var(--texte-doux); }
+.interrupteur-aide { margin: -4px 0 0 4px; }
+.interrupteur-petit { min-height: 48px; font-size: 1rem; font-weight: 600; }
+.interrupteur-petit .interrupteur-coche { width: 26px; height: 26px; border-radius: 8px; }
+.interrupteur-petit.est-coche .interrupteur-coche::after { left: 7px; top: 2px; width: 7px; height: 14px; }
+.interrupteur.est-sans-objet { opacity: 0.75; }
+
+.journee-secondaire { display: grid; gap: 8px; margin-top: 12px; padding-top: 12px;
+  border-top: 1px solid var(--bord); }
+.journee-liens { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+.journee-liens .bouton { min-height: var(--cible); }
+.journee-etat { min-height: 1.2em; margin: 8px 0 0; font-size: 0.9rem; color: var(--texte-doux); }
+.carte-ok .journee-etat { color: var(--ok); font-weight: 600; }
+.carte-erreur .journee-etat { color: var(--erreur); font-weight: 600; }
+.journee-carte:has(.htmx-request) .journee-etat::after { content: "Enregistrement…"; }
+.journee-message { margin: 4px 0 0; }
+
+.journee-ajout { margin-top: var(--espace); }
+.journee-ajout > summary { display: flex; align-items: center; justify-content: center;
+  min-height: 56px; width: 100%; box-sizing: border-box; cursor: pointer; list-style: none; }
+.journee-ajout > summary::-webkit-details-marker { display: none; }
+.journee-ajout[open] > summary { margin-bottom: 10px; }
+.journee-liste-patients { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.journee-liste-patients form { margin: 0; }
+.bouton-patient { width: 100%; min-height: 52px; justify-content: flex-start; text-align: left; }
+.bouton-patient .discret { margin-left: 8px; }
+.journee-resume { margin: var(--espace) 0 0; padding: 10px 14px; border-radius: var(--rayon);
+  background: var(--surface-3); font-weight: 600; }
+.journee-vide { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte);
+  padding: calc(var(--espace) * 2); text-align: center; }
+.journee-vide .bouton { min-height: 56px; padding: 0 28px; }
+
+@media (max-width: 1023px) {
+  .journee-visites { grid-template-columns: minmax(0, 1fr); }
+}

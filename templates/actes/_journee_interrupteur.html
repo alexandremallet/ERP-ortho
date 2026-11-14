@@ -1,0 +1,23 @@
+{% comment %}Gros interrupteur de « Ma journée ». Paramètres : carte, action (URL ; vide = inactif),
+   coche, libelle, nom (classe), aide (texte sous l'interrupteur, facultatif), petit (facultatif).
+   La valeur voulue est envoyée (1 ou 0) : un geste répété ne change rien.{% endcomment %}
+{% if action %}
+  <form class="interrupteur-form" method="post" action="{{ action }}" hx-post="{{ action }}"
+        hx-target="#carte-{{ carte.cle }}" hx-swap="outerHTML" hx-sync="closest .journee-visite:queue all">
+    {% csrf_token %}
+    <input type="hidden" name="valeur" value="{% if coche %}0{% else %}1{% endif %}">
+    <button type="submit" class="interrupteur interrupteur-{{ nom }}{% if petit %} interrupteur-petit{% endif %}{% if coche %} est-coche{% endif %}"
+            role="switch" aria-checked="{% if coche %}true{% else %}false{% endif %}">
+      <span class="interrupteur-coche" aria-hidden="true"></span>
+      <span class="interrupteur-libelle">{{ libelle }}</span>
+    </button>
+  </form>
+{% else %}
+  <button type="button" class="interrupteur interrupteur-{{ nom }}{% if petit %} interrupteur-petit{% endif %}{% if coche %} est-coche{% endif %}"
+          role="switch" aria-checked="{% if coche %}true{% else %}false{% endif %}" disabled
+          {% if aide %}aria-describedby="carte-{{ carte.cle }}-{{ nom }}-aide"{% endif %}>
+    <span class="interrupteur-coche" aria-hidden="true"></span>
+    <span class="interrupteur-libelle">{{ libelle }}</span>
+  </button>
+  {% if aide %}<p class="aide interrupteur-aide" id="carte-{{ carte.cle }}-{{ nom }}-aide">{{ aide }}</p>{% endif %}
+{% endif %}

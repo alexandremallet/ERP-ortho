@@ -1,0 +1,23 @@
+<div class="journee-patients" id="journee-patients-{{ visite.pk }}">
+  {% if du_lieu %}
+    <p class="libelle">Patients de {{ visite.lieu }}</p>
+    <ul class="journee-liste-patients">
+      {% for p in du_lieu %}
+        <li><form method="post" action="{% url 'actes:journee_ajouter_patient' visite.pk %}">{% csrf_token %}
+          <button type="submit" name="patient" value="{{ p.pk }}" class="bouton bouton-patient">{{ p.reference }}</button></form></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if autres %}
+    <p class="libelle">Autres patients</p>
+    <ul class="journee-liste-patients">
+      {% for p in autres %}
+        <li><form method="post" action="{% url 'actes:journee_ajouter_patient' visite.pk %}">{% csrf_token %}
+          <button type="submit" name="patient" value="{{ p.pk }}" class="bouton bouton-patient">{{ p.reference }} <span class="discret">{{ p.lieu_de_vie|default:"sans lieu de vie" }}</span></button></form></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if not du_lieu and not autres %}
+    <p class="vide">{% if recherche %}Aucun patient trouvé pour « {{ recherche }} ».{% else %}Tous les patients de ce lieu sont déjà sur la liste. Tapez un nom pour chercher ailleurs.{% endif %}</p>
+  {% endif %}
+</div>

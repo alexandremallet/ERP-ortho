@@ -3,7 +3,10 @@
 {% block titre %}Visites{% endblock %}
 {% block contenu %}
   {% include "actes/_onglets.html" with actif="visites" %}
-  <h1>Visites</h1>
+  <div class="entete-visites">
+    <h1>Visites</h1>
+    <a class="bouton bouton-principal bouton-ma-journee" href="{% url 'actes:journee' %}">Ma journée</a>
+  </div>
 
   <section class="groupe-champs">
     <h2>Nouvelle visite</h2>
@@ -29,7 +32,7 @@
     <label class="libelle" for="{{ filtre.lieu.id_for_label }}">Lieu</label>{{ filtre.lieu }}
     <label class="libelle" for="{{ filtre.mois.id_for_label }}">Mois</label>{{ filtre.mois }}
     <button type="submit" class="bouton">Filtrer</button>
-    {% if request.GET %}<a class="bouton" href="{% url 'actes:visites' %}">Tout afficher</a>{% endif %}
+    {% if request.GET.lieu or request.GET.mois %}<a class="bouton" href="{% url 'actes:visites' %}">Tout afficher</a>{% endif %}
   </form>
   {% if filtre.errors %}<ul class="erreurs">{% for champ in filtre %}{% for e in champ.errors %}<li>{{ e }}</li>{% endfor %}{% endfor %}</ul>{% endif %}
 
@@ -54,6 +57,6 @@
     </table>
     {% include "socle/_pagination.html" %}
   {% else %}
-    <p class="vide">Aucune visite{% if request.GET %} pour ce filtre{% endif %}.</p>
+    <p class="vide">Aucune visite{% if request.GET.lieu or request.GET.mois %} pour ce filtre{% endif %}.</p>
   {% endif %}
 {% endblock %}

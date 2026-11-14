@@ -20,6 +20,7 @@ from apps.documents.stockage import ouvrir
 from apps.socle.models import Journal, Tache
 
 from .conftest import valeur_complete
+from apps.actes.reglages import regler_acces_direct
 
 pytestmark = pytest.mark.django_db
 
@@ -269,7 +270,8 @@ def test_destinataire_par_defaut(lieu, creer_patient, creer_acte, creer_contact,
     assert services.destinataire_par_defaut(creer_acte(patient)) == habituel
     seul = creer_patient(lieu, medecin_traitant=traitant)
     assert services.destinataire_par_defaut(creer_acte(seul)) == traitant
-    # Accès direct : le compte rendu va au médecin traitant.
+    # Accès direct (réglage activé) : le compte rendu va au médecin traitant.
+    regler_acces_direct(True)
     direct = creer_acte(patient, prescripteur=prescripteur, base_prise_en_charge="acces_direct")
     assert services.destinataire_par_defaut(direct) == traitant
 

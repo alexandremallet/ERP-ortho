@@ -20,6 +20,7 @@ from regles.circuits import ALDPatient
 from regles.ordonnances import NonConformite
 
 from .conftest import IMAGE, renseigner
+from apps.actes.reglages import regler_acces_direct
 
 
 def _acte(acte):
@@ -304,6 +305,7 @@ def _taches_acces_direct(acte):
 
 
 def test_acces_direct_ouvre_crbo_et_dmp_idempotent(lieu, creer_patient, creer_acte):
+    regler_acces_direct(True)
     patient = creer_patient(lieu)
     acte = creer_acte(patient, base_prise_en_charge=BasePriseEnCharge.ACCES_DIRECT)
     assert _taches_acces_direct(acte) == {
@@ -320,6 +322,7 @@ def test_acces_direct_ouvre_crbo_et_dmp_idempotent(lieu, creer_patient, creer_ac
 
 def test_acces_direct_taches_closes_si_retour_sur_ordonnance_ou_annule(lieu, creer_patient,
                                                                       creer_acte):
+    regler_acces_direct(True)
     patient = creer_patient(lieu)
     acte = creer_acte(patient, base_prise_en_charge=BasePriseEnCharge.ACCES_DIRECT)
     acte = _acte(acte)

@@ -21,9 +21,11 @@
         {% champ_acte acte "prescripteur" %}
         {% if page_actes == "acte" %}{% champ_acte acte "date" %}{% endif %}
       </div>
-      {% champ_acte acte "base_prise_en_charge" %}
+      {% comment %}Décision du 14/11/2026 (« pas d'accès direct ») : le choix n'apparaît que si le
+         réglage est activé, ou pour un acte déjà enregistré en accès direct.{% endcomment %}
+      {% if acte|base_a_choisir %}{% champ_acte acte "base_prise_en_charge" %}{% endif %}
       {% include "actes/_groupe_ordonnance.html" %}
-      {% include "actes/_groupe_acces_direct.html" %}
+      {% if acte|base_a_choisir %}{% include "actes/_groupe_acces_direct.html" %}{% endif %}
       <div class="grille-champs">
         {% champ_acte acte "realisation" %}
         {% champ_acte acte "date_sortie_hospitalisation" %}

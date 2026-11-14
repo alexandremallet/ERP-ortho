@@ -49,6 +49,6 @@ class ActesConfig(AppConfig):
                     "introduction_annonce", "ligne_patient", "piece_vitale", "piece_payeur",
                     "piece_ordonnance", "piece_ordonnance_sans_intitule", "ordonnance_recue",
                     "ordonnance_a_controler", "ordonnance_non_conforme", "rappel_a_domicile",
-                    "formule_fin"),
+                    "formule_fin", "acces_direct_propose"),
             importants=("delai_attente_jours",),
         )

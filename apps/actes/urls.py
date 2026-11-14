@@ -2,11 +2,28 @@
 
 Aucune URL de suppression : on archive, on ne supprime jamais (brief §3).
 """
-from django.urls import path
+from datetime import date
 
-from . import views
+from django.urls import path, register_converter
+
+from . import journee, views
 
 app_name = "actes"
+
+
+class ConvertisseurJour:
+    """Jour au format AAAA-MM-JJ ; une date impossible (31/02) donne une page introuvable."""
+
+    regex = r"\d{4}-\d{2}-\d{2}"
+
+    def to_python(self, valeur: str) -> date:
+        return date.fromisoformat(valeur)
+
+    def to_url(self, valeur) -> str:
+        return valeur.isoformat() if isinstance(valeur, date) else str(valeur)
+
+
+register_converter(ConvertisseurJour, "jour")
 
 urlpatterns = [
     path("visites/", views.visites, name="visites"),
@@ -34,6 +51,15 @@ urlpatterns = [
     path("demandes/<int:pk>/deplacer/", views.deplacer_demande, name="deplacer_demande"),
     path("demandes/<int:pk>/annuler/", views.annuler_demande, name="annuler_demande"),
     path("demandes/<int:pk>/acte/", views.creer_acte_demande, name="creer_acte_demande"),
+    # « Ma journée » : la journée de visite au doigt (apps/actes/journee.py).
+    path("journee/", journee.journee, name="journee"),
+    path("journee/<jour:jour>/", journee.journee, name="journee"),
+    path("journee/actes/<int:pk>/<slug:geste>/", journee.geste_acte, name="journee_geste"),
+    path("journee/demandes/<int:pk>/bilan-fait/", journee.bilan_demande,
+         name="journee_bilan_demande"),
+    path("journee/visites/<int:pk>/patients/", journee.patients, name="journee_patients"),
+    path("journee/visites/<int:pk>/ajouter/", journee.ajouter_patient,
+         name="journee_ajouter_patient"),
     path("visites/<int:pk>/annonce/", views.annonce_visite, name="annonce_visite"),
     path("visites/<int:pk>/annonce/preparer/", views.preparer_annonce, name="preparer_annonce"),
     path("visites/<int:pk>/annonce/<int:envoi_pk>/confirmer/", views.confirmer_annonce,

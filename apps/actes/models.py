@@ -688,6 +688,14 @@ class ParametresDemandes(SansSuppression):
         "rappel_a_domicile", "rappel de la mention « à domicile »")
     formule_fin = _texte_annonce("formule_fin", "formule de fin ({signature})")
 
+    # Décision de l'utilisateur du 14/11/2026 : « Non pas d'accès direct ». Désactivé, le
+    # choix n'apparaît dans aucun écran et un nouvel acte en accès direct est refusé ; les
+    # actes déjà enregistrés en accès direct restent tels quels (apps/actes/reglages.py).
+    acces_direct_propose = models.BooleanField(
+        "Proposer l'accès direct (bilan sans ordonnance)", default=False,
+        help_text="Laissez décoché si tous les bilans se font sur ordonnance du médecin.",
+    )
+
     class Meta:
         verbose_name = "paramètres des demandes de bilan"
         verbose_name_plural = "paramètres des demandes de bilan"
