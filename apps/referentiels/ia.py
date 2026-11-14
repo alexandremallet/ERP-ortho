@@ -245,6 +245,10 @@ def champs_trouves(texte: str, donnees) -> dict[str, str]:
         if champ == "telephone_fixe" and _est_portable(national):
             continue
         trouves[champ] = format_telephone(national)
+    # Essai réel du 14/11/2026 : le modèle range parfois le même numéro en « fixe » et en
+    # « secrétariat ». Le numéro n'est gardé qu'une fois, comme numéro du secrétariat.
+    if trouves.get("telephone_fixe") and             trouves.get("telephone_fixe") == trouves.get("telephone_secretariat"):
+        del trouves["telephone_fixe"]
 
     ligne1 = lu("adresse_ligne1")
     if ligne1 and mots_dans(texte, ligne1):

@@ -352,3 +352,12 @@ def test_a_verifier_titre_et_lien(contact):
     assert competence.titre_objet(contact) == "Fiche contact DUPOND-FICTIF Jeanne"
     assert competence.url_objet(contact).startswith(
         reverse("referentiels:contact", args=[contact.pk]))
+
+
+def test_meme_numero_en_fixe_et_en_secretariat_garde_une_fois():
+    """Vu sur le vrai modèle : le même numéro rangé deux fois. Il reste au secrétariat."""
+    texte = "Dr Paul EXEMPLE - Tél. secrétariat : 01 99 00 12 34"
+    trouves = ia.champs_trouves(texte, {"telephone_fixe": "01 99 00 12 34",
+                                        "telephone_secretariat": "01.99.00.12.34"})
+    assert trouves.get("telephone_secretariat") == "01 99 00 12 34"
+    assert "telephone_fixe" not in trouves
