@@ -76,6 +76,152 @@ Le compte rendu reprend maintenant la mise en page du modèle Word (voir
 
 **En attendant :** a et a.
 
+### 17 — L'écran « Ma journée » : trois détails (pour votre femme)
+
+Le nouvel écran « Ma journée » montre les patients à voir, avec trois gros boutons par
+patient : « Carte Vitale lue », « Ordonnance photographiée », « Bilan fait ».
+
+- **17.1** On touche « Bilan fait » par erreur, puis on le retouche pour l'enlever. Le
+  bilan doit-il devenir **a.** « annulé » (il n'y avait pas de bilan à faire), ou
+  **b.** « manqué » (le patient n'était pas là) ?
+- **17.2** Aujourd'hui, pour un patient pas encore vu, il faut toucher « Bilan fait » avant
+  de pouvoir toucher « Carte Vitale lue ». Or on lit souvent la carte en arrivant.
+  **a.** Je veux pouvoir toucher la carte d'abord. **b.** C'est bien comme ça.
+- **17.3** « + Ajouter un patient à cette visite » prépare le même type de bilan que le
+  dernier saisi dans ce lieu (en pratique : le bilan de déglutition). **a.** C'est bien.
+  **b.** Je veux choisir à chaque fois.
+
+**Mes recommandations :** 17.1 **a**, 17.2 **a**, 17.3 **a**. **En attendant :** a, b, a.
+
+### 18 — Le notaire après un décès : quatre précisions
+
+C'est en place comme tu l'as demandé : le notaire reçoit d'abord une « déclaration de
+créance à la succession » (une lettre qui liste toutes les factures dues du patient), par
+e-mail et par courrier, puis les relances habituelles. Il reste quatre détails.
+
+- **18.1 Le texte de la lettre.** Je l'ai rédigé moi-même, sobrement. As-tu un modèle (de
+  ton notaire, d'un syndicat) ? **a.** Non, garde ton texte. **b.** Oui : dis-moi où il est.
+  (Le texte se modifie aussi dans l'onglet **Réglages relances**.)
+- **18.2 Où reprend-on les relances ?** Exemple : la famille avait déjà reçu la première
+  relance en avril ; le patient décède ; la déclaration part au notaire le 1er juin.
+  **a.** On continue où on en était : le notaire reçoit la relance suivante 45 jours après
+  la déclaration. **b.** On recommence tout au début pour le notaire.
+- **18.3 Si la famille avait déjà reçu la lettre recommandée** (la « mise en demeure »)
+  avant le décès, en envoie-t-on une nouvelle au notaire ? **a.** Non, seulement des
+  rappels. **b.** Oui.
+- **18.4 Dans l'enveloppe.** Le courrier postal contient une page : la lettre avec le
+  tableau des factures. Les factures elles-mêmes ne sont jointes qu'à l'e-mail. **a.** C'est
+  bien. **b.** Joins aussi les factures au courrier (plus de pages, donc plus cher).
+
+**En attendant :** a partout.
+
+### 19 — Annoncer une visite à un EHPAD un dimanche
+
+Tu as décidé : ni facture ni relance le dimanche. Il existe un autre e-mail vers les
+établissements : celui qui **annonce une visite** (« je passerai mardi voir Mme X et M. Y,
+merci de préparer les cartes Vitale »).
+
+**Exemple.** Dimanche soir, vous préparez l'annonce de la visite de mardi.
+
+- **a.** Elle part quand même le dimanche (ce n'est ni une facture ni une relance).
+- **b.** Elle attend lundi matin.
+
+**En attendant :** a.
+
+### 20 — L'assistant : ce qu'il fait, et ce que j'ai besoin de savoir
+
+L'assistant (ton modèle Gemma) est branché. Il prépare, vous vérifiez. Il s'allume dans
+**Plus → Assistant** (il est éteint tant que tu ne l'allumes pas). Tout ce qu'il a préparé
+se retrouve dans un seul écran : **À vérifier**.
+
+Ce qu'il sait faire aujourd'hui : lire une ordonnance photographiée ; remplir le compte
+rendu à partir de notes dictées ; préparer les demandes de bilan à partir d'un e-mail
+collé ; lire une photo de l'agenda ; proposer la facture d'une ligne du relevé bancaire ;
+remplir une fiche contact à partir d'un texte collé.
+
+**À savoir.** Ton modèle est lent : une ordonnance prend environ 3 minutes, un compte rendu
+entier de 4 à 12 minutes. Ce n'est pas gênant : il travaille pendant que vous faites autre
+chose, et l'écran n'attend jamais. Hors de la maison (tablette en 5G), il ne peut pas
+joindre ton ordinateur : les demandes attendent le retour, tout le reste marche à la main.
+
+- **20.1 Combien de temps garder ce qu'il a lu ?** Les textes qu'il a lus (un e-mail collé,
+  tes notes dictées restent, elles, dans le compte rendu) et ses réponses brutes sont
+  effacés au bout de 30 jours. Tes décisions (accepté, corrigé, ignoré) sont gardées.
+  **a.** 30 jours, c'est bien. **b.** Plus court : combien ? **c.** Plus long : combien ?
+- **20.2 L'ordinateur de l'assistant** est-il allumé en permanence ? S'il est souvent
+  éteint, je peux faire afficher un rappel « allumez l'ordinateur de l'assistant ».
+  **a.** Toujours allumé. **b.** Souvent éteint : affiche le rappel.
+
+**En attendant :** 30 jours ; pas de rappel.
+
+### 21 — L'assistant et l'ordonnance (pour votre femme)
+
+L'assistant lit la photo et pré-coche le contrôle ; elle vérifie à côté de l'image, puis
+touche « Tout accepter et contrôler ».
+
+- **21.1 Ordonnance simple, sans les deux zones ALD.** Exemple : une ordonnance ordinaire
+  « Bilan de la déglutition », sans mention ALD. L'assistant propose alors « Hors ALD ».
+  **a.** D'accord. **b.** Non : dans ce cas il ne doit rien proposer.
+- **21.2 L'intitulé est-il le bon ?** L'assistant dit « intitulé conforme » si le texte
+  attendu se retrouve dans l'ordonnance, même avec des mots en plus. Exemple : « Bilan des
+  fonctions oro-myo-faciales et de l'oralité, à domicile » est accepté ; « Bilan de la
+  déglutition » ne l'est pas. **a.** C'est la bonne façon de juger. **b.** Non : explique.
+- **21.3 Médecin inconnu du logiciel.** L'assistant propose de créer sa fiche (nom, prénom,
+  numéro RPPS lus sur l'ordonnance). **a.** D'accord. **b.** Non, je crée les médecins
+  moi-même.
+
+**En attendant :** a partout.
+
+### 22 — L'assistant et le compte rendu (pour votre femme)
+
+Elle dicte ses notes (touches Windows + H) ; l'assistant coche les cases du compte rendu.
+Chaque case proposée cite ses notes, et une case qu'il ne peut pas justifier par ses notes
+n'est jamais proposée.
+
+- **22.1 Une case déjà cochée à la main et des notes qui disent autre chose.** Exemple :
+  elle a touché « Droite » pour la posture, ses notes disent « penchée ». **a.** L'assistant
+  propose de remplacer (c'est le cas aujourd'hui, et il l'écrit). **b.** Il propose
+  d'ajouter (« Droite » et « Penchée »).
+- **22.2 Les défauts du diagnostic.** Exemple de notes : « la mastication est ralentie… je
+  retiens un défaut de protection des voies aériennes ». L'assistant propose les deux
+  défauts : « protection des voies aériennes » (elle l'a nommé) et « mastication » (il le
+  déduit de « mastication ralentie »). **a.** C'est bien, elle décochera si besoin. **b.** Il
+  ne doit proposer que les défauts qu'elle nomme elle-même.
+- **22.3 Les textes** (commentaires, conclusion, projet thérapeutique) sont proposés par
+  l'assistant et s'acceptent un par un, parce qu'ils partent tels quels chez le médecin.
+  Faut-il qu'il propose aussi le texte « Observations générales » ? **a.** Non. **b.** Oui.
+
+**En attendant :** a, a, a.
+
+### 23 — L'assistant et les e-mails de demande de bilan
+
+On colle l'e-mail d'un EHPAD ; l'assistant prépare une demande par patient nommé dans
+l'e-mail. Rien n'est créé avant ton geste.
+
+- **23.1 La personne qui écrit n'est pas dans le logiciel.** Exemple : « Mme Dupont,
+  infirmière coordinatrice ». **a.** Son nom est seulement noté sur la demande (aujourd'hui).
+  **b.** Sa fiche est créée d'office.
+- **23.2 Le patient n'est pas dans le logiciel.** **a.** La demande est créée « patient à
+  identifier », sans créer de fiche (aujourd'hui). **b.** La fiche du patient est créée tout
+  de suite avec le nom lu.
+- **23.3 Une page d'agenda très remplie.** L'assistant lit au plus 25 lignes par photo
+  (au-delà, ton modèle mettrait plus de dix minutes et échouerait). **a.** D'accord, je
+  photographie par demi-page si besoin. **b.** C'est trop peu : dis-moi combien de lignes a
+  une page.
+
+**En attendant :** a partout.
+
+### 24 — Le tableau de bord de l'accueil
+
+L'accueil montre maintenant les chiffres du mois : facturé, encaissé, en attente.
+
+- **24.1 L'âge d'une facture impayée** se compte depuis **a.** la date de la facture
+  (aujourd'hui), ou **b.** le jour de son envoi ?
+- **24.2 Une facture faite mais pas encore envoyée** : **a.** elle ne compte pas dans « En
+  attente de paiement » (aujourd'hui), ou **b.** elle compte ?
+
+**En attendant :** a et a.
+
 ## En suspens, à ta demande
 
 Tu m'as demandé de laisser ces quatre questions de côté. Elles restent ici pour mémoire ;
