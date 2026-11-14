@@ -1,12 +1,13 @@
 """Socle dans un vrai navigateur : statiques, connexion, menu « Plus », arborescence
 rétractable, édition en ligne des paramètres, verrouillage manuel et par minuteur."""
 import re
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect
 
 from .conftest import MOT_DE_PASSE, NOM_COMPTE
-from .outils import attendre_edition, champ_bloc
+from .outils import attendre_edition, attendre_htmx, champ_bloc
 
 pytestmark = pytest.mark.interface
 
@@ -120,7 +121,7 @@ def test_parametres_valeur_invalide_message_et_saisie_conservee(page, url):
 
 def test_parametres_champ_important_vide_en_gris(page, url):
     page.goto(url("/parametres/"))
-    rpps = page.get_by_label(re.compile(r"RPPS"))
+    rpps = page.get_by_role("textbox", name=re.compile(r"RPPS"))  # pas le « ? » RPPS
     bloc = champ_bloc(rpps)
     expect(bloc).to_have_class(re.compile(r"champ-vide-important"))
     expect(bloc.locator(".etat")).to_have_text("À renseigner")
@@ -165,3 +166,274 @@ def test_minuteur_verrouille_l_ecran_apres_inactivite(page, url):
     with page.expect_navigation(url=re.compile(r"/verrouille/")):
         page.clock.run_for(minutes * 60_000 + 30_000)
     expect(page.get_by_role("heading", name="Session verrouillée")).to_be_visible()
+
+
+# =====================================================================================
+# Ergonomie du 14/11/2026 : tableau de bord, mise en route, thème clair / sombre, « ? »
+# =====================================================================================
+
+SORTIES = Path(__file__).resolve().parents[2] / "sorties"
+
+
+def _capture(page, nom):
+    SORTIES.mkdir(exist_ok=True)
+    page.screenshot(path=str(SORTIES / nom), full_page=False)
+
+
+def _morceaux_base():
+    """Lignes à ajouter à templates/base.html (gabarits du socle), rendues par Django."""
+    from django.template.loader import render_to_string
+    return (render_to_string("socle/_theme_tete.html").strip(),
+            render_to_string("socle/_bouton_theme.html").strip())
+
+
+def injecter_theme(page):
+    """Simule base.html complété (base.html appartient à un autre chantier) : la balise
+    script du thème en tête de <head>, le bouton juste avant « Verrouiller »."""
+    tete, bouton = _morceaux_base()
+
+    def remplacer(route):
+        if route.request.resource_type != "document":
+            route.continue_()
+            return
+        reponse = route.fetch()
+        corps = reponse.text()
+        if "js/theme.js" not in corps:
+            corps = corps.replace("<head>", "<head>\n  " + tete, 1)
+        if "data-bascule-theme" not in corps:
+            corps = corps.replace('<form method="post" action="/verrouiller/"',
+                                  bouton + '\n    <form method="post" action="/verrouiller/"', 1)
+        route.fulfill(response=reponse, body=corps)
+
+    page.route("**/*", remplacer)
+
+
+_CONTRASTE = """() => {
+  const rgb = t => t.match(/[\\d.]+/g).slice(0, 3).map(Number);
+  const lum = ([r, g, b]) => {
+    const c = [r, g, b].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const s = getComputedStyle(document.body);
+  const a = lum(rgb(s.color)), b = lum(rgb(s.backgroundColor));
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}"""
+
+
+def test_tableau_de_bord_sur_l_accueil(page, url):
+    page.goto(url("/"))
+    for titre in ("Facturé ce mois", "Encaissé ce mois", "En attente de paiement", "À faire"):
+        expect(page.locator(".tuile-titre", has_text=titre)).to_be_visible()
+    expect(page.locator(".anciennete-ligne")).to_have_count(3)
+    expect(page.locator("#titre-a-faire")).to_have_text("À faire")
+    mois = page.locator(".tdb-mois-nom").inner_text()
+    with page.expect_navigation():
+        page.get_by_role("link", name="Mois précédent").tap()
+    expect(page).to_have_url(re.compile(r"\?mois=\d{4}-\d{2}$"))
+    assert page.locator(".tdb-mois-nom").inner_text() != mois
+    expect(page.get_by_role("link", name="Revenir à ce mois-ci")).to_be_visible()
+
+
+def test_bascule_clair_sombre_memorisee_et_contrastee(page, url):
+    injecter_theme(page)
+    page.goto(url("/"))
+    racine = page.locator("html")
+    bouton = page.locator("#bouton-theme")
+    expect(racine).not_to_have_attribute("data-theme", "clair")
+    expect(bouton).to_have_attribute("aria-label", "Passer en thème clair")
+    assert page.evaluate(_CONTRASTE) >= 7
+    _capture(page, "ux-accueil-sombre.png")
+
+    bouton.tap()
+    expect(racine).to_have_attribute("data-theme", "clair")
+    expect(bouton).to_have_attribute("aria-label", "Passer en thème sombre")
+    assert page.evaluate("localStorage.getItem('ortho-theme')") == "clair"
+    assert page.evaluate(_CONTRASTE) >= 7
+    fond = page.evaluate("getComputedStyle(document.body).backgroundColor")
+
+    page.reload()
+    expect(racine).to_have_attribute("data-theme", "clair")
+    assert page.evaluate("getComputedStyle(document.body).backgroundColor") == fond
+    _capture(page, "ux-accueil-clair.png")
+
+    page.goto(url("/parametres/"))  # le choix suit sur les autres écrans
+    expect(racine).to_have_attribute("data-theme", "clair")
+    page.locator("#bouton-theme").tap()
+    expect(racine).not_to_have_attribute("data-theme", "clair")
+    page.reload()
+    expect(racine).not_to_have_attribute("data-theme", "clair")
+
+
+def test_le_theme_est_pose_avant_le_premier_affichage(page, url):
+    """Le thème est déjà sur <html> quand le document devient interactif, et le script est
+    placé avant la première feuille de style : pas d'éclair sombre."""
+    injecter_theme(page)
+    page.goto(url("/"))
+    page.evaluate("localStorage.setItem('ortho-theme', 'clair')")
+    page.add_init_script("""
+      document.addEventListener('readystatechange', () => {
+        if (document.readyState === 'interactive' && !window.__themeVu) {
+          window.__themeVu = document.documentElement.getAttribute('data-theme') || 'aucun';
+        }
+      });""")
+    page.reload()
+    assert page.evaluate("window.__themeVu") == "clair"
+    position_script = page.evaluate(
+        "() => [...document.head.children].findIndex(e => (e.src || '').includes('theme.js'))")
+    position_css = page.evaluate(
+        "() => [...document.head.children].findIndex(e => e.rel === 'stylesheet')")
+    assert 0 <= position_script < position_css
+
+
+def test_impression_toujours_en_clair(page, url):
+    injecter_theme(page)
+    page.goto(url("/"))
+    page.emulate_media(media="print")
+    texte = page.evaluate("getComputedStyle(document.body).color")
+    page.emulate_media(media="screen")
+    assert page.evaluate("getComputedStyle(document.body).color") != texte
+    assert texte == "rgb(17, 26, 28)"  # --texte du thème clair
+
+
+def _dans_l_ecran(page, locator):
+    boite = locator.bounding_box()
+    largeur, hauteur = page.viewport_size["width"], page.viewport_size["height"]
+    assert boite["x"] >= 0 and boite["y"] >= 0, boite
+    assert boite["x"] + boite["width"] <= largeur, boite
+    assert boite["y"] + boite["height"] <= hauteur, boite
+
+
+def test_bulle_explication_au_doigt_en_portrait(nouvelle_page, url):
+    page = nouvelle_page(viewport={"width": 960, "height": 1440})
+    page.goto(url("/"))
+    boutons = page.locator(".terme-bouton")
+    assert boutons.count() >= 3
+    for index in range(boutons.count()):
+        bouton = boutons.nth(index)
+        bulle = page.locator("#" + bouton.get_attribute("aria-controls"))
+        bouton.scroll_into_view_if_needed()
+        expect(bouton).to_have_attribute("aria-expanded", "false")
+        expect(bulle).to_be_hidden()
+        boite = bouton.bounding_box()
+        assert boite["width"] >= 44 and boite["height"] >= 44
+        bouton.tap()
+        expect(bouton).to_have_attribute("aria-expanded", "true")
+        expect(bulle).to_be_visible()
+        _dans_l_ecran(page, bulle)
+        # Rien ne passe devant la bulle (ni les autres « ? », ni les cartes voisines).
+        devant = bulle.evaluate("""b => {
+          const r = b.getBoundingClientRect();
+          const points = [[0.5, 0.5], [0.1, 0.2], [0.9, 0.2], [0.1, 0.85], [0.9, 0.85]];
+          return points.every(([x, y]) => b.contains(document.elementFromPoint(
+            r.left + r.width * x, r.top + r.height * y)));
+        }""")
+        assert devant, f"Bulle n° {index} masquée en partie"
+        if index == 0:
+            _capture(page, "ux-bulle-ouverte-portrait.png")
+        # Fermeture au toucher dehors.
+        page.locator("#titre-tableau-de-bord").tap()
+        expect(bulle).to_be_hidden()
+        expect(bouton).to_have_attribute("aria-expanded", "false")
+    # Une seule bulle ouverte à la fois ; Échap ferme et rend le focus au « ? ».
+    premier, second = boutons.nth(0), boutons.nth(1)
+    premier.tap()
+    second.tap()
+    expect(page.locator(".terme.terme-ouvert")).to_have_count(1)
+    page.keyboard.press("Escape")
+    expect(page.locator(".terme.terme-ouvert")).to_have_count(0)
+    expect(second).to_be_focused()
+
+
+def test_bulle_nommee_et_lisible_sans_javascript(navigateur, jeu, url, request):
+    from .conftest import _cloturer, _ouvrir_contexte, _page_surveillee
+    contexte = _ouvrir_contexte(navigateur, etat=jeu["etat"], java_script_enabled=False)
+    page = _page_surveillee(request, contexte)
+    try:
+        page.goto(url("/"))
+        bouton = page.get_by_role("button", name="Explication : Reste dû")
+        bulle = page.locator("#" + bouton.get_attribute("aria-controls"))
+        expect(bulle).to_be_hidden()
+        bouton.focus()
+        expect(bulle).to_be_visible()
+        expect(bulle).to_contain_text("Ce qu'il reste à payer")
+    finally:
+        _cloturer(request, contexte, page)
+
+
+def test_lexique_recherche_au_fil_de_la_frappe(page, url):
+    page.goto(url("/lexique/"))
+    total = page.locator(".lexique-entree").count()
+    assert total >= 40
+    champ = page.get_by_label("Chercher un mot")
+    champ.fill("modérateur")
+    expect(page.locator("#terme-ticket_moderateur")).to_be_visible()
+    expect(page.locator("#terme-ald")).to_be_hidden()
+    visibles = page.locator(".lexique-entree:visible").count()
+    assert 0 < visibles < total
+    expect(page.locator("#compte-lexique")).to_have_text(
+        f"{visibles} mot{'s' if visibles > 1 else ''} sur {total}.")
+    champ.fill("zzz introuvable")
+    expect(page.locator("#lexique-vide")).to_be_visible()
+    champ.fill("")
+    expect(page.locator(".lexique-entree:visible")).to_have_count(total)
+
+
+def test_mise_en_route_etapes_et_progression(page, url):
+    page.goto(url("/mise-en-route/?etape=2"))
+    expect(page.get_by_role("heading", name=re.compile("Étape 2 sur 5"))).to_be_visible()
+    etape2 = page.locator("#progression-mise-en-route .progression-etape").nth(1)
+    bic = page.get_by_label("BIC", exact=True)
+
+    def saisir(valeur):
+        bic.fill(valeur)
+        with page.expect_response(lambda r: "/mise-en-route/progression/" in r.url):
+            with attendre_edition(page):
+                bic.press("Tab")
+        attendre_htmx(page)
+
+    # Le jeu de démonstration a déjà un compte bancaire complet : on vide le BIC…
+    saisir("")
+    etape2 = page.locator("#progression-mise-en-route .progression-etape").nth(1)
+    expect(etape2.locator(".progression-etat")).to_have_text("à faire")
+    # … puis on le remplit : la progression se met à jour sans recharger la page.
+    saisir("ABCDFRPPXXX")
+    etape2 = page.locator("#progression-mise-en-route .progression-etape").nth(1)
+    expect(etape2).to_have_class(re.compile(r"etape-fait"))
+    expect(etape2.locator(".progression-etat")).to_have_text("fait")
+    _capture(page, "ux-mise-en-route.png")
+    # On passe aux étapes suivantes : chacune renvoie vers son écran existant.
+    for numero, lien in ((3, re.compile("tarifs")), (4, "Ouvrir l'écran Sauvegarde"),
+                         (5, "Ouvrir le réglage des e-mails")):
+        with page.expect_navigation():
+            page.locator(".navigation-etapes .bouton-principal").tap()
+        expect(page.get_by_role("heading", name=re.compile(f"Étape {numero} sur 5"))).to_be_visible()
+        expect(page.locator(".etape-mise-en-route .bouton-principal")).to_contain_text(lien)
+    with page.expect_navigation():
+        page.get_by_role("link", name="Terminer et revenir à l'accueil").tap()
+    expect(page).to_have_url(re.compile(r"/$"))
+
+
+def test_bandeau_mise_en_route_ne_plus_afficher(page, url):
+    page.goto(url("/"))
+    bandeau = page.locator(".bandeau-mise-en-route")
+    if bandeau.count() == 0:
+        pytest.skip("Le jeu de démonstration a déjà toutes les étapes faites.")
+    expect(bandeau).to_contain_text("Mise en route")
+    with page.expect_navigation():
+        bandeau.get_by_role("button", name="Ne plus afficher").tap()
+    expect(page.locator(".bandeau-mise-en-route")).to_have_count(0)
+    page.reload()
+    expect(page.locator(".bandeau-mise-en-route")).to_have_count(0)
+
+
+@pytest.mark.parametrize("chemin", ["/", "/mise-en-route/?etape=1", "/mise-en-route/?etape=4",
+                                    "/lexique/"])
+@pytest.mark.parametrize("largeur, hauteur", [(1440, 960), (960, 1440)])
+def test_nouveaux_ecrans_tactiles(nouvelle_page, url, chemin, largeur, hauteur):
+    from .tactile import cibles_trop_petites, champs_sans_libelle, defilement_horizontal
+    page = nouvelle_page(viewport={"width": largeur, "height": hauteur})
+    page.goto(url(chemin))
+    assert champs_sans_libelle(page) == []
+    assert defilement_horizontal(page) == 0
+    petites = [c for c in cibles_trop_petites(page, 44) if "arbre" not in c]
+    assert petites == [], petites

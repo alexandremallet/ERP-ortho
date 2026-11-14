@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block titre %}Lexique{% endblock %}
+{% block contenu %}
+  <h1>Lexique</h1>
+  <p class="aide">Les mots du métier expliqués simplement. Les montants cités sont des
+    exemples : les valeurs en vigueur sont dans l'écran des tarifs.</p>
+
+  <form method="get" class="recherche-lexique" role="search">
+    <label class="libelle" for="recherche-lexique">Chercher un mot</label>
+    <div class="recherche-lexique-ligne">
+      <input type="search" id="recherche-lexique" name="q" value="{{ recherche }}"
+             placeholder="Par exemple : ALD, ticket, relance…" autocomplete="off"
+             data-filtre-lexique="#liste-lexique" aria-controls="liste-lexique">
+      <button type="submit" class="bouton">Chercher</button>
+    </div>
+  </form>
+  <p class="aide" id="compte-lexique" aria-live="polite">{{ trouves }} mot{{ trouves|pluralize }} sur {{ total }}.</p>
+
+  <dl class="lexique" id="liste-lexique">
+    {% for t, visible in termes %}
+      <div class="lexique-entree" id="terme-{{ t.code }}" data-recherche="{{ t.texte_recherche }}"{% if not visible %} hidden{% endif %}>
+        <dt>{{ t.libelle }}</dt>
+        <dd>{{ t.explication }}{% if t.exemple %} <span class="lexique-exemple">{{ t.exemple }}</span>{% endif %}</dd>
+      </div>
+    {% endfor %}
+  </dl>
+  <p class="vide" id="lexique-vide"{% if trouves %} hidden{% endif %}>Aucun mot ne correspond à cette recherche.</p>
+{% endblock %}

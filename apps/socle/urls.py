@@ -26,6 +26,11 @@ urlpatterns = [
     path("comptes/<int:pk>/desactiver/", views.desactiver_compte, name="desactiver_compte"),
     path("comptes/<int:pk>/reactiver/", views.reactiver_compte, name="reactiver_compte"),
     path("mot-de-passe/", views.mot_de_passe, name="mot_de_passe"),
+    path("mise-en-route/", views.ecran_mise_en_route, name="mise_en_route"),
+    path("mise-en-route/progression/", views.progression_mise_en_route,
+         name="mise_en_route_progression"),
+    path("mise-en-route/masquer/", views.masquer_mise_en_route, name="masquer_mise_en_route"),
+    path("lexique/", views.lexique, name="lexique"),
     # Sans nom, volontairement : la sonde répond sans session (voir middleware.CHEMIN_SANTE),
     # et le parcours de toutes les URL nommées (tests/scenarios/test_pages.py) exige
     # qu'une URL nommée renvoie vers la connexion sans session.

@@ -14,7 +14,8 @@ signalé en gris.
 
 La vue `POST /edition/<app_label>/<modele>/<pk>/<champ>/` valide ce seul champ par un
 ModelForm construit à la volée, enregistre, trace au journal (nom du champ, jamais la
-valeur) et renvoie le fragment HTML du champ : 200 « Enregistré ✓ », 422 avec le
+valeur) et renvoie le fragment HTML du champ : 200 « Enregistré ✓ » (avec l'en-tête
+`HX-Trigger: champ-enregistre`), 422 avec le
 message d'erreur et la valeur saisie conservée, 409 si l'objet n'est plus modifiable
 (`modifiable=lambda objet: …`, par exemple une facture émise), 404 pour un modèle ou un
 champ non déclaré.
@@ -233,4 +234,9 @@ def vue_edition(request, app_label: str, modele: str, pk: int, champ: str) -> Ht
             tracer("modification", objet, utilisateur=request.user, champ=champ)
         logger.info("edition objet=%s#%s champ=%s", objet._meta.label_lower, objet.pk, champ)
     objet = gestionnaire.get(pk=pk)
-    return HttpResponse(rendre_champ(objet, champ, etat="ok", **ecran))
+    reponse = HttpResponse(rendre_champ(objet, champ, etat="ok", **ecran))
+    # Événement « champ-enregistre » : une zone de la page qui dépend des valeurs (par
+    # exemple la progression de la mise en route) se recharge avec
+    # hx-trigger="champ-enregistre from:body".
+    reponse["HX-Trigger"] = "champ-enregistre"
+    return reponse

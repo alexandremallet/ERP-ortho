@@ -101,6 +101,10 @@ class ParametresCabinet(models.Model):
         help_text="Au-delà, chaque essai impose une attente croissante (30 s, 1 min, "
                   "2 min… 15 min au plus), jamais un blocage définitif.",
     )
+    # Bandeau « Mise en route » de l'accueil : masqué par « Ne plus afficher ».
+    mise_en_route_masquee = models.BooleanField(
+        "Ne plus afficher le rappel de mise en route sur l'accueil", default=False,
+    )
 
     class Meta:
         verbose_name = "paramètres du cabinet"

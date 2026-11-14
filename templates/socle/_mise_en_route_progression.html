@@ -1,0 +1,15 @@
+<nav class="progression-mise-en-route" id="progression-mise-en-route" aria-label="Étapes de la mise en route"
+     hx-get="{% url 'socle:mise_en_route_progression' %}?etape={{ etape.numero }}" hx-trigger="champ-enregistre from:body" hx-swap="outerHTML">
+  <p class="progression-resume">{% if restantes %}{{ restantes }} étape{% if restantes > 1 %}s{% endif %} sur {{ etapes|length }} {% if restantes > 1 %}restent{% else %}reste{% endif %} à faire.{% else %}Tout est fait : le logiciel est prêt.{% endif %}</p>
+  <ol class="progression-etapes">
+    {% for e in etapes %}
+      <li class="progression-etape{% if e.fait %} etape-fait{% else %} etape-a-faire{% endif %}{% if e.numero == etape.numero %} etape-courante{% endif %}">
+        <a href="{% url 'socle:mise_en_route' %}?etape={{ e.numero }}"{% if e.numero == etape.numero %} aria-current="step"{% endif %}>
+          <span class="progression-numero" aria-hidden="true">{% if e.fait %}✓{% else %}{{ e.numero }}{% endif %}</span>
+          <span class="progression-titre">{{ e.titre }}</span>
+          <span class="progression-etat">{% if e.fait %}fait{% else %}à faire{% endif %}</span>
+        </a>
+      </li>
+    {% endfor %}
+  </ol>
+</nav>

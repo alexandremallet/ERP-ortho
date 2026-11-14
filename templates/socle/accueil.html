@@ -1,22 +1,118 @@
 {% extends "base.html" %}
+{% load glossaire socle_ecrans %}
 {% block titre %}Accueil{% endblock %}
 {% block contenu %}
-  <h1>À faire</h1>
-  {% if avertissements %}
-    <ul class="avertissements">
-      {% for a in avertissements %}
-        <li class="avertissement avertissement-{{ a.niveau }}">
-          {% if a.url %}<a href="{{ a.url }}">{{ a.message }}</a>{% else %}{{ a.message }}{% endif %}
-        </li>
-      {% endfor %}
-    </ul>
+  {% if mise_en_route %}
+    <section class="bandeau-mise-en-route" aria-label="Mise en route">
+      <p><strong>Mise en route :</strong> {{ mise_en_route.restantes }} étape{{ mise_en_route.restantes|pluriel }} sur {{ mise_en_route.total }} {{ mise_en_route.restantes|pluriel:"reste,restent" }} à faire : {{ mise_en_route.titres|join:", " }}.</p>
+      <div class="bandeau-mise-en-route-actions">
+        <a class="bouton bouton-principal" href="{% url 'socle:mise_en_route' %}">Continuer la mise en route</a>
+        <form method="post" action="{% url 'socle:masquer_mise_en_route' %}">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button type="submit" class="bouton">Ne plus afficher</button>
+        </form>
+      </div>
+    </section>
   {% endif %}
 
-  {% include "socle/_ajout_tache.html" %}
+  <section class="tableau-de-bord" aria-labelledby="titre-tableau-de-bord">
+    <div class="tdb-entete">
+      <h1 id="titre-tableau-de-bord">Tableau de bord</h1>
+      <nav class="tdb-mois" aria-label="Choisir le mois">
+        <a class="bouton" href="?mois={{ tableau.mois_precedent|date:'Y-m' }}" aria-label="Mois précédent" rel="prev">‹</a>
+        <span class="tdb-mois-nom" aria-live="polite">{{ tableau.mois|date:"F Y"|capfirst }}</span>
+        <a class="bouton" href="?mois={{ tableau.mois_suivant|date:'Y-m' }}" aria-label="Mois suivant" rel="next">›</a>
+        {% if not tableau.est_mois_courant %}<a class="bouton" href="{% url 'socle:accueil' %}">Revenir à ce mois-ci</a>{% endif %}
+      </nav>
+    </div>
 
-  {% if taches %}
-    <ul class="taches">{% for tache in taches %}{% include "socle/_tache.html" %}{% endfor %}</ul>
-  {% else %}
-    <p class="vide">Rien à faire pour le moment.</p>
-  {% endif %}
+    <div class="tuiles">
+      <article class="tuile tuile-facture">
+        <h2 class="tuile-titre">{% if tableau.est_mois_courant %}Facturé ce mois{% else %}Facturé en {{ tableau.mois|date:"F" }}{% endif %}</h2>
+        <p class="tuile-valeur">{{ tableau.facture|euros }}</p>
+        <p class="tuile-detail">{{ tableau.nombre_factures_emises }} facture{{ tableau.nombre_factures_emises|pluriel }} émise{{ tableau.nombre_factures_emises|pluriel }}</p>
+      </article>
+      <article class="tuile tuile-encaisse">
+        <h2 class="tuile-titre">{% if tableau.est_mois_courant %}Encaissé ce mois{% else %}Encaissé en {{ tableau.mois|date:"F" }}{% endif %}</h2>
+        <p class="tuile-valeur">{{ tableau.encaisse|euros }}</p>
+        <p class="tuile-detail">{{ tableau.nombre_paiements }} paiement{{ tableau.nombre_paiements|pluriel }} reçu{{ tableau.nombre_paiements|pluriel }}</p>
+      </article>
+      <article class="tuile tuile-attente">
+        <h2 class="tuile-titre">En attente de paiement {% terme "reste_du" %}</h2>
+        <p class="tuile-valeur">{{ tableau.en_attente|euros }}</p>
+        <p class="tuile-detail">dont Assurance Maladie : {{ tableau.en_attente_cpam|euros }} {% terme "part_obligatoire" %}</p>
+      </article>
+      <article class="tuile tuile-taches">
+        <h2 class="tuile-titre">À faire</h2>
+        <p class="tuile-valeur">{{ tableau.taches_ouvertes }}</p>
+        <p class="tuile-detail"><a href="#liste-a-faire">tâche{{ tableau.taches_ouvertes|pluriel }} ouverte{{ tableau.taches_ouvertes|pluriel }}</a></p>
+      </article>
+    </div>
+
+    <div class="tdb-blocs">
+      <section class="tdb-bloc" aria-labelledby="titre-anciennete">
+        <h2 id="titre-anciennete">En attente par ancienneté {% terme "anciennete" %}</h2>
+        <p class="aide">À la date d'aujourd'hui ({{ tableau.aujourd_hui|date:"d/m/Y" }}).</p>
+        <ul class="anciennete">
+          {% for t in tableau.tranches %}
+            <li class="anciennete-ligne anciennete-{{ t.code }}">
+              <span class="anciennete-libelle">{{ t.libelle }}</span>
+              <meter class="anciennete-barre" min="0" max="100" value="{{ t.pourcentage }}" aria-label="{{ t.libelle }} : {{ t.pourcentage }} % du montant en attente">{{ t.pourcentage }} %</meter>
+              <span class="anciennete-montant">{{ t.montant|euros }}</span>
+              <span class="anciennete-nombre">{{ t.nombre_factures }} facture{{ t.nombre_factures|pluriel }}{% if t.nombre_cpam %} · {{ t.nombre_cpam }} acte{{ t.nombre_cpam|pluriel }} Assurance Maladie{% endif %}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      </section>
+
+      <section class="tdb-bloc" aria-labelledby="titre-impayes">
+        <h2 id="titre-impayes">Les cinq plus gros impayés</h2>
+        {% if tableau.plus_gros_impayes %}
+          <ol class="impayes">
+            {% for i in tableau.plus_gros_impayes %}
+              <li class="impaye">
+                <a class="impaye-lien" href="{% url 'facturation:facture' i.facture_id %}">{{ i.reference }}</a>
+                <span class="impaye-montant">{{ i.reste|euros }}</span>
+                <span class="impaye-anciennete">{{ i.anciennete_jours }} jour{{ i.anciennete_jours|pluriel }}</span>
+              </li>
+            {% endfor %}
+          </ol>
+        {% else %}
+          <p class="vide">Aucune facture envoyée n'attend de paiement.</p>
+        {% endif %}
+      </section>
+    </div>
+
+    <details class="tdb-aide">
+      <summary>Comment ces chiffres sont calculés</summary>
+      <dl>
+        <dt>Facturé</dt><dd>{{ definitions.facture }}</dd>
+        <dt>Encaissé</dt><dd>{{ definitions.encaisse }}</dd>
+        <dt>En attente de paiement</dt><dd>{{ definitions.en_attente }}</dd>
+        <dt>Ancienneté</dt><dd>{{ definitions.anciennete }}</dd>
+      </dl>
+    </details>
+  </section>
+
+  <section id="liste-a-faire" aria-labelledby="titre-a-faire">
+    <h2 id="titre-a-faire" class="titre-a-faire">À faire</h2>
+    {% if avertissements %}
+      <ul class="avertissements">
+        {% for a in avertissements %}
+          <li class="avertissement avertissement-{{ a.niveau }}">
+            {% if a.url %}<a href="{{ a.url }}">{{ a.message }}</a>{% else %}{{ a.message }}{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+
+    {% include "socle/_ajout_tache.html" %}
+
+    {% if taches %}
+      <ul class="taches">{% for tache in taches %}{% include "socle/_tache.html" %}{% endfor %}</ul>
+    {% else %}
+      <p class="vide">Rien à faire pour le moment.</p>
+    {% endif %}
+  </section>
 {% endblock %}

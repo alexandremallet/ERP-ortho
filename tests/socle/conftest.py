@@ -21,6 +21,17 @@ class Horloge:
         self.instant += timedelta(**duree)
 
 
+@pytest.fixture(autouse=True)
+def coffre_fictif(monkeypatch):
+    """Jamais le vrai gestionnaire d'identifiants de Windows : la mise en route lit un
+    coffre en mémoire (vide par défaut)."""
+    from apps.sauvegarde.coffre import CoffreMemoire
+
+    coffre = CoffreMemoire()
+    monkeypatch.setattr("apps.socle.mise_en_route._coffre", lambda: coffre)
+    return coffre
+
+
 @pytest.fixture
 def horloge(monkeypatch):
     h = Horloge(datetime(2026, 3, 2, 9, 0, tzinfo=tz.utc))

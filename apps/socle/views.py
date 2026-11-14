@@ -13,7 +13,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_POST
 
-from . import avertissements, comptes, taches, temporisation
+from . import (avertissements, comptes, glossaire, mise_en_route, tableau_de_bord, taches,
+               temporisation)
 from .forms import (CompteForm, DeverrouillageForm, MotDePasseForm, PremierCompteForm,
                     TacheLibreForm)
 from .journal import tracer
@@ -330,10 +331,89 @@ def mot_de_passe(request):
 # --- Tableau de bord et tâches --------------------------------------------------
 
 def accueil(request):
+    mois = tableau_de_bord.lire_mois(request.GET.get("mois"))
     return render(request, "socle/accueil.html", {
         "taches": Tache.objects.filter(statut=Tache.Statut.A_FAIRE),
         "avertissements": avertissements.collecter(),
         "form_tache": TacheLibreForm(),
+        "tableau": tableau_de_bord.calculer(mois),
+        "definitions": tableau_de_bord.DEFINITIONS,
+        "mise_en_route": mise_en_route.bandeau(),
+    })
+
+
+# --- Mise en route ---------------------------------------------------------------------
+
+def _etape_choisie(request, etapes) -> int:
+    try:
+        numero = int(request.GET.get("etape", ""))
+    except ValueError:
+        numero = 0
+    if 1 <= numero <= len(etapes):
+        return numero
+    # Par défaut : la première étape qui reste à faire (la première si tout est fait).
+    return next((e.numero for e in etapes if not e.fait), 1)
+
+
+@require_GET
+def ecran_mise_en_route(request):
+    etapes = mise_en_route.etats(detail=True)
+    numero = _etape_choisie(request, etapes)
+    etape = etapes[numero - 1]
+    parametres = ParametresCabinet.charger()
+    meta = ParametresCabinet._meta
+    return render(request, "socle/mise_en_route.html", {
+        "etapes": etapes,
+        "etape": etape,
+        "restantes": mise_en_route.restantes(etapes),
+        "parametres": parametres,
+        "champs_etape": [(nom, mise_en_route.AIDES.get(nom, meta.get_field(nom).help_text))
+                         for nom in etape.champs],
+        "precedente": numero - 1 if numero > 1 else None,
+        "suivante": numero + 1 if numero < len(etapes) else None,
+    })
+
+
+@require_GET
+def progression_mise_en_route(request):
+    """Fragment de la barre de progression, rechargé après chaque champ enregistré."""
+    etapes = mise_en_route.etats(detail=False)
+    numero = _etape_choisie(request, etapes)
+    return render(request, "socle/_mise_en_route_progression.html", {
+        "etapes": etapes, "etape": etapes[numero - 1],
+        "restantes": mise_en_route.restantes(etapes),
+    })
+
+
+@require_POST
+def masquer_mise_en_route(request):
+    """« Ne plus afficher » (ou « Afficher de nouveau ») le bandeau de l'accueil."""
+    masquer = request.POST.get("afficher") != "oui"
+    parametres = ParametresCabinet.charger()
+    if parametres.mise_en_route_masquee != masquer:
+        parametres.mise_en_route_masquee = masquer
+        parametres.save(update_fields=["mise_en_route_masquee"])
+        tracer("modification", parametres, utilisateur=request.user,
+               champ="mise_en_route_masquee")
+    if masquer:
+        messages.info(request, "Le rappel de mise en route n'apparaîtra plus sur l'accueil. "
+                               "Il reste dans le menu « Plus ».")
+    return redirect(_suivant(request))
+
+
+# --- Lexique -------------------------------------------------------------------------------
+
+@require_GET
+def lexique(request):
+    """Tous les termes ; une recherche (sans JavaScript) masque ceux qui ne correspondent
+    pas, et la recherche au fil de la frappe (socle.js) filtre la même liste."""
+    recherche = (request.GET.get("q") or "").strip()[:100]
+    trouves = {t.code for t in glossaire.chercher(recherche)}
+    return render(request, "socle/lexique.html", {
+        "termes": [(t, t.code in trouves) for t in glossaire.tous()],
+        "trouves": len(trouves),
+        "recherche": recherche,
+        "total": len(glossaire.GLOSSAIRE),
     })
 
 

@@ -114,4 +114,125 @@
   }
   document.addEventListener("htmx:responseError", marquerEchec);
   document.addEventListener("htmx:sendError", marquerEchec);
+
+  /* --- Bulles d'explication « ? » (balise {% terme %}, apps/socle/glossaire.py) -------
+     Une bulle s'ouvre au toucher du « ? », se place sans sortir de l'écran (portrait
+     compris), se ferme au toucher dehors, sur Échap ou en retouchant le « ? ». Une seule
+     ouverte à la fois. Sans ce script, la bulle s'affiche tant que le « ? » a le focus. */
+  racineDocument().classList.add("glossaire-js");
+
+  function racineDocument() { return document.documentElement; }
+  var MARGE = 8;
+
+  function bulleDe(terme) { return terme.querySelector(".bulle"); }
+  function boutonDe(terme) { return terme.querySelector(".terme-bouton"); }
+
+  function placer(terme) {
+    var bulle = bulleDe(terme);
+    var bouton = boutonDe(terme);
+    if (!bulle || !bouton) { return; }
+    var largeurEcran = document.documentElement.clientWidth;
+    var hauteurEcran = document.documentElement.clientHeight;
+    bulle.style.maxWidth = Math.max(160, Math.min(360, largeurEcran - 2 * MARGE)) + "px";
+    bulle.style.left = "0px";
+    bulle.style.top = "0px";
+    var zone = bouton.getBoundingClientRect();
+    var taille = bulle.getBoundingClientRect();
+    var gauche = zone.left + zone.width / 2 - taille.width / 2;
+    gauche = Math.max(MARGE, Math.min(gauche, largeurEcran - taille.width - MARGE));
+    var haut = zone.bottom + 6;
+    if (haut + taille.height > hauteurEcran - MARGE && zone.top - 6 - taille.height >= MARGE) {
+      haut = zone.top - 6 - taille.height;  // pas la place dessous : au-dessus
+    }
+    haut = Math.max(MARGE, Math.min(haut, hauteurEcran - taille.height - MARGE));
+    bulle.style.left = Math.round(gauche) + "px";
+    bulle.style.top = Math.round(haut) + "px";
+  }
+
+  function fermer(terme, rendreFocus) {
+    if (!terme || !terme.classList.contains("terme-ouvert")) { return; }
+    terme.classList.remove("terme-ouvert");
+    var bouton = boutonDe(terme);
+    if (bouton) {
+      bouton.setAttribute("aria-expanded", "false");
+      if (rendreFocus) { bouton.focus(); }
+    }
+  }
+
+  function fermerTout(sauf) {
+    var ouverts = document.querySelectorAll(".terme.terme-ouvert");
+    for (var i = 0; i < ouverts.length; i++) {
+      if (ouverts[i] !== sauf) { fermer(ouverts[i], false); }
+    }
+  }
+
+  function ouvrir(terme) {
+    fermerTout(terme);
+    terme.classList.add("terme-ouvert");
+    var bouton = boutonDe(terme);
+    if (bouton) { bouton.setAttribute("aria-expanded", "true"); }
+    placer(terme);
+  }
+
+  document.addEventListener("click", function (evt) {
+    var cible = evt.target;
+    var bouton = cible && cible.closest ? cible.closest(".terme-bouton") : null;
+    if (bouton) {
+      var terme = bouton.closest(".terme");
+      evt.preventDefault();
+      evt.stopPropagation();  // un « ? » dans un résumé repliable ne le replie pas
+      if (terme.classList.contains("terme-ouvert")) { fermer(terme, false); }
+      else { ouvrir(terme); }
+      return;
+    }
+    if (cible && cible.closest && cible.closest(".terme.terme-ouvert .bulle")) { return; }
+    fermerTout(null);
+  }, true);
+
+  document.addEventListener("keydown", function (evt) {
+    if (evt.key !== "Escape") { return; }
+    var ouvert = document.querySelector(".terme.terme-ouvert");
+    if (ouvert) { evt.preventDefault(); fermer(ouvert, true); }
+  });
+
+  function replacerOuverts() {
+    var ouverts = document.querySelectorAll(".terme.terme-ouvert");
+    for (var i = 0; i < ouverts.length; i++) { placer(ouverts[i]); }
+  }
+  window.addEventListener("resize", replacerOuverts);
+  // La zone de travail défile dans son propre cadre : on suit le « ? » ou on ferme.
+  document.addEventListener("scroll", function () { fermerTout(null); }, true);
+
+  /* --- Lexique : recherche au fil de la frappe (sans accents ni majuscules) ---------- */
+  function normaliser(texte) {
+    return (texte || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  }
+
+  function filtrerLexique(champ) {
+    var liste = document.querySelector(champ.getAttribute("data-filtre-lexique"));
+    if (!liste) { return; }
+    var mots = normaliser(champ.value).split(/\s+/).filter(Boolean);
+    var entrees = liste.querySelectorAll(".lexique-entree");
+    var visibles = 0;
+    for (var i = 0; i < entrees.length; i++) {
+      var texte = entrees[i].getAttribute("data-recherche") || "";
+      var garde = mots.every(function (mot) { return texte.indexOf(mot) !== -1; });
+      entrees[i].hidden = !garde;
+      if (garde) { visibles += 1; }
+    }
+    var vide = document.getElementById("lexique-vide");
+    if (vide) { vide.hidden = visibles > 0; }
+    var compte = document.getElementById("compte-lexique");
+    if (compte) {
+      compte.textContent = visibles + (visibles > 1 ? " mots" : " mot") + " sur "
+        + entrees.length + ".";
+    }
+  }
+
+  document.addEventListener("input", function (evt) {
+    var cible = evt.target;
+    if (cible && cible.hasAttribute && cible.hasAttribute("data-filtre-lexique")) {
+      filtrerLexique(cible);
+    }
+  });
 })();

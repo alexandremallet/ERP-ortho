@@ -218,3 +218,137 @@ fieldset.choix { border: 0; padding: 0; margin: 0; }
 .tableau-comptes td { vertical-align: middle; }
 .compte-inactif td { color: var(--texte-doux); }
 .attente-connexion { font-weight: 600; }
+
+/* --- Tableau de bord du mois (accueil) ------------------------------------------------ */
+.bandeau-mise-en-route {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 10px var(--espace); padding: 12px 16px; margin-bottom: var(--espace);
+  border: 1px solid var(--bord); border-left: 6px solid var(--accent);
+  border-radius: var(--rayon); background: var(--accent-pale);
+}
+.bandeau-mise-en-route p { margin: 0; flex: 1 1 320px; }
+.bandeau-mise-en-route-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.bandeau-mise-en-route form { margin: 0; }
+
+.tdb-entete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px var(--espace); margin-bottom: var(--espace); }
+.tdb-entete h1 { margin: 0; }
+.tdb-mois { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tdb-mois a[rel] { font-size: 1.3rem; }
+.tdb-mois-nom { min-width: 10ch; text-align: center; font-weight: 650; }
+
+.tuiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--espace);
+  margin-bottom: var(--espace); }
+.tuile { min-width: 0; padding: 14px 16px; border: 1px solid var(--bord);
+  border-radius: var(--rayon-carte, var(--rayon)); background: var(--surface); box-shadow: var(--ombre, none); }
+.tuile-titre { margin: 0 0 6px; font-size: 0.9rem; font-weight: 650; color: var(--libelle, var(--texte)); }
+.tuile-valeur { margin: 0; font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums;
+  line-height: 1.2; overflow-wrap: anywhere; }
+.tuile-detail { margin: 4px 0 0; font-size: 0.85rem; color: var(--texte-doux); }
+.tuile-detail a { display: inline-flex; align-items: center; min-height: var(--cible); }
+.tuile-facture { border-left: 6px solid var(--accent); }
+.tuile-encaisse { border-left: 6px solid var(--ok); }
+.tuile-attente { border-left: 6px solid var(--attention); }
+
+.tdb-blocs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--espace);
+  margin-bottom: var(--espace); }
+.tdb-bloc { min-width: 0; padding: 14px 16px; border: 1px solid var(--bord);
+  border-radius: var(--rayon-carte, var(--rayon)); background: var(--surface); }
+.tdb-bloc h2 { margin: 0 0 4px; font-size: 1.05rem; }
+.anciennete, .impayes { list-style: none; margin: 8px 0 0; padding: 0; }
+.anciennete-ligne { display: grid; grid-template-columns: 9.5em minmax(60px, 1fr) auto; gap: 2px 10px;
+  align-items: center; padding: 8px 0; border-top: 1px solid var(--bord); }
+.anciennete-ligne:first-child { border-top: 0; }
+.anciennete-libelle { font-weight: 600; }
+.anciennete-montant { font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
+.anciennete-nombre { grid-column: 1 / -1; font-size: 0.85rem; color: var(--texte-doux); }
+/* Barre proportionnelle : un <meter>, sans style en ligne. */
+.anciennete-barre { width: 100%; height: 14px; -webkit-appearance: none; appearance: none;
+  border: 0; border-radius: 999px; background: var(--surface-3, var(--gris-important)); }
+.anciennete-barre::-webkit-meter-bar { height: 14px; border: 0; border-radius: 999px;
+  background: var(--surface-3, var(--gris-important)); }
+.anciennete-barre::-webkit-meter-optimum-value { border-radius: 999px; background: var(--accent); }
+.anciennete-30_60 .anciennete-barre::-webkit-meter-optimum-value { background: var(--attention); }
+.anciennete-plus_60 .anciennete-barre::-webkit-meter-optimum-value { background: var(--erreur); }
+.impaye { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 12px;
+  align-items: center; border-top: 1px solid var(--bord); }
+.impaye:first-child { border-top: 0; }
+.impaye-lien { display: flex; align-items: center; min-height: var(--cible); font-weight: 600;
+  overflow-wrap: anywhere; }
+.impaye-montant { font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
+.impaye-anciennete { font-size: 0.85rem; color: var(--texte-doux); white-space: nowrap; }
+.tdb-aide { margin: 0 0 calc(var(--espace) * 1.5); }
+.tdb-aide summary { display: inline-flex; align-items: center; min-height: var(--cible);
+  cursor: pointer; color: var(--accent-fonce, var(--accent)); font-weight: 600; }
+.tdb-aide dt { margin-top: 6px; font-weight: 650; }
+.tdb-aide dd { margin: 0 0 4px; color: var(--texte-doux); }
+.titre-a-faire { font-size: 1.3rem; }
+
+@media (max-width: 1023px) {
+  .tuiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tdb-blocs { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* --- Mise en route ------------------------------------------------------------------------- */
+.progression-mise-en-route { margin-bottom: var(--espace); }
+.progression-resume { margin: 0 0 8px; font-weight: 600; }
+.progression-etapes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;
+  margin: 0; padding: 0; list-style: none; }
+.progression-etape a { display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  height: 100%; min-height: 72px; padding: 8px 10px; border: 1.5px solid var(--bord);
+  border-radius: var(--rayon); background: var(--surface); color: var(--texte); text-decoration: none; }
+.progression-numero { display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 50%; font-weight: 700;
+  background: var(--surface-3, var(--gris-important)); }
+.progression-titre { font-weight: 650; line-height: 1.2; }
+.progression-etat { font-size: 0.82rem; color: var(--texte-doux); }
+.etape-fait .progression-numero { background: var(--ok); color: var(--sur-couleur, #fff); }
+.etape-fait .progression-etat { color: var(--ok); font-weight: 600; }
+.etape-a-faire .progression-etat { color: var(--attention); font-weight: 600; }
+.etape-courante a { border-color: var(--accent); box-shadow: inset 0 -4px 0 var(--accent); }
+.navigation-etapes { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+  margin: var(--espace) 0; }
+.navigation-etapes .bouton-principal { margin-left: auto; }
+.details-etape { margin: 6px 0 var(--espace); padding-left: 20px; }
+.etat-etape { font-weight: 600; }
+@media (max-width: 1023px) {
+  .progression-etapes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* --- Bulles d'explication « ? » (balise {% terme %}) --------------------------------------- */
+.terme { position: relative; display: inline-block; isolation: isolate; margin: 0 2px;
+  vertical-align: middle; font-size: 1rem; font-weight: normal; letter-spacing: normal;
+  text-transform: none; }
+/* Cible tactile de 44 px ; pastille visible de 26 px. */
+.terme-bouton { position: relative; width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+  margin: -10px -6px; padding: 0; border: 0; background: transparent; box-shadow: none;
+  color: var(--accent-fonce, var(--accent)); font-size: 0.9rem; font-weight: 700; line-height: 1; }
+.terme-bouton::before { content: ""; position: absolute; z-index: -1; inset: 9px; border-radius: 50%;
+  border: 1.5px solid currentColor; background: var(--accent-pale, transparent); }
+.terme-bouton:active { transform: none; background: transparent; }
+.bulle { display: none; position: absolute; z-index: 80; left: 0; top: 100%;
+  width: max-content; max-width: min(22rem, calc(100vw - 16px)); padding: 10px 14px;
+  border: 1px solid var(--bord-fort, var(--bord)); border-radius: var(--rayon);
+  background: var(--surface); color: var(--texte); box-shadow: var(--ombre-forte, none);
+  font-size: 0.9rem; font-weight: normal; line-height: 1.45; text-align: left; white-space: normal; }
+.bulle-titre { display: block; margin-bottom: 2px; }
+.bulle-exemple { display: block; margin-top: 4px; color: var(--texte-doux); font-style: italic; }
+.bulle-lien { display: inline-flex; align-items: center; min-height: var(--cible); }
+/* Sans JavaScript : la bulle se montre tant que le « ? » a le focus. */
+:root:not(.glossaire-js) .terme:focus-within .bulle { display: block; }
+/* Avec JavaScript (socle.js) : ouverte au toucher, placée dans l'écran. */
+.glossaire-js .bulle { position: fixed; }
+.glossaire-js .terme-ouvert .bulle { display: block; }
+/* Le « ? » ouvert passe devant les autres (chaque « ? » isole son propre empilement). */
+.terme-ouvert, :root:not(.glossaire-js) .terme:focus-within { z-index: 90; }
+
+/* --- Lexique ------------------------------------------------------------------------------- */
+.recherche-lexique { max-width: 640px; margin-bottom: 6px; }
+.recherche-lexique-ligne { display: flex; gap: 8px; }
+.recherche-lexique-ligne input { flex: 1 1 auto; }
+.lexique { margin: 0; }
+.lexique-entree { padding: 10px 0; border-top: 1px solid var(--bord); scroll-margin-top: 16px; }
+.lexique-entree:target { padding: 10px; border-radius: var(--rayon); background: var(--accent-pale); }
+.lexique dt { font-weight: 700; }
+.lexique dd { margin: 2px 0 0; }
+.lexique-exemple { display: block; margin-top: 2px; color: var(--texte-doux); font-style: italic; }

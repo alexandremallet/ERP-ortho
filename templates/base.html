@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% include "socle/_theme_tete.html" %}
   {% comment %}HTMX remplace aussi les réponses 409 et 422 : erreurs de saisie de l'édition en ligne.
      allowEval:false : ni hx-on, ni « js: », ni filtres d'événement évalués (la politique de
      contenu refuse eval de toute façon ; voir apps/socle/securite.py).{% endcomment %}
@@ -14,7 +15,7 @@
   <link rel="stylesheet" href="{% static 'css/assistant.css' %}">
   <meta name="theme-color" content="#0e1416">
   <link rel="icon" type="image/svg+xml" href="{% static 'icones/favicon.svg' %}">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
   <script src="{% static 'vendor/htmx.min.js' %}" defer></script>
   <script src="{% static 'js/socle.js' %}" defer></script>
   <script src="{% static 'js/referentiels.js' %}" defer></script>
@@ -48,6 +49,7 @@
           <a href="{{ u_contacts }}" {% if request.path == u_contacts %}aria-current="page"{% endif %}>Contacts</a>
           <a href="{{ u_medecins }}" {% if request.path == u_medecins %}aria-current="page"{% endif %}>Médecins à appeler</a>
           <a href="{{ u_parametres }}" {% if request.path == u_parametres %}aria-current="page"{% endif %}>Paramètres</a>
+          {% include "socle/_liens_plus.html" %}
           <a href="{{ u_journal }}" {% if request.path == u_journal %}aria-current="page"{% endif %}>Journal</a>
           {% if user.is_superuser %}{% url 'socle:comptes' as u_comptes %}<a href="{{ u_comptes }}" {% if request.path == u_comptes %}aria-current="page"{% endif %}>Comptes</a>{% endif %}
           {% url 'socle:mot_de_passe' as u_mdp %}<a href="{{ u_mdp }}" {% if request.path == u_mdp %}aria-current="page"{% endif %}>Mon mot de passe</a>
@@ -64,6 +66,7 @@
       </details>
     </nav>
     <span class="utilisateur">{{ user.get_username }}</span>
+    {% include "socle/_bouton_theme.html" %}
     <form method="post" action="{% url 'socle:verrouiller' %}" id="form-verrouiller">
       {% csrf_token %}
       <button type="submit" class="bouton">Verrouiller</button>

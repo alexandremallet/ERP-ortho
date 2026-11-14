@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% load edition %}
+{% load edition glossaire %}
 {% block titre %}Paramètres du cabinet{% endblock %}
 {% block contenu %}
   <h1>Paramètres du cabinet</h1>
   <p class="aide">Chaque champ s'enregistre dès que vous le quittez. Les champs en gris sont à renseigner.</p>
   {% for titre, champs in groupes %}
     <section class="groupe-champs">
-      <h2>{{ titre }}</h2>
+      <h2>{{ titre }}{% if titre == "Identifiants professionnels" %} {% terme "rpps" %}{% endif %}</h2>
       {% for nom, aide in champs %}{% champ parametres nom aide=aide %}{% endfor %}
     </section>
   {% endfor %}

@@ -7,13 +7,15 @@
    Règles tenues partout : cibles tactiles d'au moins 48 px, rien qui dépende du survol,
    aucune ressource externe (icônes locales dans static/icones/).
 
-   Le thème sombre est le thème par défaut. Les couleurs du thème clair sont gardées plus
-   bas, sous `:root[data-theme="clair"]`, pour un futur réglage « clair / sombre ». */
+   Le thème sombre est le thème par défaut (décision D7). Le thème clair (plein soleil,
+   impression) s'applique quand <html data-theme="clair"> : c'est static/js/theme.js qui
+   pose l'attribut, d'après le choix mémorisé sur le poste (bouton « Clair / Sombre »).
+   Les deux jeux de couleurs ci-dessous définissent EXACTEMENT les mêmes variables
+   (vérifié par tests/socle/test_theme.py) ; l'impression reprend le jeu clair. */
 
+/* Couleurs — thème sombre (par défaut) */
 :root {
   color-scheme: dark;
-
-  /* Couleurs — thème sombre */
   --fond: #0e1416;
   --surface: #172023;
   --surface-2: #121a1c;
@@ -44,63 +46,80 @@
   --bouton-fond: #212c30;
   --onglet-actif: #31423f;
   --anneau: rgba(47, 191, 172, 0.3);
-
+  --voile: rgba(0, 0, 0, 0.55);
+  --ombre: 0 1px 2px rgba(0, 0, 0, 0.35), 0 6px 18px rgba(0, 0, 0, 0.25);
+  --ombre-forte: 0 14px 40px rgba(0, 0, 0, 0.6);
+  --ombre-onglet: 0 1px 3px rgba(0, 0, 0, 0.25);
+  --lueur-page: rgba(47, 191, 172, 0.22);
   /* Barre de navigation latérale */
-  --rail: 92px;
   --rail-fond: #080c0d;
   --rail-texte: #93a8ad;
   --rail-actif: #ffffff;
   --rail-repere: #2fbfac;
-  --barre-basse: 70px;
+  --rail-selection: rgba(255, 255, 255, 0.1);
+  --rail-appui: rgba(255, 255, 255, 0.2);
+  --rail-discret: rgba(255, 255, 255, 0.55);
+}
 
-  /* Mesures */
+/* Couleurs — thème clair : texte presque noir sur fond presque blanc, accents foncés,
+   pour rester lisible en plein soleil (contraste du texte principal ≥ 7:1). */
+:root[data-theme="clair"] {
+  color-scheme: light;
+  --fond: #f6f5f1;
+  --surface: #ffffff;
+  --surface-2: #fbfaf7;
+  --surface-3: #ebe7df;
+  --bord: #d6d0c4;
+  --bord-fort: #a9a294;
+  --texte: #111a1c;
+  --texte-doux: #46535a;
+  --libelle: #26343a;
+  --accent: #0b5f58;
+  --accent-fonce: #084a44;
+  --accent-pale: #ddefeb;
+  --accent-texte: #ffffff;
+  --sur-couleur: #ffffff;
+  --ok: #146b3d;
+  --ok-pale: #e1f2e7;
+  --erreur: #a3221b;
+  --erreur-pale: #fceceb;
+  --attention: #7a4700;
+  --attention-pale: #fff1d2;
+  --violet: #46287a;
+  --violet-fort: #55438a;
+  --violet-pale: #e8e1f3;
+  --gris-important: #e4e0d7;
+  --gris-champ: #f0ede6;
+  --gris-repere: #7d878c;
+  --champ-fond: #ffffff;
+  --bouton-fond: #ffffff;
+  --onglet-actif: #ffffff;
+  --anneau: rgba(11, 95, 88, 0.28);
+  --voile: rgba(17, 26, 28, 0.45);
+  --ombre: 0 1px 2px rgba(17, 26, 28, 0.08), 0 4px 14px rgba(17, 26, 28, 0.06);
+  --ombre-forte: 0 10px 34px rgba(8, 48, 44, 0.25);
+  --ombre-onglet: 0 1px 3px rgba(17, 26, 28, 0.18);
+  --lueur-page: rgba(11, 95, 88, 0.12);
+  /* Barre de navigation latérale : elle reste foncée, comme un cadre. */
+  --rail-fond: #0f302e;
+  --rail-texte: #d2e4e0;
+  --rail-actif: #ffffff;
+  --rail-repere: #63d2c2;
+  --rail-selection: rgba(255, 255, 255, 0.14);
+  --rail-appui: rgba(255, 255, 255, 0.24);
+  --rail-discret: rgba(255, 255, 255, 0.7);
+}
+
+/* Mesures (communes aux deux thèmes) */
+:root {
+  --rail: 92px;
+  --barre-basse: 70px;
   --cible: 48px;
   --rayon: 12px;
   --rayon-carte: 16px;
   --espace: 14px;
-  --ombre: 0 1px 2px rgba(0, 0, 0, 0.35), 0 6px 18px rgba(0, 0, 0, 0.25);
-  --ombre-forte: 0 14px 40px rgba(0, 0, 0, 0.6);
 
   font-size: clamp(16px, 0.55vw + 10.5px, 18px);
-}
-
-:root[data-theme="clair"] {
-  color-scheme: light;
-  --fond: #f3f1ec;
-  --surface: #ffffff;
-  --surface-2: #faf9f6;
-  --surface-3: #ebe7df;
-  --bord: #e0dbd1;
-  --bord-fort: #c9c3b7;
-  --texte: #1b2528;
-  --texte-doux: #5c696f;
-  --libelle: #354247;
-  --accent: #0e6b63;
-  --accent-fonce: #0a514b;
-  --accent-pale: #e1f0ed;
-  --accent-texte: #ffffff;
-  --sur-couleur: #ffffff;
-  --ok: #1a7a47;
-  --ok-pale: #e3f3e9;
-  --erreur: #b3261e;
-  --erreur-pale: #fceceb;
-  --attention: #8f5600;
-  --attention-pale: #fff3d9;
-  --violet: #4b2a7b;
-  --violet-fort: #5b4b8a;
-  --violet-pale: #e8e1f3;
-  --gris-important: #e6e3dc;
-  --gris-champ: #f1eee8;
-  --gris-repere: #9aa3a7;
-  --champ-fond: #ffffff;
-  --bouton-fond: #ffffff;
-  --onglet-actif: #ffffff;
-  --anneau: #cfe6e2;
-  --rail-fond: #0f302e;
-  --rail-texte: #c3d9d5;
-  --rail-repere: #63d2c2;
-  --ombre: 0 1px 2px rgba(27, 37, 40, 0.06), 0 4px 14px rgba(27, 37, 40, 0.05);
-  --ombre-forte: 0 10px 34px rgba(15, 48, 46, 0.22);
 }
 
 html { -webkit-text-size-adjust: 100%; }
@@ -177,6 +196,7 @@ body > .maitre-detail.arbre-replie { grid-template-columns: 0 minmax(0, 1fr); }
 .barre .bouton-arbre,
 .barre .navigation > a,
 .barre .menu-plus > summary,
+.barre #bouton-theme,
 .barre #form-verrouiller button {
   display: flex;
   flex-direction: column;
@@ -208,6 +228,7 @@ body > .maitre-detail.arbre-replie { grid-template-columns: 0 minmax(0, 1fr); }
 .barre .bouton-arbre::before,
 .barre .navigation > a::before,
 .barre .menu-plus > summary::before,
+.barre #bouton-theme::before,
 .barre #form-verrouiller button::before {
   content: "";
   flex: none;
@@ -228,11 +249,13 @@ body > .maitre-detail.arbre-replie { grid-template-columns: 0 minmax(0, 1fr); }
 .barre .navigation > a[href^="/soins2000"] { --icone: url("../icones/soins2000.svg"); }
 .barre .menu-plus > summary { --icone: url("../icones/plus.svg"); }
 .barre #form-verrouiller button { --icone: url("../icones/verrou.svg"); }
+.barre #bouton-theme { --icone: url("../icones/theme-clair.svg"); }
+.barre #bouton-theme[data-theme-vers="sombre"] { --icone: url("../icones/theme-sombre.svg"); }
 
 .barre .navigation > a[aria-current="page"],
 .barre .menu-plus[open] > summary,
 .barre .menu-plus:has(a[aria-current="page"]) > summary {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--rail-selection);
   color: var(--rail-actif);
   font-weight: 700;
 }
@@ -240,7 +263,8 @@ body > .maitre-detail.arbre-replie { grid-template-columns: 0 minmax(0, 1fr); }
 .barre .navigation > a:active,
 .barre .bouton-arbre:active,
 .barre .menu-plus > summary:active,
-.barre #form-verrouiller button:active { background: rgba(255, 255, 255, 0.2); filter: none; }
+.barre #form-verrouiller button:active,
+.barre #bouton-theme:active { background: var(--rail-appui); filter: none; }
 
 .barre .menu-plus { position: static; }
 .barre .menu-plus > summary::after { content: none; }
@@ -274,7 +298,7 @@ body > .maitre-detail.arbre-replie { grid-template-columns: 0 minmax(0, 1fr); }
 
 .barre .utilisateur {
   padding: 0 2px;
-  color: rgba(255, 255, 255, 0.55);
+  color: var(--rail-discret);
   font-size: 0.62rem;
   text-align: center;
   overflow: hidden;
@@ -544,7 +568,7 @@ input[type="file"]::file-selector-button {
 .onglet[aria-current="page"] {
   background: var(--onglet-actif);
   color: var(--accent-fonce);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--ombre-onglet);
 }
 
 /* --- Tableaux ------------------------------------------------------------------------ */
@@ -597,7 +621,7 @@ body .cadre-apercu, body .cadre-lettre, body .apercu-document iframe { backgroun
   min-height: 100vh;
   padding: 10vh 16px 40px;
   background:
-    radial-gradient(1200px 520px at 50% -180px, rgba(47, 191, 172, 0.22), transparent 70%),
+    radial-gradient(1200px 520px at 50% -180px, var(--lueur-page), transparent 70%),
     var(--fond);
 }
 .carte-seule { padding: 30px 30px 26px; border-radius: 22px; box-shadow: var(--ombre-forte); }
@@ -652,6 +676,7 @@ body .cadre-apercu, body .cadre-lettre, body .apercu-document iframe { backgroun
   .barre .bouton-arbre,
   .barre .navigation > a,
   .barre .menu-plus > summary,
+  .barre #bouton-theme,
   .barre #form-verrouiller button {
     flex: 1 0 auto;
     width: auto;
@@ -683,7 +708,7 @@ body .cadre-apercu, body .cadre-lettre, body .apercu-document iframe { backgroun
     position: fixed;
     z-index: 35;
     inset: 0 0 var(--barre-basse) 0;
-    background: rgba(0, 0, 0, 0.55);
+    background: var(--voile);
   }
 
   .detail { padding: 18px 16px 48px; }
@@ -700,9 +725,58 @@ body .cadre-apercu, body .cadre-lettre, body .apercu-document iframe { backgroun
   * { transition: none !important; animation-duration: 0.01ms !important; }
 }
 
-/* Impression : la page seule, sans navigation ni dossiers. */
+/* Impression : la page seule, sans navigation ni dossiers, toujours en thème clair.
+   Le jeu de couleurs ci-dessous est la copie exacte de :root[data-theme="clair"]
+   (vérifié par tests/socle/test_theme.py). */
 @media print {
+  :root,
+  :root[data-theme="clair"] {
+    color-scheme: light;
+    --fond: #f6f5f1;
+    --surface: #ffffff;
+    --surface-2: #fbfaf7;
+    --surface-3: #ebe7df;
+    --bord: #d6d0c4;
+    --bord-fort: #a9a294;
+    --texte: #111a1c;
+    --texte-doux: #46535a;
+    --libelle: #26343a;
+    --accent: #0b5f58;
+    --accent-fonce: #084a44;
+    --accent-pale: #ddefeb;
+    --accent-texte: #ffffff;
+    --sur-couleur: #ffffff;
+    --ok: #146b3d;
+    --ok-pale: #e1f2e7;
+    --erreur: #a3221b;
+    --erreur-pale: #fceceb;
+    --attention: #7a4700;
+    --attention-pale: #fff1d2;
+    --violet: #46287a;
+    --violet-fort: #55438a;
+    --violet-pale: #e8e1f3;
+    --gris-important: #e4e0d7;
+    --gris-champ: #f0ede6;
+    --gris-repere: #7d878c;
+    --champ-fond: #ffffff;
+    --bouton-fond: #ffffff;
+    --onglet-actif: #ffffff;
+    --anneau: rgba(11, 95, 88, 0.28);
+    --voile: rgba(17, 26, 28, 0.45);
+    --ombre: 0 1px 2px rgba(17, 26, 28, 0.08), 0 4px 14px rgba(17, 26, 28, 0.06);
+    --ombre-forte: 0 10px 34px rgba(8, 48, 44, 0.25);
+    --ombre-onglet: 0 1px 3px rgba(17, 26, 28, 0.18);
+    --lueur-page: rgba(11, 95, 88, 0.12);
+    /* Barre de navigation latérale : elle reste foncée, comme un cadre. */
+    --rail-fond: #0f302e;
+    --rail-texte: #d2e4e0;
+    --rail-actif: #ffffff;
+    --rail-repere: #63d2c2;
+    --rail-selection: rgba(255, 255, 255, 0.14);
+    --rail-appui: rgba(255, 255, 255, 0.24);
+    --rail-discret: rgba(255, 255, 255, 0.7);
+  }
   body:has(> .barre) { display: block; height: auto; overflow: visible; }
-  body > .barre, .arbre { display: none; }
+  body > .barre, .arbre, .terme-bouton, .bulle { display: none; }
   .detail { height: auto; overflow: visible; padding: 0; }
 }

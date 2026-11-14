@@ -1,0 +1,2 @@
+{# Liens du socle pour le menu « Plus » de base.html. #}{% url 'socle:lexique' as u_lexique %}{% url 'socle:mise_en_route' as u_mise_en_route %}<a href="{{ u_lexique }}" {% if request.path == u_lexique %}aria-current="page"{% endif %}>Lexique (mots du métier)</a>
+<a href="{{ u_mise_en_route }}" {% if request.path == u_mise_en_route %}aria-current="page"{% endif %}>Mise en route</a>

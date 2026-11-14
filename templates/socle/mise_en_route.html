@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% load edition glossaire %}
+{% block titre %}Mise en route{% endblock %}
+{% block contenu %}
+  <h1>Mise en route</h1>
+  <p class="aide">Cinq réglages à faire une fois. Chaque étape se règle dans l'ordre que vous
+    voulez ; vous pouvez en passer une et y revenir plus tard. Rien n'est bloquant.</p>
+
+  {% include "socle/_mise_en_route_progression.html" %}
+
+  <section class="groupe-champs etape-mise-en-route" aria-labelledby="titre-etape">
+    <h2 id="titre-etape">Étape {{ etape.numero }} sur {{ etapes|length }} : {{ etape.titre }}</h2>
+
+    {% if etape.code == "cabinet" or etape.code == "banque" %}
+      {% if etape.code == "cabinet" %}
+        <p class="aide">Ces informations figurent sur les factures et les courriers. Chaque
+          champ s'enregistre dès que vous le quittez ; les champs en gris sont à remplir.
+          Numéros professionnels : RPPS {% terme "rpps" %} et ADELI {% terme "adeli" %}.</p>
+      {% else %}
+        <p class="aide">Ces coordonnées sont imprimées sur les factures pour que les familles et
+          les établissements puissent payer par virement ou par chèque. Elles restent sur ce
+          poste. Chaque champ s'enregistre dès que vous le quittez.</p>
+      {% endif %}
+      <div class="grille-champs">
+        {% for nom, aide in champs_etape %}{% champ parametres nom aide=aide %}{% endfor %}
+      </div>
+    {% else %}
+      <p class="etat-etape">{{ etape.resume }}</p>
+      {% if etape.details %}
+        <ul class="details-etape">{% for d in etape.details %}<li>{{ d }}</li>{% endfor %}</ul>
+      {% endif %}
+      {% if etape.code == "tarifs" %}
+        <p class="aide">Les tarifs des actes {% terme "cotation" %} viennent de la grille
+          officielle ; ils changent quelques fois par an. On vérifie la grille, puis on la
+          valide d'un bouton.</p>
+      {% elif etape.code == "sauvegarde" %}
+        <p class="aide">Chaque jour, une copie chiffrée des données part sur une clé USB ou un
+          disque externe que vous gardez. La phrase secrète sert à la relire : notez-la sur
+          papier, en lieu sûr.</p>
+      {% elif etape.code == "messagerie" %}
+        <p class="aide">Le compte e-mail du cabinet sert à envoyer les factures, les relances
+          et les courriers aux médecins, toujours après un aperçu et votre accord.</p>
+      {% endif %}
+      {% if etape.url %}<p><a class="bouton bouton-principal" href="{{ etape.url }}">{{ etape.libelle_url }}</a></p>{% endif %}
+    {% endif %}
+  </section>
+
+  <nav class="navigation-etapes" aria-label="Passer d'une étape à l'autre">
+    {% if precedente %}<a class="bouton" href="?etape={{ precedente }}">‹ Étape précédente</a>{% endif %}
+    {% if suivante %}
+      <a class="bouton bouton-principal" href="?etape={{ suivante }}">{% if etape.fait %}Étape suivante ›{% else %}Passer à l'étape suivante ›{% endif %}</a>
+    {% else %}
+      <a class="bouton bouton-principal" href="{% url 'socle:accueil' %}">Terminer et revenir à l'accueil</a>
+    {% endif %}
+  </nav>
+
+  {% if parametres.mise_en_route_masquee %}
+    <form method="post" action="{% url 'socle:masquer_mise_en_route' %}" class="reafficher-mise-en-route">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <input type="hidden" name="afficher" value="oui">
+      <p class="aide">Le rappel de mise en route est masqué sur l'accueil.
+        <button type="submit" class="bouton">L'afficher de nouveau</button></p>
+    </form>
+  {% endif %}
+{% endblock %}
