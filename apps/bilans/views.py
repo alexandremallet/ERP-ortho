@@ -40,6 +40,7 @@ from connecteurs.base import ConnecteurReelIndisponible
 from . import rendu
 from . import schema as sch
 from . import services
+from . import signature as signature_mod
 from .models import Bilan, ParametresBilans, StatutBilan
 
 logger = logging.getLogger("ortho.bilans")
@@ -102,12 +103,43 @@ def liste(request):
 
 @require_GET
 def parametres(request):
+    parametres = ParametresBilans.charger()
+    image = signature_mod.image_en_donnees(parametres)
     return render(request, "bilans/parametres.html", {
-        "parametres": ParametresBilans.charger(),
+        "parametres": parametres,
         "cabinet": ParametresCabinet.charger(),
         "url_parametres_cabinet": _url_ou_vide("socle:parametres"),
+        "signature_image": image,
+        "signature_illisible": parametres.image_signature_id is not None and not image,
+        "signature_taille_max": signature_mod.TAILLE_MAX,
         "onglet": "parametres",
     })
+
+
+@require_POST
+def signature(request):
+    """Image de la signature (décision D86) : « image » déposée (PNG ou JPEG, contrôlée par
+    son contenu), ou ``action=enlever`` (le fichier reste archivé)."""
+    retour = reverse("bilans:parametres") + "#signature"
+    if request.POST.get("action") == "enlever":
+        signature_mod.retirer(request.user)
+        messages.info(request, "La signature ne sera plus imprimée sur les comptes rendus. "
+                               "L'image reste archivée dans vos documents.")
+        return redirect(retour)
+    fichier = request.FILES.get("image")
+    if fichier is None:
+        messages.error(request, "Choisissez d'abord l'image de votre signature.")
+        return redirect(retour)
+    if fichier.size > signature_mod.TAILLE_MAX:
+        messages.error(request, "Image trop lourde : 2 Mo au plus.")
+        return redirect(retour)
+    try:
+        signature_mod.deposer(fichier.read(), request.user)
+    except signature_mod.ImageInvalide as erreur:
+        messages.error(request, f"Image refusée : {erreur}")
+        return redirect(retour)
+    messages.success(request, "Signature enregistrée : elle s'imprimera sur chaque compte rendu.")
+    return redirect(retour)
 
 
 # --- Création depuis un acte ---------------------------------------------------------------
@@ -151,7 +183,8 @@ def _bilan(pk: int) -> Bilan:
 
 
 def _choix(liste, retenus) -> list[dict]:
-    return [{"code": c.code, "libelle": c.libelle, "retenu": c.code in retenus} for c in liste]
+    return [{"code": c.code, "libelle": c.libelle, "retenu": c.code in retenus,
+             "ancien": getattr(c, "ancien", False)} for c in liste]
 
 
 def contexte_rubrique(bilan: Bilan, rubrique: sch.Rubrique, *, valeur=None, etat: str = "",
@@ -174,7 +207,9 @@ def contexte_rubrique(bilan: Bilan, rubrique: sch.Rubrique, *, valeur=None, etat
     retenus = set(sch.choix_retenus(rubrique, valeur))
     precisions = valeur.get("precisions") or {}
     contexte.update({
-        "choix": _choix(rubrique.choix, retenus),
+        # Un choix ancien (version précédente du formulaire) n'apparaît que s'il est
+        # retenu, pour pouvoir le remplacer (décision D84).
+        "choix": _choix(rubrique.choix_affiches(retenus), retenus),
         "etats": _choix(rubrique.etat, {valeur.get("etat")}),
         "aucun_choix": not retenus,
         "aucun_etat": not valeur.get("etat"),
@@ -222,28 +257,25 @@ def contexte_cotation(bilan: Bilan, *, etat: str = "", erreurs=()) -> dict:
     }
 
 
-def _canaux(bilan: Bilan, contact) -> list:
-    return services.canaux_possibles(bilan, contact) if contact is not None else []
-
-
 @require_GET
 def bilan(request, pk):
     bilan = _bilan(pk)
     bilan = _bilan(services.rattraper_envois(bilan).pk)
     acte = bilan.acte
-    equipe = []
-    if bilan.est_fige and bilan.copie_equipe_soignante:
-        equipe = [{"contact": c, "canaux": _canaux(bilan, c)} for c in services.contacts_equipe(bilan)]
     envois = list(services.envois_de(bilan).select_related("destinataire").order_by("-cree_le",
                                                                                      "-pk"))
-    from . import vues_assistant
+    from . import vues_assistant, vues_envoi
 
     assistant = vues_assistant.disponible(bilan)
+    dictee = ParametresBilans.charger().proposer_dictee
     return render(request, "bilans/bilan.html", {
-        # Notes et assistant : brouillon seulement (un compte rendu finalisé est en
-        # lecture seule, sans proposition ni bouton).
+        # Décision D82 : le bilan se remplit en cochant ; la zone des notes et l'assistant
+        # n'apparaissent que si « Proposer la dictée des notes » est coché dans les
+        # paramètres (des notes déjà écrites restent visibles). Brouillon seulement.
         "assistant": assistant,
-        "notes_visibles": bilan.est_brouillon and (assistant or bool(bilan.notes_dictees)),
+        "notes_visibles": bilan.est_brouillon and (dictee or bool(bilan.notes_dictees)),
+        # Décision D83 : bloc « Envoyer le compte rendu » sous le bilan.
+        "envoi": vues_envoi.contexte_envoi(bilan),
         "aide_notes": AIDE_NOTES,
         "assistant_dictee": vues_assistant.contexte_dictee(bilan) if assistant else {},
         "assistant_redaction": vues_assistant.contexte_redaction(bilan) if assistant else {},
@@ -254,8 +286,6 @@ def bilan(request, pk):
         "cotation": contexte_cotation(bilan),
         "manquants": services.manquants_entete(bilan) if bilan.est_brouillon else [],
         "precedents": list(services.precedents_possibles(bilan)) if bilan.est_brouillon else [],
-        "canaux": _canaux(bilan, bilan.destinataire) if bilan.est_fige else [],
-        "equipe": equipe,
         "envois": envois,
         "revisions": list(bilan.revisions.select_related("rouvert_par").order_by("-numero")),
         "fiche": bilan.deglutition.document_fiche,

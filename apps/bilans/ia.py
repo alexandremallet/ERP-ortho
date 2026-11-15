@@ -82,8 +82,12 @@ SYSTEME_DICTEE = (
 CONSIGNES_BLOC = {
     "diagnostic": "Défauts : seulement ceux que les notes nomment comme défaut, trouble ou "
                   "diagnostic retenu.",
+    # Décision D84 : toux directe et toux secondaire se cochent séparément.
+    # DÉCISION PROVISOIRE : sans précision dans les notes, aucune des deux n'est cochée
+    # (l'orthophoniste choisit à la main) plutôt que de deviner.
     "observations_repas": "Une rubrique est alteree seulement si les notes décrivent une "
-                          "difficulté.",
+                          "difficulté. toux_directe ou toux_secondaire seulement si les notes "
+                          "disent laquelle.",
 }
 SYSTEME_REDACTION = (
     "Tu rédiges trois textes courts du compte rendu d'un bilan de déglutition, pour une "
@@ -138,7 +142,7 @@ def ligne_rubrique(rubrique: sch.Rubrique) -> str:
     nombre = "1" if rubrique.type == sch.CHOIX_UNIQUE else "n"
     if rubrique.precisions:
         nombre += "+precision"
-    parties.append(f"{nombre}: " + ", ".join(rubrique.codes_choix))
+    parties.append(f"{nombre}: " + ", ".join(rubrique.codes_proposes))
     if rubrique.type == sch.CHOIX_AUTRE:
         parties.append("autre: texte")
     return f"{rubrique.code} " + " ; ".join(parties)
@@ -182,12 +186,13 @@ def schema_valeur(rubrique: sch.Rubrique) -> dict:
     quand la rubrique a un état (correcte / altérée) ou un « autre » libre ; texte ou null."""
     if rubrique.type == sch.TEXTE:
         return {"type": ["string", "null"], "maxLength": LONGUEUR_TEXTE_DICTEE}
+    # Jamais un choix ancien (remplacé dans la version courante du formulaire).
     if rubrique.precisions:
-        choix = _liste_precisions(rubrique.codes_choix)
+        choix = _liste_precisions(rubrique.codes_proposes)
     elif rubrique.type == sch.CHOIX_UNIQUE:
-        choix = _enum_ou_null(rubrique.codes_choix)
+        choix = _enum_ou_null(rubrique.codes_proposes)
     else:
-        choix = _liste(rubrique.codes_choix)
+        choix = _liste(rubrique.codes_proposes)
     if not rubrique.etat and rubrique.type != sch.CHOIX_AUTRE:
         return choix
     proprietes = {}
@@ -240,9 +245,9 @@ def jetons_max(bloc: sch.Bloc) -> int:
         if r.type == sch.TEXTE:
             total += 80
             continue
-        total += 4 * len(r.choix) if r.multiple else 6
+        total += 4 * len(r.choix_proposes) if r.multiple else 6
         if r.precisions:
-            total += 15 * min(len(r.choix), 4)
+            total += 15 * min(len(r.choix_proposes), 4)
         if r.etat:
             total += 8
         if r.type == sch.CHOIX_AUTRE:
@@ -320,7 +325,7 @@ def vocabulaire_bloc(bloc: sch.Bloc) -> frozenset[str]:
     sources = [bloc.libelle, SYNONYMES.get(bloc.code, "")]
     for r in rubriques_dictee(bloc):
         sources += [r.libelle, r.code.replace("_", " ")]
-        for c in (*r.choix, *r.etat):
+        for c in (*r.choix_proposes, *r.etat):
             sources += [c.libelle, c.code.replace("_", " ")]
     mots = {m for s in sources for m in _mots(s)
             if len(m) >= 3 and m not in _MOTS_VIDES and m not in _TROP_GENERAUX}
@@ -366,7 +371,7 @@ def _lire(rubrique: sch.Rubrique, brut):
     retenus: list[str] = []
     if rubrique.type == sch.CHOIX_UNIQUE:
         if choix_brut is not None:
-            if not isinstance(choix_brut, str) or choix_brut not in rubrique.codes_choix:
+            if not isinstance(choix_brut, str) or choix_brut not in rubrique.codes_proposes:
                 return None
             retenus = [choix_brut]
     else:
@@ -380,11 +385,11 @@ def _lire(rubrique: sch.Rubrique, brut):
                 if precision is not None and not isinstance(precision, str):
                     return None
                 if isinstance(precision, str) and precision.strip() \
-                        and code in rubrique.codes_choix:
+                        and code in rubrique.codes_proposes:
                     precisions[code] = precision.strip()[:LONGUEUR_LIBRE]
             else:
                 code = element
-            if not isinstance(code, str) or code not in rubrique.codes_choix:
+            if not isinstance(code, str) or code not in rubrique.codes_proposes:
                 return None
             if code not in retenus:
                 retenus.append(code)
@@ -393,7 +398,7 @@ def _lire(rubrique: sch.Rubrique, brut):
         partiel["etat"] = etat
     if retenus:
         partiel["choix"] = (retenus[0] if rubrique.type == sch.CHOIX_UNIQUE
-                            else [c for c in rubrique.codes_choix if c in retenus])
+                            else [c for c in rubrique.codes_proposes if c in retenus])
     elif etat == ETAT_CORRECT and rubrique.multiple:
         partiel["choix"] = []  # « correcte » : plus aucune difficulté cochée
     if precisions:
@@ -600,11 +605,23 @@ def exemple_dictee(demande) -> dict:
             continue
         propres = racines(rubrique.libelle) - {m[:5] for m in _TROP_GENERAUX}
         trouves, passage = [], ""
-        for choix in rubrique.choix:
+        proposes = rubrique.choix_proposes
+        colonne_opposee = {"solides": "liquides", "liquides": "solides"}.get(rubrique.colonne)
+        for choix in proposes:
             specifiques = racines(choix.libelle) - propres
             if not specifiques:
                 continue
+            # Mots qui distinguent ce choix de ses voisins (« directe » pour « Toux
+            # directe ») : quand il y en a, l'un d'eux doit figurer dans le passage, sinon
+            # « toux aux liquides » cocherait à la fois toux directe et toux secondaire.
+            voisins = set().union(*(racines(c.libelle) for c in proposes if c is not choix))
+            distinctifs = specifiques - voisins
             for texte, dans in segments:
+                if distinctifs and not distinctifs & dans:
+                    continue
+                if colonne_opposee and racines(colonne_opposee) & dans \
+                        and not racines(rubrique.colonne) & dans:
+                    continue  # « … aux liquides » ne remplit pas la rubrique des solides
                 if (propres & dans and specifiques & dans) or \
                         (len(specifiques) >= 2 and specifiques <= dans):
                     trouves.append(choix.code)

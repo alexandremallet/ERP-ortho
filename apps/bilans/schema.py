@@ -31,7 +31,7 @@ dépendance.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 CHOIX_UNIQUE = "choix_unique"
 CHOIX_MULTIPLES = "choix_multiples"
@@ -52,6 +52,11 @@ LONGUEUR_TEXTE_MAX = 5000
 class Choix:
     code: str
     libelle: str
+    # Choix d'une version précédente remplacé par d'autres (version 3 : « Toux : directe /
+    # secondaire » devenu « Toux directe » et « Toux secondaire », décision D84). Toujours
+    # valide (une saisie ancienne reste lisible avec son libellé d'origine), mais affiché
+    # seulement quand il est déjà retenu, et jamais proposé par l'assistant.
+    ancien: bool = False
 
 
 @dataclass(frozen=True)
@@ -99,6 +104,21 @@ class Rubrique:
     @property
     def codes_choix(self) -> tuple[str, ...]:
         return tuple(c.code for c in self.choix)
+
+    @property
+    def choix_proposes(self) -> tuple[Choix, ...]:
+        """Choix offerts pour une nouvelle saisie (sans les choix anciens)."""
+        return tuple(c for c in self.choix if not c.ancien)
+
+    @property
+    def codes_proposes(self) -> tuple[str, ...]:
+        return tuple(c.code for c in self.choix_proposes)
+
+    def choix_affiches(self, retenus) -> tuple[Choix, ...]:
+        """Choix à afficher (formulaire, compte rendu) : les choix proposés, plus un choix
+        ancien seulement s'il est retenu."""
+        retenus = set(retenus or ())
+        return tuple(c for c in self.choix if not c.ancien or c.code in retenus)
 
     @property
     def codes_etat(self) -> tuple[str, ...]:
@@ -667,8 +687,47 @@ SCHEMA_V2 = Schema(
     ),
 )
 
-SCHEMAS: dict[int, Schema] = {1: SCHEMA_V1, 2: SCHEMA_V2}
-VERSION_COURANTE = 2
+
+# --- Version 3 : toux directe et toux secondaire séparées (décision D84, 15/11/2026) --------
+#
+# « Il faut mettre les 6 combinaisons, il faut pouvoir cocher toux direct et toux secondaire
+# pour les liquides et solides. » Le choix unique « Toux : directe / secondaire » devient
+# deux choix, cochables chacun pour les solides et pour les liquides. L'ancien choix reste
+# connu (``ancien=True``) : un bilan qui le portait le garde, lisible avec son libellé
+# d'origine, jusqu'à ce que l'orthophoniste le remplace. Tout le reste est identique à la
+# version 2 (mêmes codes, mêmes libellés, même mise en page).
+
+
+def _remplacer_toux(choix: tuple[Choix, ...]) -> tuple[Choix, ...]:
+    resultat = []
+    for c in choix:
+        if c.code == "toux":
+            resultat += [Choix("toux_directe", "Toux directe"),
+                         Choix("toux_secondaire", "Toux secondaire"),
+                         replace(c, ancien=True)]
+        else:
+            resultat.append(c)
+    return tuple(resultat)
+
+
+DIFFICULTES_DEGLUTITION_V3 = _remplacer_toux(DIFFICULTES_DEGLUTITION_V2)
+
+
+def _derivee(base: Schema, version: int, choix: dict[str, tuple[Choix, ...]]) -> Schema:
+    """Copie d'un schéma où seules les listes de choix des rubriques citées changent."""
+    return Schema(version=version, titre=base.titre, blocs=tuple(
+        replace(bloc, rubriques=tuple(replace(r, choix=choix[r.code]) if r.code in choix
+                                      else r for r in bloc.rubriques))
+        for bloc in base.blocs))
+
+
+SCHEMA_V3 = _derivee(SCHEMA_V2, 3, {
+    "deglutition_solides": DIFFICULTES_DEGLUTITION_V3,
+    "deglutition_liquides": DIFFICULTES_DEGLUTITION_V3,
+})
+
+SCHEMAS: dict[int, Schema] = {1: SCHEMA_V1, 2: SCHEMA_V2, 3: SCHEMA_V3}
+VERSION_COURANTE = 3
 
 
 class VersionInconnue(KeyError):

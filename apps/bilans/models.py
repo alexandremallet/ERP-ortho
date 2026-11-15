@@ -6,7 +6,12 @@
 - ``BilanDeglutition`` : rubriques à choix du type « déglutition », JSON validé par le
   schéma versionné de ``schema.py`` à chaque enregistrement.
 - ``RevisionBilan`` : trace d'un compte rendu finalisé puis rouvert (son PDF reste archivé).
-- ``ParametresBilans`` : textes fixes et modèles de message des comptes rendus.
+- ``ParametresBilans`` : textes fixes et modèles de message des comptes rendus, image de
+  la signature (décision D86), réglage « Proposer la dictée des notes » (décision D82).
+
+Envoi du compte rendu (décision D83) : les cases cochées sous le bilan (destinataire et
+moyen) sont mémorisées sur le bilan (``envois_choisis``) ; elles ne font que CHOISIR, rien
+ne part sans l'aperçu et la confirmation (``services.preparer_envois_choisis``).
 
 Un bilan finalisé est figé, comme une facture émise : son contenu ne change plus ;
 une correction passe par ``services.rouvrir`` (nouvelle révision, tracée au journal).
@@ -82,6 +87,15 @@ class Bilan(SansSuppression):
         "self", on_delete=models.PROTECT, null=True, blank=True, related_name="renouvellements",
         editable=False, verbose_name="bilan précédent",
     )
+    # Décision D83 : cases « envoyer le compte rendu » cochées sous le bilan, liste de
+    # {"contact": id, "canal": code de CanalEnvoi}. None : jamais touchées, le choix par
+    # défaut s'applique (médecin destinataire, premier moyen joignable de son ordre). Hors
+    # du contenu figé : elles se modifient tant que l'envoi n'est pas parti.
+    envois_choisis = models.JSONField("envois choisis", null=True, blank=True, default=None,
+                                      editable=False)
+    # Contacts ajoutés par « Autre destinataire » (envoi exceptionnel), liés au patient.
+    destinataires_ajoutes = models.JSONField("destinataires ajoutés", default=list,
+                                             blank=True, editable=False)
 
     class Meta:
         verbose_name = "bilan"
@@ -228,6 +242,20 @@ class ParametresBilans(models.Model):
     qualite_professionnelle = models.CharField(
         "qualité sous le nom (en-tête, signature, pied de page)", max_length=120,
         default=QUALITE_PROFESSIONNELLE,
+    )
+    # Décision D82 : le bilan se remplit en cochant pendant la séance ; la zone « notes
+    # dictées » et l'assistant ne s'affichent que si ce réglage est coché.
+    proposer_dictee = models.BooleanField(
+        "Proposer la dictée des notes", default=False,
+        help_text="Affiche, en haut du bilan, une zone de notes libres (tapées ou dictées) "
+                  "que l'assistant peut lire pour cocher les cases à votre place.",
+    )
+    # Décision D86 : image de la signature, rangée dans le dossier des données (documents,
+    # donc dans la sauvegarde), jamais dans le logiciel lui-même. Imprimée sur chaque compte
+    # rendu. Remplacer ou retirer l'image n'efface pas le fichier précédent (archivé).
+    image_signature = models.ForeignKey(
+        Document, on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        editable=False, verbose_name="image de la signature",
     )
 
     class Meta:

@@ -1,6 +1,7 @@
 """Bilans dans un vrai navigateur : boutons de choix tactiles (unique, multiples),
 commentaire libre à la perte de focus, relecture après rechargement, aperçu du compte
-rendu, finalisation confirmée, fiche-patient, choix du canal avec l'avertissement e-mail."""
+rendu, finalisation confirmée, fiche-patient, envoi choisi sous le bilan (décision D83 ;
+détails dans test_bilan_envoi.py), dictée des notes quand elle est proposée (D82)."""
 import re
 
 import pytest
@@ -14,6 +15,16 @@ pytestmark = pytest.mark.interface
 def _bilan(statut):
     from apps.bilans.models import Bilan
     return Bilan.objects.filter(statut=statut).order_by("pk").first()
+
+
+def _proposer_la_dictee():
+    """Décision D82 : la zone des notes et l'assistant n'apparaissent que si le réglage
+    « Proposer la dictée des notes » est coché (désactivé par défaut)."""
+    from apps.bilans.models import ParametresBilans
+
+    parametres = ParametresBilans.charger()
+    parametres.proposer_dictee = True
+    parametres.save()
 
 
 def _donnees(bilan):
@@ -106,17 +117,17 @@ def test_finaliser_generer_la_fiche_et_choisir_le_canal(page, url):
     expect(page.locator("#fiche").get_by_role("link", name=re.compile("Imprimer la fiche"))
            ).to_be_visible()
 
-    # Choix du canal (décision D23) : l'ordre de la fiche du médecin, le premier moyen
-    # joignable déjà coché ; ni avertissement ni case supplémentaire pour l'e-mail.
+    # Envoi (décisions D23 et D83) : sous le bilan, le médecin coché d'office sur le premier
+    # moyen joignable de sa fiche ; ni avertissement ni case supplémentaire pour l'e-mail.
     from apps.bilans import services as services_bilans
-    choix = page.locator("#envoi form.choix-canal").first
     premier = services_bilans.canaux_possibles(bilan)[0].canal
-    expect(choix.locator(f"input[value={premier}]")).to_be_checked()
-    expect(choix.locator(".avertissement-email")).to_have_count(0)
-    expect(choix.locator("input[name=canal]:checked")).to_have_count(1)
+    ligne = page.locator(f"#envoi .envoi-ligne[data-contact='{bilan.destinataire_id}']")
+    expect(ligne.locator(f"[data-canal={premier}] input[name=coche]")).to_be_checked()
+    expect(ligne.locator("input[name=coche]:checked")).to_have_count(1)
+    expect(page.locator("#envoi .avertissement-email")).to_have_count(0)
     with page.expect_navigation():
-        choix.get_by_role("button", name="Préparer l'envoi (aperçu)").tap()
-    # Aperçu puis confirmation ordinaires : rien n'est parti.
+        page.locator("#envoi").get_by_role("button", name=re.compile("Aperçu avant envoi")).tap()
+    # Aperçu puis confirmation : rien n'est parti.
     from apps.documents.models import Envoi
     assert Envoi.objects.filter(canal=premier, statut="a_confirmer",
                                 destinataire=bilan.destinataire).exists()
@@ -125,8 +136,9 @@ def test_finaliser_generer_la_fiche_et_choisir_le_canal(page, url):
     expect(page.get_by_role("button", name=re.compile("Confirmer"))).to_be_visible()
 
 
-NOTES_FICTIVES = ("assise au fauteuil, vigilance normale, toux aux liquides, je propose eau "
-                  "gélifiée et texture hachée")
+# Décision D84 : la toux se dit « directe » ou « secondaire » pour être cochée.
+NOTES_FICTIVES = ("assise au fauteuil, vigilance normale, toux directe aux liquides, je "
+                  "propose eau gélifiée et texture hachée")
 
 
 def _sans_debordement(page):
@@ -154,6 +166,7 @@ def test_assistant_remplit_le_compte_rendu(page, url):
     from apps.bilans.models import BilanDeglutition
 
     essais.allumer()
+    _proposer_la_dictee()
     bilan = _bilan("brouillon")
     BilanDeglutition.objects.filter(bilan=bilan).update(donnees={})
     page.goto(url(f"/bilans/{bilan.pk}/"))
@@ -204,7 +217,7 @@ def test_assistant_remplit_le_compte_rendu(page, url):
         "eau_gelifiee")
     donnees = _donnees(bilan)
     assert donnees["vigilance"] == {"choix": "normale"}
-    assert donnees["deglutition_liquides"] == {"etat": "alteree", "choix": ["toux"]}
+    assert donnees["deglutition_liquides"] == {"etat": "alteree", "choix": ["toux_directe"]}
 
     # Portrait : rien ne déborde.
     page.set_viewport_size({"width": 960, "height": 1440})
@@ -219,6 +232,7 @@ def test_assistant_propose_les_textes_modifiables(page, url):
     from apps.bilans.models import Bilan, BilanDeglutition
 
     essais.allumer()
+    _proposer_la_dictee()
     bilan = _bilan("brouillon")
     BilanDeglutition.objects.filter(bilan=bilan).update(donnees={})
     from django.contrib.auth import get_user_model

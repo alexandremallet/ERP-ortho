@@ -43,8 +43,10 @@ CONTENU_FICTIF = {
     "mise_en_bouche_liquides": {"etat": "correcte"},
     "mastication": {"etat": "alteree", "choix": ["ralentie", "peu_efficace"]},
     "deglutition_solides": {"etat": "alteree", "choix": ["deglutitions_multiples",
-                                                         "stases_buccales"]},
-    "deglutition_liquides": {"etat": "alteree", "choix": ["toux", "hemmage_voix_mouillee"]},
+                                                         "toux_directe", "stases_buccales"]},
+    # Décision D84 : toux directe et secondaire, cochées séparément.
+    "deglutition_liquides": {"etat": "alteree", "choix": ["toux_directe", "toux_secondaire",
+                                                          "hemmage_voix_mouillee"]},
     "severite_dysphagie": {"choix": "moderee"},
     "defauts_retenus": {"choix": ["protection_voies_aeriennes", "mastication"],
                         "precisions": {"mastication": "efficacité réduite (fictif)"}},
@@ -109,6 +111,21 @@ def test_d50_vrai_pdf_fidele_au_modele(bilan_rempli, utilisateur, cabinet):
     assert contenu.startswith(b"%PDF-") and b"%%EOF" in contenu[-1024:]
     assert 1 <= _pages(contenu) <= 4
     assert _copier_dans_sorties(chemin, "crbo-fidele-au-modele.pdf").read_bytes() == contenu
+
+
+def test_d86_vrai_pdf_avec_l_image_de_la_signature(bilan_rempli, utilisateur, cabinet):
+    """Preuve de la décision D86 : sorties/crbo-avec-signature.pdf, image FABRIQUÉE par le
+    test (quelques pixels gris), jamais une vraie signature."""
+    from apps.bilans import signature
+
+    from .test_signature import png_fictif
+
+    signature.deposer(png_fictif(40, 12), utilisateur)
+    bilan = services.finaliser(bilan_rempli, utilisateur)
+    contenu = ouvrir(bilan.document).read_bytes()
+    assert contenu.startswith(b"%PDF-") and 1 <= _pages(contenu) <= 4
+    assert b"/Subtype /Image" in contenu or b"/Subtype/Image" in contenu
+    _copier_dans_sorties(ouvrir(bilan.document), "crbo-avec-signature.pdf")
 
 
 def test_vrai_pdf_de_la_fiche_patient_une_page(bilan_rempli, utilisateur):

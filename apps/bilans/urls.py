@@ -4,13 +4,15 @@ Aucune URL de suppression : rien ne se supprime (brief §3).
 """
 from django.urls import path
 
-from . import views, vues_assistant
+from . import views, vues_assistant, vues_envoi
 
 app_name = "bilans"
 
 urlpatterns = [
     path("", views.liste, name="liste"),
     path("parametres/", views.parametres, name="parametres"),
+    # Image de la signature (décision D86) : déposer, remplacer, ne plus l'utiliser.
+    path("parametres/signature/", views.signature, name="signature"),
     path("acte/<int:pk>/", views.acte, name="acte"),
     path("<int:pk>/", views.bilan, name="bilan"),
     path("<int:pk>/rubrique/<slug:code>/", views.rubrique, name="rubrique"),
@@ -30,6 +32,14 @@ urlpatterns = [
          name="confirmer_envoi"),
     path("<int:pk>/envois/<int:envoi_pk>/manuel/", views.envoi_manuel, name="envoi_manuel"),
     path("<int:pk>/envois/<int:envoi_pk>/annuler/", views.annuler_envoi, name="annuler_envoi"),
+    # Bloc « Envoyer le compte rendu » sous le bilan (décision D83) : les cases choisissent,
+    # un seul aperçu puis une seule confirmation font partir.
+    path("<int:pk>/envoi/choix/", vues_envoi.choix, name="envoi_choix"),
+    path("<int:pk>/envoi/coordonnee/", vues_envoi.coordonnee, name="envoi_coordonnee"),
+    path("<int:pk>/envoi/autre/", vues_envoi.autre, name="envoi_autre"),
+    path("<int:pk>/envoi/preparer/", vues_envoi.preparer, name="preparer_envois"),
+    path("<int:pk>/envoi/apercu/", vues_envoi.apercu, name="apercu_envois"),
+    path("<int:pk>/envoi/confirmer/", vues_envoi.confirmer, name="confirmer_envois"),
     # Assistant (décision D60) : il propose, l'utilisatrice accepte ou ignore.
     path("<int:pk>/assistant/dictee/", vues_assistant.dictee, name="assistant_dictee"),
     path("<int:pk>/assistant/redaction/", vues_assistant.redaction,

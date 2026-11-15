@@ -120,6 +120,10 @@
   table.signature { width: 195.6mm; margin-top: 2mm; break-inside: avoid; }
   table.signature td.mentions { width: 128.3mm; text-align: center; font-size: 9pt; vertical-align: middle; }
   table.signature td.signataire { font-style: italic; color: #434343; padding-top: 21mm; padding-left: 2.5mm; }
+  /* Image de la signature (décision D86) : à la place de l'espace pour signer à la main,
+     même hauteur totale, au-dessus du nom. */
+  table.signature td.signataire.avec-image { padding-top: 1mm; }
+  img.image-signature { display: block; max-width: 60mm; max-height: 19mm; width: auto; height: auto; margin: 0 0 1mm; }
   .discret { color: #555; font-size: 8pt; }
   .acces-direct { font-size: 8.5pt; color: #333; margin: 1mm 0 0; }
   section.bloc-autre { margin: 3mm 0; }
@@ -326,7 +330,7 @@
       <div data-rubrique="confidentialite"><span hidden>{{ pied_par_code.confidentialite.libelle }}</span><span class="texte-libre" data-valeur="confidentialite">{{ pied_par_code.confidentialite.lignes|join:" " }}</span></div>
       {% if acces_direct %}<p class="acces-direct">Bilan réalisé en accès direct : compte rendu adressé au médecin traitant.</p>{% endif %}
     </td>
-    <td class="signataire" data-rubrique="signature"><span hidden>{{ pied_par_code.signature.libelle }}</span><div class="texte-libre" data-valeur="signature">{{ pied_par_code.signature.lignes|join:" " }}</div></td>
+    <td class="signataire{% if signature_image %} avec-image{% endif %}" data-rubrique="signature"><span hidden>{{ pied_par_code.signature.libelle }}</span>{% if signature_image %}<img class="image-signature" src="{{ signature_image }}" alt="Signature" data-image-signature="oui">{% endif %}<div class="texte-libre" data-valeur="signature">{{ pied_par_code.signature.lignes|join:" " }}</div></td>
   </tr>
 </table>
 

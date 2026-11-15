@@ -1,6 +1,6 @@
-{% load static %}<link rel="stylesheet" href="{% static 'css/actes.css' %}"><link rel="stylesheet" href="{% static 'css/bilans.css' %}">
+{% load static %}<link rel="stylesheet" href="{% static 'css/actes.css' %}"><link rel="stylesheet" href="{% static 'css/bilans.css' %}"><link rel="stylesheet" href="{% static 'bilans/bilan.css' %}">
 {# base.html n'a pas de bloc d'en-tête : la feuille de style des bilans est chargée ici. #}
 <nav class="onglets" aria-label="Bilans et comptes rendus">
   <a class="onglet" href="{% url 'bilans:liste' %}" {% if onglet == "liste" %}aria-current="page"{% endif %}>Bilans</a>
-  <a class="onglet" href="{% url 'bilans:parametres' %}" {% if onglet == "parametres" %}aria-current="page"{% endif %}>Textes des comptes rendus</a>
+  <a class="onglet" href="{% url 'bilans:parametres' %}" {% if onglet == "parametres" %}aria-current="page"{% endif %}>Réglages des comptes rendus</a>
 </nav>

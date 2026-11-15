@@ -35,6 +35,7 @@ from regles.tarifs import AucuneGrilleEnVigueur
 
 from . import fiche as fiche_mod
 from . import schema as sch
+from . import signature
 from .models import Bilan, ParametresBilans
 
 logger = logging.getLogger("ortho.bilans")
@@ -169,7 +170,8 @@ def _detail_rubrique(rubrique: sch.Rubrique, valeur) -> dict:
     valeur = valeur if isinstance(valeur, dict) else {}
     retenus = set(sch.choix_retenus(rubrique, valeur))
     precisions = valeur.get("precisions") or {}
-    choix = _choix(rubrique.choix, retenus)
+    # Un choix ancien (remplacé dans une version suivante) n'apparaît que s'il est retenu.
+    choix = _choix(rubrique.choix_affiches(retenus), retenus)
     for c in choix:
         c["precision"] = precisions.get(c["code"], "")
     return {
@@ -367,6 +369,9 @@ def contexte_crbo(bilan: Bilan, *, apercu: bool = False) -> dict:
         "version_schema": bilan.deglutition.version_schema,
         "revision": bilan.revision,
         "polices": polices_du_modele(),
+        # Décision D86 : image de la signature, imprimée au-dessus du nom ; sans image,
+        # l'espace pour signer à la main reste.
+        "signature_image": signature.image_en_donnees(parametres),
     }
 
 

@@ -140,6 +140,9 @@ CORRESPONDANCES: dict[int, dict[tuple[str, str], str]] = {
 # Version 2 (modèle de compte rendu, décision D50) : mêmes rubriques et mêmes codes de
 # choix que la version 1 ; seuls des libellés et la mise en page ont changé.
 CORRESPONDANCES[2] = dict(CORRESPONDANCES[1])
+# Version 3 (décision D84) : seule la toux des observations au repas change ; les
+# stratégies d'adaptation, donc la fiche-patient, sont identiques.
+CORRESPONDANCES[3] = dict(CORRESPONDANCES[2])
 
 
 def pictogrammes_des_donnees(donnees: dict, version: int) -> set[str]:

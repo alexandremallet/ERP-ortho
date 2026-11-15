@@ -297,9 +297,9 @@ BLOCS_DU_MODELE = ["Informations & Contexte", "Observations générales et clini
                    "Stratégies d’adaptation", "Conclusion", "Remise et signature"]
 
 
-def test_v2_version_courante_et_libelles_du_modele():
-    v2 = sch.schema()
-    assert v2.version == 2 and sch.VERSION_COURANTE == 2
+def test_v2_libelles_du_modele():
+    v2 = sch.schema(2)
+    assert v2.version == 2
     assert [b.libelle for b in v2.blocs] == BLOCS_DU_MODELE
     for code, libelles in CHOIX_DU_MODELE.items():
         assert tuple(c.libelle for c in v2.rubrique(code).choix) == libelles, code
@@ -340,3 +340,87 @@ def test_v1_reste_lisible_avec_ses_libelles():
                              {"choix": ["tiers_inferieur"]}) == ["Tiers inférieur"]
     assert sch.lignes_valeur(sch.schema(2).rubrique("paralysie_faciale"),
                              {"choix": ["tiers_inferieur"]}) == ["⅓ inférieur"]
+
+
+# --- Version 3 : toux directe et toux secondaire séparées (décision D84) -----------------------
+
+
+def test_v3_version_courante_toux_directe_et_secondaire():
+    v2, v3 = sch.schema(2), sch.schema()
+    assert v3.version == 3 and sch.VERSION_COURANTE == 3
+    for code in ("deglutition_solides", "deglutition_liquides"):
+        rubrique = v3.rubrique(code)
+        assert rubrique.type == sch.CHOIX_MULTIPLES  # les deux se cochent ensemble
+        proposes = [c.libelle for c in rubrique.choix_proposes]
+        assert "Toux directe" in proposes and "Toux secondaire" in proposes
+        assert "Toux : directe / secondaire" not in proposes
+        # L'ancien choix reste connu (lisible), sans être proposé.
+        assert rubrique.libelle_choix("toux") == "Toux : directe / secondaire"
+        assert "toux" in rubrique.codes_choix and "toux" not in rubrique.codes_proposes
+        # Les autres choix de la version 2 sont inchangés, dans le même ordre.
+        assert [c for c in rubrique.codes_proposes if not c.startswith("toux_")] == [
+            c for c in v2.rubrique(code).codes_choix if c != "toux"]
+    # Les six combinaisons : directe, secondaire ou les deux, pour les solides et les liquides.
+    for solides in (["toux_directe"], ["toux_secondaire"], ["toux_directe", "toux_secondaire"]):
+        for liquides in (["toux_directe"], ["toux_secondaire"],
+                         ["toux_directe", "toux_secondaire"]):
+            donnees = {"deglutition_solides": {"etat": "alteree", "choix": solides},
+                       "deglutition_liquides": {"etat": "alteree", "choix": liquides}}
+            assert sch.valider(donnees, 3) == []
+    # Rien d'autre ne change : mêmes rubriques, même mise en page que la version 2.
+    assert [(b.code, b.libelle) for b in v3.blocs] == [(b.code, b.libelle) for b in v2.blocs]
+    for r2 in v2.rubriques:
+        r3 = v3.rubrique(r2.code)
+        assert (r3.type, r3.libelle, r3.codes_etat, r3.ligne, r3.colonne, r3.praxies) == (
+            r2.type, r2.libelle, r2.codes_etat, r2.ligne, r2.colonne, r2.praxies)
+        if r2.code not in ("deglutition_solides", "deglutition_liquides"):
+            assert r3.choix == r2.choix, r2.code
+
+
+def test_v3_accepte_toute_saisie_de_la_v2():
+    from .conftest import valeur_complete
+
+    v2 = sch.schema(2)
+    donnees = {r.code: valeur_complete(r) for r in v2.rubriques_stockees}
+    donnees["deglutition_liquides"] = {"etat": "alteree", "choix": ["toux"]}
+    assert sch.valider(donnees, 2) == [] and sch.valider(donnees, 3) == []
+    assert sch.lignes_valeur(sch.schema(3).rubrique("deglutition_liquides"),
+                             donnees["deglutition_liquides"]) == [
+        "Altérée — Toux : directe / secondaire"]
+
+
+def test_v3_choix_ancien_affiche_seulement_s_il_est_retenu():
+    rubrique = sch.schema(3).rubrique("deglutition_solides")
+    assert "toux" not in [c.code for c in rubrique.choix_affiches([])]
+    assert "toux" in [c.code for c in rubrique.choix_affiches(["toux"])]
+
+
+def test_v3_migration_passe_les_brouillons_v2_et_garde_les_finalises(bilan, utilisateur,
+                                                                      faux_pdf):
+    """Migration 0005 : un compte rendu en cours saisi en version 2 passe en version 3 avec
+    ses données (l'ancien choix reste lisible) ; un compte rendu finalisé garde sa version."""
+    import importlib
+
+    from django.apps import apps as registre
+
+    from apps.bilans.models import Bilan
+
+    migration = importlib.import_module(
+        "apps.bilans.migrations.0005_envoi_signature_dictee_toux")
+    BilanDeglutition.objects.filter(bilan=bilan).update(
+        version_schema=2, donnees={"deglutition_liquides": {"etat": "alteree",
+                                                            "choix": ["toux"]}})
+    migration.passer_les_brouillons_en_v3(registre, None)
+    deglutition = BilanDeglutition.objects.get(bilan=bilan)
+    assert deglutition.version_schema == 3
+    assert deglutition.donnees == {"deglutition_liquides": {"etat": "alteree",
+                                                            "choix": ["toux"]}}
+    # L'orthophoniste remplace l'ancien choix.
+    services.enregistrer_rubrique(bilan, "deglutition_liquides", {
+        "etat": "alteree", "choix": ["toux_directe", "toux_secondaire"]}, utilisateur)
+    # Finalisé en version 2 : inchangé.
+    BilanDeglutition.objects.filter(bilan=bilan).update(version_schema=2, donnees={})
+    finalise = services.finaliser(Bilan.objects.get(pk=bilan.pk), utilisateur,
+                                  generer_pdf=faux_pdf)
+    migration.passer_les_brouillons_en_v3(registre, None)
+    assert BilanDeglutition.objects.get(bilan=finalise).version_schema == 2

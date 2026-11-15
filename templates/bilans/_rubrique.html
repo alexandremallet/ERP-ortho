@@ -24,8 +24,8 @@
       {% endif %}
       <div class="choix-boutons" {% if r.type == "choix_unique" %}role="radiogroup"{% else %}role="group"{% endif %} aria-label="{{ r.libelle }}">
         {% for ch in c.choix %}
-          <label class="bouton-choix{% if ch.retenu %} retenu{% endif %}">
-            {% if r.type == "choix_unique" %}<input type="radio" name="choix" value="{{ ch.code }}" {% if ch.retenu %}checked{% endif %}>{% else %}<input type="checkbox" name="choix" value="{{ ch.code }}" {% if ch.retenu %}checked{% endif %}>{% endif %}<span>{{ ch.libelle }}</span>
+          <label class="bouton-choix{% if ch.retenu %} retenu{% endif %}{% if ch.ancien %} choix-ancien{% endif %}">
+            {% if r.type == "choix_unique" %}<input type="radio" name="choix" value="{{ ch.code }}" {% if ch.retenu %}checked{% endif %}>{% else %}<input type="checkbox" name="choix" value="{{ ch.code }}" {% if ch.retenu %}checked{% endif %}>{% endif %}<span>{{ ch.libelle }}{% if ch.ancien %}<br><small>ancien choix, à remplacer : décochez-le et cochez le bon choix à côté</small>{% endif %}</span>
           </label>
         {% endfor %}
         {% if r.type == "choix_unique" %}

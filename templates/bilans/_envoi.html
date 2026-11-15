@@ -1,0 +1,94 @@
+{% comment %}
+  Bloc « Envoyer le compte rendu », sous le bilan (décision D83). Contexte : e
+  (vues_envoi.contexte_envoi). Chaque geste (case, « + Ajouter », « Autre destinataire »)
+  répond par ce bloc entier. Les cases ne font que CHOISIR : rien ne part sans l'aperçu
+  et la confirmation (écran « Aperçu avant envoi »).
+{% endcomment %}
+{% load glossaire %}
+<section class="groupe-champs envoi-crbo" id="envoi" aria-labelledby="titre-envoi">
+  <h2 id="titre-envoi">Envoyer le compte rendu</h2>
+  <p class="aide">{{ e.aide }} Apicrypt {% terme "apicrypt" %} et MSSanté {% terme "mssante" %} : messageries sécurisées des médecins.</p>
+  {% if e.message %}<p class="envoi-message" role="status">{{ e.message }}</p>{% endif %}
+  {% if e.erreur %}<p class="rappel rappel-alerte" role="alert">{{ e.erreur }}</p>{% endif %}
+
+  {% if e.lignes %}
+    <ul class="envoi-lignes">
+      {% for l in e.lignes %}
+        <li class="envoi-ligne" data-contact="{{ l.contact.pk }}">
+          <div class="envoi-qui"><strong>{{ l.contact }}</strong> <span class="discret">{{ l.role }}</span></div>
+          <div class="envoi-moyens">
+            {% for m in l.moyens %}
+              <div class="envoi-moyen{% if not m.disponible %} envoi-moyen-grise{% endif %}" data-canal="{{ m.canal }}">
+                {% if m.parti %}
+                  <span class="envoi-parti">✓ {{ m.libelle }} : envoyé le {{ m.envoi.envoye_le|date:"d/m/Y H:i" }}{% if m.envoi.simule %} (simulation){% endif %}</span>
+                {% else %}
+                  <label class="bouton-choix case-envoi{% if not m.disponible %} indisponible{% endif %}">
+                    <input type="checkbox" name="coche" value="1" {% if m.coche %}checked{% endif %} {% if not m.disponible %}disabled{% endif %}
+                           hx-post="{% url 'bilans:envoi_choix' e.bilan.pk %}" hx-trigger="change" hx-target="#envoi" hx-swap="outerHTML"
+                           hx-vals='{"contact": "{{ l.contact.pk }}", "canal": "{{ m.canal }}"}' hx-sync="#envoi:queue all"
+                           aria-label="Envoyer à {{ l.contact }} par {{ m.libelle }}">
+                    <span>{{ m.libelle }}<br><small>{% if m.disponible %}{{ m.adresse|truncatechars:48 }}{% else %}{{ m.raison }}{% endif %}</small></span>
+                  </label>
+                  {% if m.envoi and m.envoi.statut == "a_confirmer" %}<span class="discret envoi-etat">aperçu prêt, pas encore parti</span>
+                  {% elif m.envoi and m.envoi.statut == e.envois_en_attente %}<span class="discret envoi-etat">confirmé, en attente du réseau</span>
+                  {% elif m.envoi and m.envoi.statut == "echec" %}<span class="discret envoi-etat envoi-echec">échec du dernier envoi</span>{% endif %}
+                  {% if m.ajoutable and not m.ouvert %}
+                    <button type="button" class="bouton bouton-ajout" hx-get="{% url 'bilans:envoi_coordonnee' e.bilan.pk %}?contact={{ l.contact.pk }}&amp;canal={{ m.canal }}"
+                            hx-target="#envoi" hx-swap="outerHTML" aria-label="Ajouter {{ m.libelle|lower }} de {{ l.contact }}">+ Ajouter</button>
+                  {% endif %}
+                {% endif %}
+              </div>
+              {% if m.ouvert %}
+                <form class="ajout-coordonnee" method="post" action="{% url 'bilans:envoi_coordonnee' e.bilan.pk %}"
+                      hx-post="{% url 'bilans:envoi_coordonnee' e.bilan.pk %}" hx-target="#envoi" hx-swap="outerHTML">{% csrf_token %}
+                  <input type="hidden" name="contact" value="{{ l.contact.pk }}">
+                  <input type="hidden" name="canal" value="{{ m.canal }}">
+                  <p class="aide">{{ m.libelle }} de {{ l.contact }} : enregistré sur sa fiche de contact.</p>
+                  {% if m.form.non_field_errors %}<ul class="erreurs">{% for err in m.form.non_field_errors %}<li>{{ err }}</li>{% endfor %}</ul>{% endif %}
+                  <div class="champs-ajout">
+                    {% for f in m.form %}
+                      <label class="sous-champ-envoi"><span>{{ f.label }}{% if f.field.required %} *{% endif %}</span>{{ f }}
+                        {% if f.errors %}<span class="erreur-champ">{{ f.errors|join:" " }}</span>{% endif %}</label>
+                    {% endfor %}
+                  </div>
+                  <div class="actions-ligne">
+                    <button type="submit" class="bouton bouton-principal">Enregistrer</button>
+                    <button type="button" class="bouton" hx-get="{% url 'bilans:envoi_coordonnee' e.bilan.pk %}" hx-target="#envoi" hx-swap="outerHTML">Annuler</button>
+                  </div>
+                </form>
+              {% endif %}
+            {% endfor %}
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="vide">Aucun médecin ni contact soignant connu pour ce patient : ajoutez un destinataire ci-dessous.</p>
+  {% endif %}
+
+  <details class="envoi-autre" {% if e.autre_ouvert %}open{% endif %}>
+    <summary>+ Autre destinataire (envoi exceptionnel)</summary>
+    <form method="post" action="{% url 'bilans:envoi_autre' e.bilan.pk %}" hx-post="{% url 'bilans:envoi_autre' e.bilan.pk %}" hx-target="#envoi" hx-swap="outerHTML">{% csrf_token %}
+      <p class="aide">La personne est ajoutée aux contacts du patient, puis cochée pour cet envoi. Indiquez au moins un e-mail ou une adresse postale complète.</p>
+      {% if e.form_autre.non_field_errors %}<ul class="erreurs">{% for err in e.form_autre.non_field_errors %}<li>{{ err }}</li>{% endfor %}</ul>{% endif %}
+      <div class="champs-ajout">
+        {% for f in e.form_autre %}
+          <label class="sous-champ-envoi"><span>{{ f.label }}{% if f.field.required %} *{% endif %}</span>{{ f }}
+            {% if f.errors %}<span class="erreur-champ">{{ f.errors|join:" " }}</span>{% endif %}</label>
+        {% endfor %}
+      </div>
+      <button type="submit" class="bouton bouton-principal">Ajouter ce destinataire</button>
+    </form>
+  </details>
+
+  <div class="envoi-actions">
+    {% if e.finalise %}
+      <form method="post" action="{% url 'bilans:preparer_envois' e.bilan.pk %}">{% csrf_token %}
+        <button type="submit" class="bouton bouton-principal bouton-grand" {% if not e.a_envoyer %}disabled{% endif %}>Aperçu avant envoi{% if e.a_envoyer %} ({{ e.a_envoyer }}){% endif %}</button>
+      </form>
+      <p class="aide">Rien ne part sans votre confirmation sur l'écran d'aperçu.</p>
+    {% else %}
+      <p class="aide">Finalisez le compte rendu (plus bas) : l'aperçu avant envoi apparaîtra ici.</p>
+    {% endif %}
+  </div>
+</section>

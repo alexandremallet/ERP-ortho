@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block titre %}Aperçu avant envoi{% endblock %}
+{% block contenu %}
+  {% include "bilans/_onglets.html" %}
+  <h1>Aperçu avant envoi — {{ bilan.acte.patient.reference }}</h1>
+  <p><a class="bouton" href="{% url 'bilans:bilan' bilan.pk %}#envoi">Retour au bilan</a></p>
+
+  {% if simulation %}
+    <p class="bandeau-simulation" role="status"><strong>SIMULATION</strong> — rien ne quittera le poste : les messages sont déposés dans la boîte d'envoi simulée.</p>
+  {% endif %}
+
+  {% if apercus %}
+    <p class="aide">Voici chaque envoi, tel qu'il partira. Décochez « Envoyer » pour en écarter un au dernier moment, puis confirmez : tout part en une fois.</p>
+    <form method="post" action="{% url 'bilans:confirmer_envois' bilan.pk %}">{% csrf_token %}
+      <ul class="apercu-groupe">
+        {% for x in apercus %}
+          <li class="apercu-envoi" aria-label="Aperçu de l'envoi" data-envoi="{{ x.envoi.pk }}">
+            <label class="libelle-case garder-envoi"><input type="checkbox" name="envoi" value="{{ x.envoi.pk }}" checked><span>Envoyer à {{ x.a.destinataire|default:"—" }} par {{ x.a.canal_libelle }}</span></label>
+            <dl class="message-entete">
+              <div><dt>Destinataire</dt><dd>{{ x.a.destinataire|default:"—" }}</dd></div>
+              <div><dt>Moyen</dt><dd>{{ x.a.canal_libelle }}</dd></div>
+              <div><dt>Adresse</dt><dd class="adresse-envoi">{{ x.a.adresse }}</dd></div>
+              <div><dt>Objet</dt><dd class="objet-message">{{ x.a.objet }}</dd></div>
+              <div><dt>Pièce jointe</dt><dd>{% for p in x.a.pieces %}{{ p.nom }} <span class="discret">({{ p.taille|filesizeformat }})</span>{% if not forloop.last %}<br>{% endif %}{% empty %}aucune{% endfor %}
+                {% if bilan.document_id %} — <a href="{% url 'bilans:pdf' bilan.pk %}" target="_blank" rel="noopener">voir le PDF</a>{% endif %}</dd></div>
+            </dl>
+            <pre class="corps-message">{{ x.a.corps }}</pre>
+            {% if x.manuel %}
+              <p class="aide">{% if x.envoi.canal == "apicrypt" %}Apicrypt{% else %}MSSanté{% endif %} n'est pas encore relié au logiciel. Si vous préférez l'envoyer vous-même depuis votre messagerie sécurisée, <a href="{% url 'bilans:envoi' bilan.pk x.envoi.pk %}">ouvrez cet envoi seul</a> pour le noter envoyé : il sortira alors de cette liste.</p>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+      <div class="actions-envoi">
+        <button type="submit" class="bouton bouton-principal bouton-grand">Confirmer et envoyer</button>
+        <a class="bouton" href="{% url 'bilans:bilan' bilan.pk %}#envoi">Revenir sans rien envoyer</a>
+      </div>
+    </form>
+  {% else %}
+    <p class="vide">Aucun envoi en attente de confirmation. Cochez les destinataires sous le bilan, puis touchez « Aperçu avant envoi ».</p>
+  {% endif %}
+{% endblock %}

@@ -49,11 +49,25 @@
 
   <section class="groupe-champs bloc-bilan" id="bloc-entete">
     <h2>{{ blocs.0.libelle }}</h2>
-    <dl class="entete-lecture">
-      <div><dt>Patient</dt><dd>{{ patient.reference }}</dd></div>
-      <div {% if not patient.date_naissance %}class="champ-vide-important"{% endif %}><dt>Date de naissance</dt><dd>{% if patient.date_naissance %}{{ patient.date_naissance|date:"d/m/Y" }}{% else %}À renseigner sur la fiche du patient{% endif %}</dd></div>
-      <div><dt>Date du bilan</dt><dd>{{ acte.date|date:"d/m/Y" }}</dd></div>
-    </dl>
+    {% if bilan.est_brouillon and not patient.est_archive %}
+      {% comment %}Décision D82 : en-tête pré-rempli depuis la fiche du patient et l'acte,
+         modifiable sur place (la fiche du patient est mise à jour).{% endcomment %}
+      <p class="aide">Repris de la fiche du patient et de l'acte : corrigez ici si besoin, la fiche du patient est mise à jour.</p>
+      <div class="entete-patient">
+        {% champ patient "nom" %}
+        {% champ patient "prenom" %}
+        {% champ patient "date_naissance" %}
+      </div>
+      <dl class="entete-lecture">
+        <div><dt>Date du bilan</dt><dd>{{ acte.date|date:"d/m/Y" }}{% if url_acte %} <a href="{{ url_acte }}">(modifier sur l'acte)</a>{% endif %}</dd></div>
+      </dl>
+    {% else %}
+      <dl class="entete-lecture">
+        <div><dt>Patient</dt><dd>{{ patient.reference }}</dd></div>
+        <div {% if not patient.date_naissance %}class="champ-vide-important"{% endif %}><dt>Date de naissance</dt><dd>{% if patient.date_naissance %}{{ patient.date_naissance|date:"d/m/Y" }}{% else %}À renseigner sur la fiche du patient{% endif %}</dd></div>
+        <div><dt>Date du bilan</dt><dd>{{ acte.date|date:"d/m/Y" }}</dd></div>
+      </dl>
+    {% endif %}
     {% include "bilans/_cotation.html" with c=cotation %}
     {% champ bilan "titre" %}
     {% champ bilan "indications" aide="Texte de la prescription ; repris de l'ordonnance quand elle est saisie." %}
@@ -80,14 +94,17 @@
     </dl>
   </section>
 
+  {% include "bilans/_envoi.html" with e=envoi %}
+
   <details class="groupe-champs apercu-document" id="apercu">
     <summary>Aperçu du compte rendu</summary>
     <iframe title="Aperçu du compte rendu" src="{% url 'bilans:apercu' bilan.pk %}" loading="lazy"></iframe>
   </details>
 
   {% if bilan.est_brouillon %}
-    {# Rafraîchie après chaque enregistrement de l'en-tête (où sont les rubriques obligatoires) :
-       sans cela, « Finaliser » restait grisé jusqu'au rechargement de la page. #}
+    {% comment %}Rafraîchie après chaque enregistrement de l'en-tête (où sont les rubriques
+       obligatoires) : sans cela, « Finaliser » restait grisé jusqu'au rechargement de la
+       page.{% endcomment %}
     <section class="groupe-champs" id="finaliser" hx-get="{{ request.path }}" hx-select="#finaliser"
              hx-target="this" hx-swap="outerHTML" hx-trigger="htmx:afterRequest from:#bloc-entete">
       <h2>Finaliser</h2>
@@ -98,30 +115,6 @@
         <label class="libelle-case"><input type="checkbox" name="confirmation" value="oui" required><span>{{ libelle_finaliser }}</span></label>
         <button type="submit" class="bouton bouton-principal bouton-grand" {% if manquants %}disabled{% endif %}>Finaliser le compte rendu</button>
       </form>
-    </section>
-  {% else %}
-    <section class="groupe-champs" id="envoi">
-      <h2>Envoyer au médecin</h2>
-      {% if not bilan.destinataire %}
-        <p class="rappel rappel-alerte">Aucun médecin destinataire.</p>
-      {% elif not canaux %}
-        <p class="rappel rappel-alerte">Le médecin n'a ni e-mail, ni adresse Apicrypt ou MSSanté, ni adresse postale. {% if url_medecin %}<a href="{{ url_medecin }}">Complétez sa fiche</a>.{% endif %}</p>
-      {% else %}
-        <p class="aide">Les moyens sont proposés dans l'ordre choisi sur la fiche du médecin{% if url_medecin %} (<a href="{{ url_medecin }}#ordre-canaux">modifier l'ordre</a>){% endif %} ; le premier est sélectionné.</p>
-        {% include "bilans/_choix_canal.html" with contact=bilan.destinataire canaux=canaux %}
-      {% endif %}
-      {% if equipe %}
-        <h3>Copie à l'équipe soignante</h3>
-        <p class="aide">Un envoi distinct par personne choisie, chacun avec son aperçu et sa confirmation.</p>
-        {% for e in equipe %}
-          <div class="membre-equipe">
-            <p><strong>{{ e.contact }}</strong> <span class="discret">{{ e.contact.get_type_display }}</span></p>
-            {% if e.canaux %}{% include "bilans/_choix_canal.html" with contact=e.contact canaux=e.canaux %}{% else %}<p class="vide">Aucune coordonnée.</p>{% endif %}
-          </div>
-        {% endfor %}
-      {% elif bilan.copie_equipe_soignante %}
-        <p class="vide">Aucune IDEC ni infirmière rattachée au lieu de la visite.</p>
-      {% endif %}
     </section>
   {% endif %}
 

@@ -63,7 +63,7 @@ INTITULES_DU_MODELE = [
     "Autres :",
     "Déglutition", "Le patient garde en bouche", "Le patient fait un effort pour avaler",
     "Déglutitions multiples", "Elévation laryngée : absente / réduite / ralentie",
-    "Toux : directe / secondaire", "Hemmage / Voix mouillée",
+    "Toux directe", "Toux secondaire", "Hemmage / Voix mouillée",
     "Stases buccales après déglutition", "Incontinence labiale", "Reflux nasal",
     "Retard de déclenchement pharyngé",
     "Diagnostic Orthophonique", "Sévérité de la dysphagie :",
@@ -158,10 +158,10 @@ def test_critere_lot7_chaque_rubrique_du_schema_dans_le_crbo(rubrique, complet):
         assert _listes(morceau) == set(rubrique.codes_etat)
         colonne = _difficultes(html, rubrique.code)
         assert retenus <= _retenus(colonne)
-        assert set(rubrique.codes_choix) <= _listes(colonne)
+        assert set(rubrique.codes_proposes) <= _listes(colonne)
     else:
         assert _retenus(morceau) == retenus, rubrique.code
-        assert _listes(morceau) == set(rubrique.codes_choix), rubrique.code
+        assert _listes(morceau) == set(rubrique.codes_proposes), rubrique.code
     for cle in ("autre", "commentaire"):
         if valeur.get(cle):
             assert valeur[cle] in texte, (rubrique.code, cle)
@@ -484,3 +484,67 @@ def test_historique_patient_sans_contenu_clinique(bilan, remplir):
 def test_valeur_complete_couvre_tout():
     for rubrique in SCHEMA.rubriques_stockees:
         assert sch.valider_rubrique(rubrique, valeur_complete(rubrique)) == []
+
+
+# --- Décision D84 : toux directe et toux secondaire, solides et liquides ------------------
+
+
+def test_d84_toux_distinguees_dans_le_crbo(bilan, utilisateur):
+    services.enregistrer_rubrique(bilan, "deglutition_solides", {
+        "etat": "alteree", "choix": ["toux_directe"]}, utilisateur)
+    services.enregistrer_rubrique(bilan, "deglutition_liquides", {
+        "etat": "alteree", "choix": ["toux_directe", "toux_secondaire"]}, utilisateur)
+    html = rendu.html_crbo(Bilan.objects.get(pk=bilan.pk))
+    colonne = _difficultes(html, "deglutition_liquides")
+    assert _retenus(colonne) == {"toux_directe", "toux_secondaire"}
+    texte = _texte(colonne)
+    # Retenue des deux côtés : sans précision ; d'un seul côté : précisé.
+    assert "Toux directe" in texte and "Toux directe (" not in texte
+    assert "Toux secondaire (liquides)" in texte
+    assert "Toux : directe / secondaire" not in texte  # ancien choix non retenu : absent
+
+
+def test_d84_ancien_choix_lisible_et_remplacable(bilan, utilisateur):
+    """Un compte rendu en cours qui portait « Toux : directe / secondaire » le garde, avec
+    son libellé d'origine ; l'orthophoniste le remplace (écran : test_ecrans.py)."""
+    services.enregistrer_rubrique(bilan, "deglutition_liquides", {
+        "etat": "alteree", "choix": ["toux"]}, utilisateur)
+    html = rendu.html_crbo(Bilan.objects.get(pk=bilan.pk))
+    assert "Toux : directe / secondaire (liquides)" in _texte(_difficultes(
+        html, "deglutition_liquides"))
+    services.enregistrer_rubrique(bilan, "deglutition_liquides", {
+        "etat": "alteree", "choix": ["toux_secondaire"]}, utilisateur)
+    html = rendu.html_crbo(Bilan.objects.get(pk=bilan.pk))
+    assert "Toux : directe / secondaire" not in _texte(html)
+    assert "Toux secondaire (liquides)" in _texte(html)
+
+
+def test_d84_compte_rendu_finalise_inchange(bilan, utilisateur, faux_pdf):
+    """Un compte rendu finalisé saisi en version 2 garde sa version et son ancien choix."""
+    deglutition = bilan.deglutition
+    deglutition.version_schema = 2
+    deglutition.donnees = {"deglutition_liquides": {"etat": "alteree", "choix": ["toux"]}}
+    deglutition.save()
+    finalise = services.finaliser(bilan, utilisateur, generer_pdf=faux_pdf)
+    assert finalise.deglutition.version_schema == 2
+    html = rendu.html_crbo(finalise)
+    assert 'data-version-schema="2"' in html
+    assert "Toux : directe / secondaire" in _texte(html)
+    assert "Toux directe" not in _texte(html)
+
+
+# --- Décision D82 : en-tête pré-rempli avec ce que le logiciel sait déjà --------------------
+
+
+def test_d82_indications_reprises_de_la_demande_a_defaut_d_ordonnance(acte, utilisateur):
+    from apps.actes.models import Demande
+
+    Demande.objects.create(patient=acte.patient, lieu=acte.patient.lieu_de_vie,
+                           motif="Bilan de déglutition (motif fictif)", date=acte.date,
+                           acte=acte)
+    bilan = services.creer_pour_acte(acte, utilisateur)
+    assert bilan.indications == "Bilan de déglutition (motif fictif)"
+    assert bilan.destinataire_id == acte.prescripteur_id
+    html = rendu.html_crbo(bilan)
+    assert "Bilan initial" in _valeur(html, "type_bilan")
+    assert "AMO 33,99" in _valeur(html, "cotation")

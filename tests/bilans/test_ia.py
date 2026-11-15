@@ -53,6 +53,13 @@ def generateur(settings):
 
 @pytest.fixture
 def allume(db):
+    """Assistant allumé ET dictée des notes proposée (décision D82 : réglage des comptes
+    rendus, désactivé par défaut)."""
+    from apps.bilans.models import ParametresBilans
+
+    parametres = ParametresBilans.charger()
+    parametres.proposer_dictee = True
+    parametres.save()
     return essais.allumer()
 
 
@@ -145,11 +152,14 @@ def test_description_et_schema_generes_depuis_le_formulaire(code):
         ligne = lignes[r.code]
         if " comme " in ligne:  # même forme qu'une rubrique précédente du bloc
             ligne = lignes[ligne.split(" comme ")[1]]
-        for choix in r.codes_choix:
+        for choix in r.codes_proposes:
             assert choix in ligne, (r.code, choix)
         texte = json.dumps(proprietes[r.code])
-        for choix in (*r.codes_choix, *r.codes_etat):
+        for choix in (*r.codes_proposes, *r.codes_etat):
             assert f'"{choix}"' in texte
+        # Un choix ancien (remplacé, décision D84) n'est jamais proposé à l'assistant.
+        for choix in set(r.codes_choix) - set(r.codes_proposes):
+            assert f'"{choix}"' not in texte, (r.code, choix)
     # Aucune phrase de libellé : des codes seulement.
     for r in ia.rubriques_dictee(bloc):
         for c in r.choix:
@@ -288,8 +298,14 @@ CAS = [
      ["posture"], {"choix": ["droite", "flexion"]}),
     ("observations_generales", {"type_alimentation": "  mixé lisse  "}, {},
      ["type_alimentation"], "mixé lisse"),
-    ("observations_repas", {"deglutition_liquides": {"etat": "alteree", "choix": ["toux"]}},
-     {}, ["deglutition_liquides"], {"etat": "alteree", "choix": ["toux"]}),
+    ("observations_repas", {"deglutition_liquides": {"etat": "alteree",
+                                                     "choix": ["toux_directe"]}},
+     {}, ["deglutition_liquides"], {"etat": "alteree", "choix": ["toux_directe"]}),
+    # Décision D84 : toux directe et secondaire, chacune pour les solides et les liquides.
+    ("observations_repas", {"deglutition_solides": {"etat": "alteree", "choix": [
+        "toux_secondaire", "toux_directe"]}},
+     {}, ["deglutition_solides"], {"etat": "alteree",
+                                   "choix": ["toux_directe", "toux_secondaire"]}),
     ("observations_repas", {"mastication": {"etat": "alteree", "choix": [],
                                             "autre": "fatigable"}},
      {}, ["mastication"], {"etat": "alteree", "autre": "fatigable"}),
@@ -334,6 +350,8 @@ def test_interpreter_table_de_cas(brouillon, utilisateur, bloc_code, lues, saisi
     {"rubriques": {"posture": ["droite", "debout"]}},              # un code hors liste
     {"rubriques": {"deglutition_liquides": {"etat": "moyenne", "choix": []}}},
     {"rubriques": {"deglutition_liquides": ["toux"]}},             # mauvaise forme
+    # Ancien choix « Toux : directe / secondaire » (D84) : plus jamais proposé.
+    {"rubriques": {"deglutition_liquides": {"etat": "alteree", "choix": ["toux"]}}},
     {"rubriques": {"defauts_retenus": [{"code": "inconnu", "precision": "x"}]}},
 ])
 def test_interpreter_rejette_ce_qui_sort_du_formulaire(brouillon, donnees):
@@ -409,14 +427,15 @@ def test_accepter_enregistre_par_le_metier_et_garde_le_commentaire(brouillon, ut
     services.enregistrer_rubrique(brouillon, "deglutition_liquides", {
         "etat": "correcte", "commentaire": "Commentaire fictif gardé"}, utilisateur)
     _traiter(brouillon, utilisateur, {ia.code_dictee("observations_repas"): _vide(
-        "observations_repas", deglutition_liquides={"etat": "alteree", "choix": ["toux"]})},
+        "observations_repas", deglutition_liquides={"etat": "alteree",
+                                                    "choix": ["toux_directe"]})},
         blocs=["observations_repas"])
     proposition = _ouvertes(brouillon)[0]
     assert "Déjà saisi : Correcte" in proposition.explication
     assert _donnees(brouillon)["deglutition_liquides"]["etat"] == "correcte"  # rien d'écrit
     assistant.accepter(proposition, utilisateur)
     assert _donnees(brouillon)["deglutition_liquides"] == {
-        "etat": "alteree", "choix": ["toux"], "commentaire": "Commentaire fictif gardé"}
+        "etat": "alteree", "choix": ["toux_directe"], "commentaire": "Commentaire fictif gardé"}
     proposition.refresh_from_db()
     assert proposition.statut == StatutProposition.ACCEPTEE
 
@@ -446,10 +465,11 @@ def test_mode_simule_les_exemples_sont_sensés(brouillon, utilisateur, allume): 
     for demande in demandes:
         assistant.traiter(demande)
     valeurs = {p.champ: p.valeur for p in _ouvertes(brouillon)}
+    # « toux aux liquides » ne dit pas si la toux est directe ou secondaire (décision
+    # D84) : rien n'est coché pour elle, l'orthophoniste choisit.
     assert valeurs == {
         "installation": {"choix": "assis_fauteuil"},
         "vigilance": {"choix": "normale"},
-        "deglutition_liquides": {"etat": "alteree", "choix": ["toux"]},
         "texture": {"choix": "texture_hachee"},
         "hydratation": {"choix": ["eau_gelifiee"]},
     }
@@ -711,3 +731,46 @@ def test_notes_absentes_du_pdf_de_la_fiche_et_des_messages(connecte, brouillon, 
     bilan.notes_dictees = "modifiées"
     with pytest.raises(ValidationError):
         bilan.save()
+
+
+# --- Décision D84 : la dictée distingue toux directe et toux secondaire ----------------------
+
+
+def test_d84_mode_simule_toux_directe_seulement_si_dite(brouillon, utilisateur, allume):  # noqa: F811
+    brouillon.notes_dictees = "toux directe aux liquides, toux secondaire aux solides"
+    brouillon.save()
+    demandes, _ = ia.demander_dictee(brouillon, utilisateur, bloc="observations_repas")
+    for demande in demandes:
+        assistant.traiter(demande)
+    valeurs = {p.champ: p.valeur for p in _ouvertes(brouillon)}
+    assert valeurs == {
+        "deglutition_liquides": {"etat": "alteree", "choix": ["toux_directe"]},
+        "deglutition_solides": {"etat": "alteree", "choix": ["toux_secondaire"]},
+    }
+
+
+def test_d84_consigne_du_repas_cite_les_deux_toux():
+    systeme, message = ia.consigne(_bloc("observations_repas"), NOTES)
+    assert "toux_directe" in message and "toux_secondaire" in message
+    assert '"toux"' not in json.dumps(ia.schema_reponse(_bloc("observations_repas")))
+
+
+# --- Décision D82 : la dictée n'est pas le mode normal ----------------------------------------
+
+
+def test_d82_zone_des_notes_masquee_par_defaut(connecte, acte, utilisateur, cabinet):  # noqa: F811
+    from apps.bilans.models import ParametresBilans
+
+    essais.allumer()
+    bilan = services.creer_pour_acte(acte, utilisateur)
+    url = reverse("bilans:bilan", args=[bilan.pk])
+    page = connecte.get(url).content.decode()
+    assert 'name="notes_dictees"' not in page and "Remplir le compte rendu" not in page
+    reponse = connecte.post(reverse("bilans:assistant_remplir", args=[bilan.pk]),
+                            {"notes_dictees": "assise au fauteuil"}, **HX)
+    assert reponse.status_code == 409 and DemandeIA.objects.count() == 0
+    parametres = ParametresBilans.charger()
+    parametres.proposer_dictee = True
+    parametres.save()
+    page = connecte.get(url).content.decode()
+    assert 'name="notes_dictees"' in page and "Remplir le compte rendu avec l'assistant" in page

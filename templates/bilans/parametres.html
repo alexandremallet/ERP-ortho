@@ -1,19 +1,48 @@
 {% extends "base.html" %}
 {% load edition %}
-{% block titre %}Textes des comptes rendus{% endblock %}
+{% block titre %}Réglages des comptes rendus{% endblock %}
 {% block contenu %}
   {% include "bilans/_onglets.html" %}
-  <h1>Textes des comptes rendus</h1>
+  <h1>Réglages des comptes rendus</h1>
+  <section class="groupe-champs" id="signature">
+    <h2>Image de la signature</h2>
+    <p class="aide">Déposez une photo ou un scan de votre signature (image PNG ou JPEG, {{ signature_taille_max|filesizeformat }} au plus). Elle s'imprime sur chaque compte rendu, au-dessus de votre nom. Elle reste sur cet ordinateur, dans vos documents (et dans vos sauvegardes). Sans image, un espace est laissé pour signer à la main.</p>
+    {% if signature_image %}
+      <div class="signature-apercu"><img src="{{ signature_image }}" alt="Signature enregistrée"></div>
+    {% elif signature_illisible %}
+      <p class="rappel rappel-alerte">L'image enregistrée est introuvable ou a été modifiée hors du logiciel : elle n'est pas imprimée. Déposez-la de nouveau.</p>
+    {% else %}
+      <p class="vide">Aucune image : les comptes rendus gardent un espace pour signer à la main.</p>
+    {% endif %}
+    <div class="signature-actions">
+      <form method="post" action="{% url 'bilans:signature' %}" enctype="multipart/form-data">{% csrf_token %}
+        <label class="libelle" for="image-signature">{% if signature_image %}Remplacer par une autre image{% else %}Choisir l'image{% endif %}</label>
+        <input type="file" id="image-signature" name="image" accept="image/png,image/jpeg" required>
+        <button type="submit" class="bouton bouton-principal">{% if signature_image %}Remplacer la signature{% else %}Enregistrer la signature{% endif %}</button>
+      </form>
+      {% if parametres.image_signature_id %}
+        <form method="post" action="{% url 'bilans:signature' %}">{% csrf_token %}
+          <input type="hidden" name="action" value="enlever">
+          <button type="submit" class="bouton">Ne plus imprimer d'image</button>
+        </form>
+      {% endif %}
+    </div>
+  </section>
+  <section class="groupe-champs" id="dictee">
+    <h2>Notes dictées</h2>
+    <p class="aide">Pendant la séance, le bilan se remplit en touchant les cases. Si vous préférez aussi taper ou dicter des notes libres (que l'assistant peut lire pour cocher les cases à votre place), cochez ce réglage : la zone « Notes libres » apparaîtra en haut de chaque bilan en cours.</p>
+    {% champ parametres "proposer_dictee" %}
+  </section>
   <section class="groupe-champs">
     <h2>Pied de page</h2>
     {% champ parametres "texte_remise_equipe" %}
     {% champ parametres "texte_sans_remise" %}
     {% champ parametres "qualite_professionnelle" aide="Écrit sous votre nom dans l'en-tête, la signature et le bas de page du compte rendu. Par exemple : « Orthophoniste conventionnée »." %}
-    <p class="aide">Mention de confidentialité et signature : {% if url_parametres_cabinet %}<a href="{{ url_parametres_cabinet }}">paramètres du cabinet</a>{% else %}paramètres du cabinet{% endif %}.</p>
+    <p class="aide">Mention de confidentialité et texte de la signature : {% if url_parametres_cabinet %}<a href="{{ url_parametres_cabinet }}">paramètres du cabinet</a>{% else %}paramètres du cabinet{% endif %}.</p>
   </section>
   <section class="groupe-champs">
     <h2>Message d'envoi au médecin</h2>
-    <p class="aide">Le même message accompagne le compte rendu, quel que soit le moyen d'envoi (e-mail, Apicrypt, MSSanté). Mots remplacés automatiquement : {date_bilan} (date du bilan), {patient} (NOM Prénom), {naissance} (date de naissance), {signature}. Le message ne contient jamais de résultat du bilan : celui-ci est dans le PDF joint.</p>
+    <p class="aide">Le même message accompagne le compte rendu, quel que soit le moyen d'envoi (e-mail, Apicrypt, MSSanté). Mots remplacés automatiquement : {date_bilan} (date du bilan), {patient} (NOM Prénom), {naissance} (date de naissance), {signature}. Le message ne contient jamais de résultat du bilan : celui-ci est dans le PDF joint. Pour une IDEC ou un autre destinataire qui n'est pas médecin, « Docteur, » devient « Madame, Monsieur, ».</p>
     {% champ parametres "objet_envoi" %}
     {% champ parametres "corps_envoi" %}
   </section>

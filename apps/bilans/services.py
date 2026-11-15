@@ -10,6 +10,11 @@ Cycle d'un bilan :
     finaliser()                   PDF rangé (type crbo), empreinte, contenu figé
     rouvrir()                     nouvelle révision explicite, tracée ; l'ancien PDF reste
     preparer_envoi() / envoyer()  aperçu puis confirmation : rien ne part sans elle
+    lignes_envoi() / choisir_envoi()   cases « envoyer le compte rendu » sous le bilan
+                                  (décision D83) : elles ne font que CHOISIR
+    preparer_envois_choisis() / confirmer_envois_choisis()
+                                  un seul aperçu de tous les envois cochés, une seule
+                                  confirmation (on peut en décocher au dernier moment)
     generer_fiche()               fiche-patient A4, pictogrammes retenus entourés
 
 Confidentialité (brief §10) : le journal d'audit, les journaux techniques et les libellés
@@ -21,9 +26,10 @@ from __future__ import annotations
 import logging
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
+from django import forms
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.urls import reverse
@@ -33,10 +39,18 @@ from apps.actes.models import Acte, BasePriseEnCharge, Nomenclature, Realisation
 from apps.documents import envois as service_envois
 from apps.documents import stockage
 from apps.documents.models import CanalEnvoi, Envoi, StatutEnvoi, TypeDocument
-from apps.referentiels.models import Canal, Contact, ContactLieu, TypeContact
+from apps.referentiels.models import (
+    Canal,
+    Contact,
+    ContactLieu,
+    ContactPatient,
+    RoleContact,
+    TypeContact,
+)
 from apps.socle import horloge, taches
 from apps.socle.journal import tracer
 from apps.socle.models import ParametresCabinet, Tache
+from connecteurs.base import ConnecteurReelIndisponible
 
 from . import fiche as fiche_mod
 from . import rendu
@@ -206,13 +220,27 @@ def destinataire_par_defaut(acte: Acte) -> Contact | None:
 
 
 def _indications_de(acte: Acte) -> str:
-    """Texte de la prescription lu sur l'ordonnance de l'acte (saisi une seule fois)."""
+    """Texte de la prescription lu sur l'ordonnance de l'acte (saisi une seule fois) ; à
+    défaut, le motif de la demande de bilan qui a mené à l'acte (décision D82 : l'en-tête
+    est pré-rempli avec ce que le logiciel sait déjà, et reste modifiable).
+
+    # DÉCISION PROVISOIRE : le motif court de la demande (« Bilan de déglutition ») sert
+    # d'indication quand l'ordonnance n'en donne pas ; l'orthophoniste le corrige au besoin.
+    """
     try:
         from apps.ordonnances.services import ordonnance_courante
     except ImportError:  # pragma: no cover - module livré au lot 5
+        ordonnance = None
+    else:
+        ordonnance = ordonnance_courante(acte)
+    texte = (ordonnance.indication or "").strip() if ordonnance is not None else ""
+    if texte:
+        return texte
+    demandes = getattr(acte, "demandes", None)
+    if demandes is None:
         return ""
-    ordonnance = ordonnance_courante(acte)
-    return (ordonnance.indication or "").strip() if ordonnance is not None else ""
+    demande = demandes.exclude(motif="").order_by("-date", "-pk").first()
+    return (demande.motif or "").strip() if demande is not None else ""
 
 
 def _exiger_utilisateur(utilisateur) -> None:
@@ -642,7 +670,11 @@ def _texte(modele: str, valeurs: dict) -> str:
         return modele
 
 
-def _message(bilan: Bilan, canal: str) -> tuple[str, str]:
+FORMULE_MEDECIN = "Docteur,"
+FORMULE_AUTRE = "Madame, Monsieur,"
+
+
+def _message(bilan: Bilan, canal: str, contact: Contact | None = None) -> tuple[str, str]:
     parametres = ParametresBilans.charger()
     cabinet = ParametresCabinet.charger()
     patient = bilan.acte.patient
@@ -655,18 +687,33 @@ def _message(bilan: Bilan, canal: str) -> tuple[str, str]:
     }
     # Décision D23 : le même message pour tous les canaux, e-mail compris (il nomme le
     # patient). Les anciens textes « e-mail ordinaire » restent en base, inutilisés.
-    return _texte(parametres.objet_envoi, valeurs), _texte(parametres.corps_envoi, valeurs)
+    corps = _texte(parametres.corps_envoi, valeurs)
+    # DÉCISION PROVISOIRE : un destinataire qui n'est pas médecin (IDEC, « autre
+    # destinataire ») n'est pas appelé « Docteur » : « Madame, Monsieur, » à la place.
+    if contact is not None and contact.type != TypeContact.MEDECIN             and corps.startswith(FORMULE_MEDECIN):
+        corps = FORMULE_AUTRE + corps[len(FORMULE_MEDECIN):]
+    return _texte(parametres.objet_envoi, valeurs), corps
 
 
 def _destinataire_permis(bilan: Bilan, contact: Contact) -> None:
+    """Médecin du compte rendu, médecin prescripteur ou traitant du patient, équipe
+    soignante du lieu (si la copie est prévue), contact ajouté au patient par « Autre
+    destinataire » (décision D83). Personne d'autre."""
     if contact.pk == bilan.destinataire_id:
+        return
+    acte = bilan.acte
+    prescripteur = _prescripteur(acte)
+    if contact.pk in {getattr(prescripteur, "pk", None), acte.patient.medecin_traitant_id}:
         return
     if contact.pk in {c.pk for c in contacts_equipe(bilan)}:
         if not bilan.copie_equipe_soignante:
             raise EnvoiImpossible("La copie à l'équipe soignante n'est pas prévue sur ce "
                                   "compte rendu : rouvrez-le pour la cocher.")
         return
-    raise EnvoiImpossible("Destinataire hors du médecin du bilan et de l'équipe soignante.")
+    if contact.pk in {c.pk for c in contacts_ajoutes(bilan)}:
+        return
+    raise EnvoiImpossible("Destinataire hors des médecins du patient, de l'équipe soignante "
+                          "et des destinataires ajoutés au compte rendu.")
 
 
 def preparer_envoi(bilan: Bilan, canal: str, *, destinataire: Contact | None = None,
@@ -693,7 +740,7 @@ def preparer_envoi(bilan: Bilan, canal: str, *, destinataire: Contact | None = N
                                            destinataire=contact, pieces=bilan.document).first()
         if en_cours is not None:
             return en_cours
-        objet, corps = _message(bilan, canal)
+        objet, corps = _message(bilan, canal, contact)
         envoi = service_envois.preparer(canal=canal, destinataire=contact, objet=objet,
                                         corps=corps, pieces=[bilan.document], objet_lie=bilan)
         tracer("crbo_envoi_prepare", bilan, envoi=envoi.pk, canal=canal,
@@ -782,3 +829,470 @@ def annuler_envoi(bilan: Bilan, envoi: Envoi, utilisateur) -> Envoi:
     _exiger_utilisateur(utilisateur)
     envoi = _envoi_du_bilan(Bilan.objects.get(pk=bilan.pk), envoi)
     return service_envois.annuler(envoi, utilisateur)
+
+
+# --- Envoi choisi sous le bilan (décision D83) ---------------------------------------------
+#
+# « Sous le bilan : des cases à cocher : envoi du CRBO vers le médecin en mail, médecin en
+# courrier, IDEC… permet de sélectionner le mode d'envoi et les destinataires, ils sont
+# grisés si non renseignés dans la base. On doit pouvoir ajouter un contact facilement pour
+# qu'une case grisée passe en disponible sans quitter le bilan, il faut aussi un champ
+# « personnalisé » en cas d'envoi exceptionnel et cela rentre le contact en lien avec le
+# patient. »
+#
+# Les cases ne font que CHOISIR (brief §1 : aucun envoi sans aperçu ni confirmation). Une
+# fois le compte rendu finalisé, ``preparer_envois_choisis`` prépare un envoi « à
+# confirmer » par case cochée (``preparer_envoi``) ; ``confirmer_envois_choisis`` les fait
+# partir ensemble (``envoyer``), ou annule ceux décochés au dernier moment.
+
+LIBELLES_MOYEN = {
+    CanalEnvoi.EMAIL: "E-mail",
+    CanalEnvoi.APICRYPT: "Apicrypt",
+    CanalEnvoi.MSSANTE: "MSSanté",
+    CanalEnvoi.COURRIER_SIMPLE: "Courrier postal",
+}
+# Pour un destinataire qui n'est pas médecin : e-mail et courrier seulement.
+CANAUX_NON_MEDECIN = (CanalEnvoi.EMAIL, CanalEnvoi.COURRIER_SIMPLE)
+# Coordonnée(s) à saisir pour rendre un moyen disponible (« + Ajouter »).
+CHAMPS_DU_CANAL = {
+    CanalEnvoi.EMAIL: ("email",),
+    CanalEnvoi.APICRYPT: ("adresse_apicrypt",),
+    CanalEnvoi.MSSANTE: ("adresse_mssante",),
+    CanalEnvoi.COURRIER_SIMPLE: ("adresse_numero", "adresse_rue", "adresse_complement",
+                                 "code_postal", "ville"),
+}
+CHAMPS_OBLIGATOIRES_DU_CANAL = {
+    CanalEnvoi.EMAIL: ("email",),
+    CanalEnvoi.APICRYPT: ("adresse_apicrypt",),
+    CanalEnvoi.MSSANTE: ("adresse_mssante",),
+    CanalEnvoi.COURRIER_SIMPLE: ("adresse_rue", "code_postal", "ville"),
+}
+MANQUE_DU_CANAL = {
+    CanalEnvoi.EMAIL: "pas d'e-mail",
+    CanalEnvoi.APICRYPT: "pas d'adresse Apicrypt",
+    CanalEnvoi.MSSANTE: "pas d'adresse MSSanté",
+    CanalEnvoi.COURRIER_SIMPLE: "adresse postale incomplète",
+}
+RAISON_COPIE_NON_PREVUE = ("Le compte rendu indique « pas de copie à l'équipe soignante » : "
+                           "rouvrez-le pour l'ajouter.")
+ROLE_AUTRE = "Autre destinataire"
+
+
+class CoordonneeInvalide(ErreurBilan):
+    """Saisie refusée (« + Ajouter » ou « Autre destinataire ») : ``form`` porte les
+    messages, champ par champ."""
+
+    def __init__(self, form):
+        self.form = form
+        super().__init__("Vérifiez les champs signalés.")
+
+
+@dataclass
+class MoyenEnvoi:
+    canal: str
+    libelle: str
+    adresse: str
+    disponible: bool
+    coche: bool
+    raison: str = ""         # pourquoi la case est grisée
+    ajoutable: bool = False  # « + Ajouter » ouvre les champs manquants
+    envoi: Envoi | None = None  # dernier envoi de ce PDF par ce moyen (hors annulés)
+
+    @property
+    def parti(self) -> bool:
+        return self.envoi is not None and self.envoi.statut == StatutEnvoi.ENVOYE
+
+    @property
+    def champs(self) -> tuple[str, ...]:
+        return CHAMPS_DU_CANAL.get(self.canal, ())
+
+
+@dataclass
+class LigneEnvoi:
+    contact: Contact
+    role: str
+    equipe: bool = False
+    moyens: list[MoyenEnvoi] = field(default_factory=list)
+
+
+def _prescripteur(acte: Acte) -> Contact | None:
+    return _actif(acte.prescripteur) or _actif(acte.patient.prescripteur_habituel)
+
+
+def contacts_ajoutes(bilan: Bilan) -> list[Contact]:
+    """Contacts ajoutés par « Autre destinataire » sur un compte rendu de ce patient,
+    toujours actifs et toujours liés au patient."""
+    patient_id = Acte.objects.filter(pk=bilan.acte_id).values_list("patient_id", flat=True)[0]
+    ids = set()
+    for liste in Bilan.objects.filter(acte__patient_id=patient_id).values_list(
+            "destinataires_ajoutes", flat=True):
+        ids |= {i for i in (liste or []) if isinstance(i, int)}
+    lies = ContactPatient.objects.filter(patient_id=patient_id, archive_le__isnull=True,
+                                         contact_id__in=ids).values("contact_id")
+    return list(Contact.objects.actifs().filter(pk__in=lies).order_by("nom", "prenom", "pk"))
+
+
+def destinataires_possibles(bilan: Bilan) -> list[tuple[Contact, str, bool]]:
+    """(contact, rôle affiché, membre de l'équipe soignante) : médecin prescripteur,
+    médecin destinataire du compte rendu, médecin traitant, IDEC et infirmières du lieu,
+    contacts ajoutés. Un contact n'apparaît qu'une fois (ses rôles réunis)."""
+    bilan = Bilan.objects.select_related(
+        "destinataire", "acte__prescripteur", "acte__patient__medecin_traitant",
+        "acte__patient__prescripteur_habituel").get(pk=bilan.pk)
+    acte = bilan.acte
+    roles: dict[int, list[str]] = {}
+    lignes: list[list] = []
+
+    def ajouter(contact, role, equipe=False):
+        if _actif(contact) is None:
+            return
+        if contact.pk in roles:
+            if role not in roles[contact.pk]:
+                roles[contact.pk].append(role)
+            return
+        roles[contact.pk] = [role]
+        lignes.append([contact, equipe])
+
+    ajouter(_prescripteur(acte), "Médecin prescripteur")
+    if bilan.destinataire_id not in roles:  # changé à la main : ce n'est plus le prescripteur
+        ajouter(bilan.destinataire, "Médecin destinataire du compte rendu")
+    ajouter(acte.patient.medecin_traitant, "Médecin traitant")
+    for contact in contacts_equipe(bilan):
+        ajouter(contact, contact.get_type_display(), True)
+    for contact in contacts_ajoutes(bilan):
+        ajouter(contact, ROLE_AUTRE)
+    def joindre(liste):
+        # « Médecin prescripteur et médecin traitant » (un sigle comme IDEC reste tel quel).
+        suite = [r[0].lower() + r[1:] if r[1:2].islower() else r for r in liste[1:]]
+        return " et ".join([liste[0], *suite])
+
+    return [(contact, joindre(roles[contact.pk]), equipe) for contact, equipe in lignes]
+
+
+def canaux_pertinents(contact: Contact) -> list[str]:
+    """Moyens proposés pour ce contact, dans son ordre de contact (décision D22) : pour un
+    médecin e-mail, Apicrypt, MSSanté et courrier ; pour les autres, e-mail et courrier."""
+    ordre = []
+    for valeur in contact.canaux_ordonnes(ordre_par_defaut()):
+        canal = CANAL_DU_PREFERE.get(valeur)
+        if canal is not None and canal not in ordre:
+            ordre.append(canal)
+    if contact.type != TypeContact.MEDECIN:
+        ordre = [c for c in ordre if c in CANAUX_NON_MEDECIN]
+    return ordre
+
+
+def _adresse(contact: Contact, canal: str) -> str:
+    try:
+        return service_envois.adresse_du_contact(contact, canal)
+    except service_envois.AdresseManquante:
+        return ""
+
+
+def _permis(bilan: Bilan, lignes) -> set[tuple[int, str]]:
+    """Couples (contact, moyen) qui peuvent être cochés : coordonnée connue ; pour
+    l'équipe soignante, copie prévue sur le compte rendu."""
+    permis = set()
+    for contact, _role, equipe in lignes:
+        if equipe and not bilan.copie_equipe_soignante:
+            continue
+        for canal in canaux_pertinents(contact):
+            if _adresse(contact, canal):
+                permis.add((contact.pk, canal))
+    return permis
+
+
+def _choix_par_defaut(bilan: Bilan, lignes) -> set[tuple[int, str]]:
+    """Le médecin du compte rendu (par défaut le prescripteur), sur le premier moyen
+    joignable de son ordre de contact ; rien d'autre.
+
+    # DÉCISION PROVISOIRE : quand le médecin destinataire du compte rendu a été changé
+    # (ce n'est plus le prescripteur), c'est lui qui est coché par défaut : c'est son nom
+    # qui figure dans le bloc destinataire du compte rendu.
+    """
+    medecin = _actif(bilan.destinataire) or _prescripteur(bilan.acte)
+    if medecin is None or medecin.pk not in {c.pk for c, _r, _e in lignes}:
+        return set()
+    for canal in canaux_pertinents(medecin):
+        if _adresse(medecin, canal):
+            return {(medecin.pk, canal)}
+    return set()
+
+
+def envois_choisis(bilan: Bilan, lignes=None) -> set[tuple[int, str]]:
+    """Cases effectivement cochées : celles mémorisées (ou le choix par défaut si le bloc
+    n'a jamais été touché), limitées à ce qui est possible aujourd'hui."""
+    lignes = destinataires_possibles(bilan) if lignes is None else lignes
+    if bilan.envois_choisis is None:
+        choisis = _choix_par_defaut(bilan, lignes)
+    else:
+        choisis = {(e.get("contact"), e.get("canal")) for e in bilan.envois_choisis
+                   if isinstance(e, dict)}
+    return choisis & _permis(bilan, lignes)
+
+
+def _serialiser(choisis) -> list[dict]:
+    return [{"contact": contact, "canal": canal} for contact, canal in sorted(choisis)]
+
+
+def _derniers_envois(bilan: Bilan) -> dict[tuple[int, str], Envoi]:
+    """Dernier envoi (hors annulés) du PDF actuel, par destinataire et moyen."""
+    if bilan.document_id is None:
+        return {}
+    derniers = {}
+    for envoi in (envois_de(bilan).filter(pieces=bilan.document_id)
+                  .exclude(statut=StatutEnvoi.ANNULE).order_by("cree_le", "pk")):
+        derniers[(envoi.destinataire_id, envoi.canal)] = envoi
+    return derniers
+
+
+def lignes_envoi(bilan: Bilan) -> list[LigneEnvoi]:
+    """Le bloc « Envoyer le compte rendu » : une ligne par destinataire possible, une case
+    par moyen pertinent (grisée quand la coordonnée manque)."""
+    bilan = Bilan.objects.select_related("acte__patient").get(pk=bilan.pk)
+    lignes = destinataires_possibles(bilan)
+    choisis = envois_choisis(bilan, lignes)
+    derniers = _derniers_envois(bilan)
+    resultat = []
+    for contact, role, equipe in lignes:
+        ligne = LigneEnvoi(contact=contact, role=role, equipe=equipe)
+        for canal in canaux_pertinents(contact):
+            adresse = _adresse(contact, canal)
+            moyen = MoyenEnvoi(canal=canal, libelle=LIBELLES_MOYEN.get(canal, canal),
+                               adresse=adresse, disponible=bool(adresse),
+                               coche=(contact.pk, canal) in choisis,
+                               envoi=derniers.get((contact.pk, canal)))
+            if not adresse:
+                moyen.raison = MANQUE_DU_CANAL.get(canal, "coordonnée manquante")
+                moyen.ajoutable = True
+            elif equipe and not bilan.copie_equipe_soignante and not bilan.est_brouillon:
+                moyen.disponible = False
+                moyen.raison = RAISON_COPIE_NON_PREVUE
+            ligne.moyens.append(moyen)
+        resultat.append(ligne)
+    return resultat
+
+
+def _ligne_de(bilan: Bilan, contact_id) -> tuple[Contact, str, bool]:
+    for contact, role, equipe in destinataires_possibles(bilan):
+        if str(contact.pk) == str(contact_id):
+            return contact, role, equipe
+    raise EnvoiImpossible("Ce destinataire n'est pas proposé pour ce compte rendu.")
+
+
+def choisir_envoi(bilan: Bilan, contact_id, canal: str, coche: bool, utilisateur) -> bool:
+    """Coche ou décoche une case du bloc. Rien ne part. Rend True si la case « copie
+    remise à l'équipe soignante » du compte rendu vient d'être cochée par la même occasion
+    (une IDEC cochée sur un brouillon).
+
+    # DÉCISION PROVISOIRE : cocher une IDEC ou une infirmière sur un compte rendu en cours
+    # coche aussi « copie remise à l'équipe soignante » (le texte imprimé doit le dire).
+    # Sur un compte rendu finalisé sans cette mention, la case reste grisée : il faut le
+    # rouvrir.
+    """
+    _exiger_utilisateur(utilisateur)
+    with transaction.atomic():
+        bilan = Bilan.objects.select_for_update().get(pk=bilan.pk)
+        contact, _role, equipe = _ligne_de(bilan, contact_id)
+        if canal not in canaux_pertinents(contact):
+            raise EnvoiImpossible("Ce moyen d'envoi n'est pas proposé pour ce destinataire.")
+        choisis = envois_choisis(bilan)
+        champs = ["envois_choisis", "modifie_le"]
+        copie = False
+        if coche:
+            if not _adresse(contact, canal):
+                raise EnvoiImpossible("Coordonnée manquante : ajoutez-la d'abord "
+                                      "(« + Ajouter »).")
+            if equipe and not bilan.copie_equipe_soignante:
+                if not bilan.est_brouillon:
+                    raise EnvoiImpossible(RAISON_COPIE_NON_PREVUE)
+                bilan.copie_equipe_soignante = True
+                champs.append("copie_equipe_soignante")
+                copie = True
+            choisis.add((contact.pk, canal))
+        else:
+            choisis.discard((contact.pk, canal))
+        bilan.envois_choisis = _serialiser(choisis)
+        bilan.save(update_fields=champs)
+        tracer("crbo_choix_envoi", bilan, utilisateur=utilisateur, contact=contact.pk,
+               canal=canal, coche=bool(coche))
+        if copie:
+            tracer("modification", bilan, utilisateur=utilisateur,
+                   champ="copie_equipe_soignante")
+    return copie
+
+
+def formulaire_coordonnee(contact: Contact, canal: str, donnees=None):
+    """Formulaire des seuls champs d'un moyen (« + Ajouter »), pré-rempli."""
+    champs = CHAMPS_DU_CANAL.get(canal)
+    if not champs:
+        raise EnvoiImpossible("Ce moyen d'envoi n'a pas de coordonnée à saisir ici.")
+    classe = forms.modelform_factory(Contact, fields=champs)
+    form = classe(donnees, instance=contact, prefix=f"c{contact.pk}-{canal}")
+    for nom in CHAMPS_OBLIGATOIRES_DU_CANAL.get(canal, ()):
+        form.fields[nom].required = True
+    for champ in form.fields.values():
+        champ.widget.attrs.setdefault("autocomplete", "off")
+    return form
+
+
+def ajouter_coordonnee(bilan: Bilan, contact_id, canal: str, donnees, utilisateur) -> Contact:
+    """Écrit sur la fiche du contact la coordonnée manquante d'un moyen d'envoi, sans
+    quitter le bilan. La case devient disponible (elle n'est pas cochée pour autant)."""
+    _exiger_utilisateur(utilisateur)
+    contact, _role, _equipe = _ligne_de(bilan, contact_id)
+    if canal not in canaux_pertinents(contact):
+        raise EnvoiImpossible("Ce moyen d'envoi n'est pas proposé pour ce destinataire.")
+    form = formulaire_coordonnee(contact, canal, donnees)
+    if not form.is_valid():
+        raise CoordonneeInvalide(form)
+    with transaction.atomic():
+        contact = form.save()
+        for champ in form.changed_data:
+            tracer("modification", contact, utilisateur=utilisateur, champ=champ)
+        tracer("crbo_coordonnee_ajoutee", bilan, utilisateur=utilisateur, contact=contact.pk,
+               canal=canal)
+    return contact
+
+
+class AutreDestinataireForm(forms.ModelForm):
+    """« Autre destinataire » (envoi exceptionnel) : le contact est créé et lié au patient."""
+
+    qualite = forms.CharField(label="Qualité", max_length=120, required=False,
+                              help_text="Facultatif. Par exemple : kinésithérapeute, fille "
+                                        "de la patiente.")
+
+    class Meta:
+        model = Contact
+        fields = ("nom", "prenom", "email", "adresse_numero", "adresse_rue",
+                  "adresse_complement", "code_postal", "ville")
+
+    field_order = ("nom", "prenom", "qualite", "email", "adresse_numero", "adresse_rue",
+                   "adresse_complement", "code_postal", "ville")
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("prefix", "autre")
+        super().__init__(*args, **kwargs)
+        self.fields["prenom"].required = False
+        for champ in self.fields.values():
+            champ.widget.attrs.setdefault("autocomplete", "off")
+
+    def clean(self):
+        donnees = super().clean()
+        adresse = [donnees.get(c) for c in ("adresse_rue", "code_postal", "ville")]
+        if any(adresse) and not all(adresse):
+            raise ValidationError("Adresse postale incomplète : rue, code postal et ville.")
+        if not donnees.get("email") and not all(adresse):
+            raise ValidationError("Indiquez un e-mail ou une adresse postale complète.")
+        return donnees
+
+
+def ajouter_destinataire(bilan: Bilan, donnees, utilisateur) -> Contact:
+    """Envoi exceptionnel : crée le contact, le lie au patient (rôle « autre ») et coche
+    son premier moyen joignable (e-mail, sinon courrier)."""
+    _exiger_utilisateur(utilisateur)
+    form = AutreDestinataireForm(donnees)
+    if not form.is_valid():
+        raise CoordonneeInvalide(form)
+    with transaction.atomic():
+        bilan = Bilan.objects.select_for_update().select_related("acte__patient").get(
+            pk=bilan.pk)
+        patient = bilan.acte.patient
+        choisis = envois_choisis(bilan)
+        contact = form.save(commit=False)
+        contact.type = TypeContact.AUTRE
+        qualite = (form.cleaned_data.get("qualite") or "").strip()
+        if qualite:
+            # DÉCISION PROVISOIRE : la fiche contact n'a pas de champ « qualité » ; elle est
+            # écrite dans ses notes.
+            contact.notes = f"Qualité : {qualite}"
+        contact.save()
+        tracer("creation", contact, utilisateur=utilisateur, origine="compte_rendu")
+        lien, cree = ContactPatient.objects.get_or_create(patient=patient, contact=contact,
+                                                         role=RoleContact.AUTRE)
+        if not cree and lien.archive_le is not None:
+            lien.archive_le = None
+            lien.save(update_fields=["archive_le"])
+        tracer("lien_contact", patient, utilisateur=utilisateur, lien_id=lien.pk,
+               role=RoleContact.AUTRE)
+        bilan.destinataires_ajoutes = [*(bilan.destinataires_ajoutes or []), contact.pk]
+        for canal in canaux_pertinents(contact):
+            if _adresse(contact, canal):
+                choisis.add((contact.pk, canal))
+                break
+        bilan.envois_choisis = _serialiser(choisis)
+        bilan.save(update_fields=["destinataires_ajoutes", "envois_choisis", "modifie_le"])
+        tracer("crbo_destinataire_ajoute", bilan, utilisateur=utilisateur, contact=contact.pk)
+    return contact
+
+
+def preparer_envois_choisis(bilan: Bilan, utilisateur) -> tuple[list[Envoi], list[str]]:
+    """Prépare (statut « à confirmer » : rien ne part) un envoi par case cochée qui n'est
+    pas déjà partie. Rend (envois préparés, erreurs lisibles)."""
+    _exiger_utilisateur(utilisateur)
+    bilan = Bilan.objects.get(pk=bilan.pk)
+    if bilan.est_brouillon or bilan.document_id is None:
+        raise EnvoiImpossible("Finalisez le compte rendu avant de l'envoyer.")
+    envois, erreurs = [], []
+    for ligne in lignes_envoi(bilan):
+        for moyen in ligne.moyens:
+            if not moyen.coche or moyen.parti:
+                continue
+            try:
+                envois.append(preparer_envoi(bilan, moyen.canal, destinataire=ligne.contact))
+            except (ErreurBilan, service_envois.ErreurEnvoi, stockage.DocumentAltere,
+                    ValueError) as erreur:
+                erreurs.append(f"{ligne.contact} ({moyen.libelle}) : {erreur}")
+    return envois, erreurs
+
+
+def envois_a_confirmer(bilan: Bilan) -> list[Envoi]:
+    """Envois préparés et pas encore confirmés du PDF actuel, pour les cases cochées."""
+    bilan = Bilan.objects.get(pk=bilan.pk)
+    if bilan.document_id is None:
+        return []
+    choisis = envois_choisis(bilan)
+    return [e for e in (envois_de(bilan).filter(statut=StatutEnvoi.A_CONFIRMER,
+                                                pieces=bilan.document_id)
+                        .select_related("destinataire").order_by("pk"))
+            if (e.destinataire_id, e.canal) in choisis]
+
+
+@dataclass
+class RapportEnvoiGroupe:
+    envoyes: list[Envoi] = field(default_factory=list)
+    en_attente: list[Envoi] = field(default_factory=list)
+    annules: list[Envoi] = field(default_factory=list)
+    erreurs: list[str] = field(default_factory=list)
+
+
+def confirmer_envois_choisis(bilan: Bilan, confirmes, utilisateur) -> RapportEnvoiGroupe:
+    """Un seul bouton pour tous les envois de l'aperçu : ceux gardés cochés partent
+    (``envoyer``, chacun tracé), ceux décochés au dernier moment sont annulés (rien ne
+    part) et leur case est décochée sous le bilan."""
+    _exiger_utilisateur(utilisateur)
+    confirmes = {str(i) for i in confirmes}
+    rapport = RapportEnvoiGroupe()
+    for envoi in envois_a_confirmer(bilan):
+        nom = f"{envoi.destinataire} ({LIBELLES_MOYEN.get(envoi.canal, envoi.canal)})"
+        if str(envoi.pk) not in confirmes:
+            annuler_envoi(bilan, envoi, utilisateur)
+            choisir_envoi(bilan, envoi.destinataire_id, envoi.canal, False, utilisateur)
+            rapport.annules.append(envoi)
+            continue
+        try:
+            envoi = envoyer(bilan, envoi, utilisateur)
+        except ConnecteurReelIndisponible:
+            rapport.erreurs.append(f"{nom} : le service d'envoi réel n'est pas configuré, "
+                                   "rien n'est parti.")
+            continue
+        except (ErreurBilan, service_envois.ErreurEnvoi, ValueError) as erreur:
+            rapport.erreurs.append(f"{nom} : {erreur}")
+            continue
+        if envoi.statut == StatutEnvoi.ENVOYE:
+            rapport.envoyes.append(envoi)
+        elif envoi.statut == StatutEnvoi.EN_ATTENTE_RESEAU:
+            rapport.en_attente.append(envoi)
+        else:
+            rapport.erreurs.append(f"{nom} : {envoi.erreur or 'échec de l’envoi'}")
+    return rapport

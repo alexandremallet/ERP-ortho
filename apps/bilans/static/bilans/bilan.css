@@ -1,0 +1,61 @@
+/* Bloc « Envoyer le compte rendu » sous le bilan (décision D83), aperçu groupé, image de
+   la signature (D86). Au doigt : cibles ≥ 44 px ; lisible à 1440×960 et 960×1440 ; thèmes
+   clair et sombre par les variables du socle. */
+
+.envoi-lignes { list-style: none; margin: 0 0 var(--espace); padding: 0; }
+.envoi-ligne { display: grid; grid-template-columns: minmax(12rem, 1fr) 3fr; gap: 8px var(--espace);
+  padding: 10px 0; border-bottom: 1px solid var(--bord); min-width: 0; }
+.envoi-ligne:last-child { border-bottom: 0; }
+.envoi-qui { display: flex; flex-direction: column; justify-content: center; min-width: 0;
+  overflow-wrap: anywhere; }
+.envoi-moyens { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; min-width: 0; }
+.envoi-moyen { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.case-envoi { flex-direction: column; align-items: flex-start; max-width: 100%; }
+.case-envoi small { overflow-wrap: anywhere; }
+.case-envoi.indisponible { cursor: not-allowed; border-style: dashed; color: var(--texte-doux);
+  background: var(--gris-important); }
+.envoi-moyen-grise .case-envoi { opacity: 0.8; }
+.bouton-ajout { padding: 6px 12px; font-weight: 600; }
+.envoi-parti { display: inline-flex; align-items: center; min-height: var(--cible); color: var(--ok);
+  font-weight: 600; }
+.envoi-etat { font-size: 0.85rem; }
+.envoi-echec { color: var(--erreur); }
+.envoi-message { color: var(--ok); font-weight: 600; }
+
+.ajout-coordonnee, .envoi-autre form { flex-basis: 100%; margin: 6px 0; padding: 10px 12px;
+  border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface); min-width: 0; }
+.champs-ajout { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 8px var(--espace);
+  margin: 6px 0; }
+.sous-champ-envoi { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sous-champ-envoi > span:first-child { color: var(--texte-doux); font-size: 0.9rem; }
+.sous-champ-envoi input { width: 100%; }
+.erreur-champ { color: var(--erreur); font-size: 0.9rem; font-weight: 600; }
+.envoi-autre { margin: var(--espace) 0; }
+.envoi-autre summary { display: inline-flex; align-items: center; min-height: var(--cible); padding: 0 12px;
+  border: 1px solid var(--bord); border-radius: var(--rayon); cursor: pointer; font-weight: 600; }
+.envoi-actions { margin-top: var(--espace); }
+.envoi-actions form { margin: 0 0 6px; }
+
+/* Aperçu avant envoi : une carte par envoi, une case pour le garder. */
+.apercu-groupe { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espace); }
+.apercu-groupe .apercu-envoi { margin: 0; min-width: 0; }
+.apercu-groupe .message-entete dd { overflow-wrap: anywhere; }
+.garder-envoi { font-weight: 600; }
+
+/* En-tête du bilan (décision D82) : patient et naissance modifiables sur place. */
+.entete-patient { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 var(--espace); }
+
+/* Choix ancien (version précédente du formulaire, décision D84) : à remplacer. */
+.bouton-choix.choix-ancien { border-style: dashed; }
+
+/* Image de la signature dans les paramètres (décision D86). */
+.signature-apercu { display: inline-block; padding: 8px; background: #fff; border: 1px solid var(--bord);
+  border-radius: var(--rayon); }
+.signature-apercu img { display: block; max-width: 320px; max-height: 120px; }
+.signature-actions { display: flex; flex-wrap: wrap; gap: 8px var(--espace); align-items: center; margin: var(--espace) 0; }
+.signature-actions form { margin: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.signature-actions input[type="file"] { min-height: var(--cible); }
+
+@media (max-width: 1100px) {
+  .envoi-ligne { grid-template-columns: 1fr; }
+}

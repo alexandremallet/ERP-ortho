@@ -51,8 +51,13 @@ def _filtre(bilan: Bilan) -> dict:
 
 
 def disponible(bilan: Bilan) -> bool:
-    """L'assistant n'apparaît que sur un brouillon, et seulement s'il est allumé."""
-    return bilan.est_brouillon and assistant.actif()
+    """L'assistant n'apparaît que sur un brouillon, seulement s'il est allumé et si la
+    dictée des notes est proposée (décision D82 : réglage des comptes rendus, désactivé
+    par défaut)."""
+    from .models import ParametresBilans
+
+    return (bilan.est_brouillon and ParametresBilans.charger().proposer_dictee
+            and assistant.actif())
 
 
 # --- Avancement de la dictée ---------------------------------------------------------------

@@ -50,6 +50,7 @@ def test_toutes_les_pages_exigent_une_session(client, brouillon):
     adresses = [
         ("get", reverse("bilans:liste")),
         ("get", reverse("bilans:parametres")),
+        ("post", reverse("bilans:signature")),
         ("post", reverse("bilans:acte", args=[acte])),
         ("get", reverse("bilans:bilan", args=[pk])),
         ("post", reverse("bilans:rubrique", args=[pk, "installation"])),
@@ -68,6 +69,13 @@ def test_toutes_les_pages_exigent_une_session(client, brouillon):
         ("post", reverse("bilans:confirmer_envoi", args=[pk, envoi.pk])),
         ("post", reverse("bilans:envoi_manuel", args=[pk, envoi.pk])),
         ("post", reverse("bilans:annuler_envoi", args=[pk, envoi.pk])),
+        ("post", reverse("bilans:envoi_choix", args=[pk])),
+        ("get", reverse("bilans:envoi_coordonnee", args=[pk])),
+        ("post", reverse("bilans:envoi_coordonnee", args=[pk])),
+        ("post", reverse("bilans:envoi_autre", args=[pk])),
+        ("post", reverse("bilans:preparer_envois", args=[pk])),
+        ("get", reverse("bilans:apercu_envois", args=[pk])),
+        ("post", reverse("bilans:confirmer_envois", args=[pk])),
         ("get", reverse("bilans:assistant_dictee", args=[pk])),
         ("get", reverse("bilans:assistant_redaction", args=[pk])),
         ("post", reverse("bilans:assistant_remplir", args=[pk])),
@@ -76,7 +84,8 @@ def test_toutes_les_pages_exigent_une_session(client, brouillon):
         ("post", reverse("bilans:assistant_accepter", args=[pk, 1])),
         ("post", reverse("bilans:assistant_ignorer", args=[pk, 1])),
     ]
-    assert len(adresses) == len(urls_bilans.urlpatterns)
+    # Une URL servie en GET et en POST compte une fois.
+    assert len({url for _m, url in adresses}) == len(urls_bilans.urlpatterns)
     for methode, url in adresses:
         reponse = getattr(client, methode)(url)
         assert reponse.status_code == 302, url
@@ -219,25 +228,41 @@ def test_rouvrir_depuis_l_ecran(connecte, brouillon, utilisateur, generateur):  
     assert connecte.get(reverse("bilans:pdf_revision", args=[brouillon.pk, 1])).status_code == 200
 
 
+def _case(page: str, canal: str) -> str:
+    """Le morceau du bloc « Envoyer le compte rendu » propre à un moyen (première ligne)."""
+    bloc = page[page.index('id="envoi"'):]
+    debut = bloc.index(f'data-canal="{canal}"')
+    fin = bloc.find('data-canal="', debut + 12)
+    return bloc[debut:fin if fin != -1 else len(bloc)]
+
+
 def test_envoi_par_l_ecran(connecte, brouillon, utilisateur, generateur):  # noqa: F811
-    """Décision D23 : l'ordre de la fiche du médecin (par défaut e-mail, Apicrypt,
-    MSSanté, courrier), le premier coché ; ni avertissement ni case supplémentaire ;
-    aperçu puis « Confirmer et envoyer », comme pour tout envoi."""
+    """Décisions D23 et D83 : sous le bilan, une case par moyen dans l'ordre de la fiche du
+    médecin (par défaut e-mail, Apicrypt, MSSanté, courrier), le premier coché ; un seul
+    aperçu de tous les envois cochés puis « Confirmer et envoyer »."""
+    page = connecte.get(reverse("bilans:bilan", args=[brouillon.pk])).content.decode()
+    assert "Envoyer le compte rendu" in page and "Finalisez le compte rendu" in page
     bilan = services.finaliser(brouillon, utilisateur, generer_pdf=generateur)
     page = connecte.get(reverse("bilans:bilan", args=[bilan.pk])).content.decode()
-    ordre = [page.index(f'data-canal="{c}"') for c in ("email", "apicrypt", "mssante",
+    bloc = page[page.index('id="envoi"'):]
+    ordre = [bloc.index(f'data-canal="{c}"') for c in ("email", "apicrypt", "mssante",
                                                        "courrier_simple")]
     assert ordre == sorted(ordre)
-    assert 'value="email" checked' in page
+    assert 'value="1" checked' in _case(page, "email")
+    for canal in ("apicrypt", "mssante", "courrier_simple"):
+        assert 'value="1" checked' not in _case(page, canal), canal
     assert "non sécurisé" not in page and "email_non_securise" not in page
-    url = reverse("bilans:preparer_envoi", args=[bilan.pk])
-    connecte.post(url, {"canal": "email", "destinataire": bilan.destinataire_id})
+    assert not Envoi.objects.exists()  # les cases ne font que choisir
+    reponse = connecte.post(reverse("bilans:preparer_envois", args=[bilan.pk]))
+    assert reponse["Location"] == reverse("bilans:apercu_envois", args=[bilan.pk])
     envoi = Envoi.objects.get()
+    assert envoi.canal == "email" and envoi.destinataire_id == bilan.destinataire_id
     assert envoi.statut == StatutEnvoi.A_CONFIRMER  # aperçu seulement : rien n'est parti
-    apercu = connecte.get(reverse("bilans:envoi", args=[bilan.pk, envoi.pk])).content.decode()
+    apercu = connecte.get(reverse("bilans:apercu_envois", args=[bilan.pk])).content.decode()
     assert "Confirmer et envoyer" in apercu and "non sécurisé" not in apercu
     assert bilan.acte.patient.reference in apercu  # l'objet nomme le patient
-    connecte.post(reverse("bilans:confirmer_envoi", args=[bilan.pk, envoi.pk]), {})
+    assert envoi.adresse in apercu and envoi.corps.splitlines()[0] in apercu
+    connecte.post(reverse("bilans:confirmer_envois", args=[bilan.pk]), {"envoi": [envoi.pk]})
     assert Envoi.objects.get(pk=envoi.pk).statut == StatutEnvoi.ENVOYE
     assert Bilan.objects.get(pk=bilan.pk).statut == StatutBilan.ENVOYE
     page = connecte.get(reverse("bilans:bilan", args=[bilan.pk])).content.decode()
@@ -330,3 +355,52 @@ def test_d50_formulaire_avec_praxies_et_phrase_du_modele(connecte, brouillon):  
     assert "Informations &amp; Contexte" in page
     assert page.index('id="rubrique-installation"') < page.index('id="rubrique-motricite_levres"') \
         < page.index('id="rubrique-mastication"') < page.index('id="rubrique-texture"')
+
+
+# --- Décision D84 : l'ancien choix de toux reste lisible et se remplace ---------------------
+
+
+def test_d84_ancien_choix_de_toux_a_l_ecran(connecte, brouillon, utilisateur):  # noqa: F811
+    services.enregistrer_rubrique(brouillon, "deglutition_liquides", {
+        "etat": "alteree", "choix": ["toux"]}, utilisateur)
+    page = connecte.get(reverse("bilans:bilan", args=[brouillon.pk])).content.decode()
+    assert _coche(page, "deglutition_liquides", "toux")
+    morceau = page[page.index('id="rubrique-deglutition_liquides"'):]
+    morceau = morceau[:morceau.index("</form>")]
+    assert "Toux : directe / secondaire" in morceau and "ancien choix" in morceau
+    for code in ("toux_directe", "toux_secondaire"):
+        assert f'value="{code}"' in morceau
+    autre = page[page.index('id="rubrique-deglutition_solides"'):]
+    assert 'value="toux"' not in autre[:autre.index("</form>")]  # non retenu : masqué
+    # Remplacé à l'écran : directe et secondaire cochées, l'ancien choix disparaît.
+    url = reverse("bilans:rubrique", args=[brouillon.pk, "deglutition_liquides"])
+    reponse = connecte.post(url, {"etat": "alteree",
+                                  "choix": ["toux_directe", "toux_secondaire"]}, **HX)
+    assert reponse.status_code == 200 and 'value="toux"' not in reponse.content.decode()
+    assert BilanDeglutition.objects.get(bilan=brouillon).donnees["deglutition_liquides"] == {
+        "etat": "alteree", "choix": ["toux_directe", "toux_secondaire"]}
+
+
+# --- Décision D82 : en-tête pré-rempli et modifiable sur place ------------------------------
+
+
+def test_d82_entete_pre_rempli_et_modifiable(connecte, brouillon):  # noqa: F811
+    from apps.socle.edition import url_edition
+
+    patient = brouillon.acte.patient
+    page = connecte.get(reverse("bilans:bilan", args=[brouillon.pk])).content.decode()
+    entete = page[page.index('id="bloc-entete"'):page.index('id="bloc-observations_generales"')]
+    for champ in ("nom", "prenom", "date_naissance"):
+        assert url_edition(patient, champ) in entete, champ
+    for champ in ("titre", "indications", "destinataire"):
+        assert url_edition(brouillon, champ) in entete, champ
+    assert reverse("bilans:cotation", args=[brouillon.pk]) in entete
+    assert "Indication fictive" in entete and patient.nom in entete
+    assert f"{brouillon.acte.date:%d/%m/%Y}" in entete
+    assert "{#" not in page and "#}" not in page  # aucun commentaire de gabarit affiché
+    # Modifiée sur place : la fiche du patient suit.
+    reponse = connecte.post(url_edition(patient, "date_naissance"),
+                            {"date_naissance": "1941-02-03"}, **HX)
+    assert reponse.status_code == 200
+    patient.refresh_from_db()
+    assert f"{patient.date_naissance:%Y-%m-%d}" == "1941-02-03"
