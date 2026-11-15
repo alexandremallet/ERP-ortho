@@ -1,4 +1,4 @@
-{% load paiements_ecrans glossaire %}
+{% load paiements_ecrans glossaire assistant %}
 <h2 id="titre-etape">2. Valider les rapprochements {% terme "rapprochement" %}</h2>
 <p class="aide">Rien n'est rapproché sans votre validation. La proposition en tête est la meilleure : « Valider » l'enregistre d'un clic. Sinon, rapprochez à la main (paiement partiel, trop-perçu), rangez la ligne dans la file « à expliquer », ou ignorez-la avec une note.</p>
 
@@ -56,7 +56,13 @@
   {% endfor %}
 </section>
 
-<section id="a-expliquer" aria-labelledby="titre-a-expliquer">
+{% aides_a_la_demande as aides %}
+{% if not aides %}{% comment %}« Demander à l'assistant » pour une ligne : aide à la demande (D74),
+masquée ; le bouton est dans templates/paiements/_assistant_ligne.html. Les propositions faites
+seules à l'import du relevé restent affichées.{% endcomment %}
+<style>.sans-aides-a-la-demande .assistant-ligne-demander { display: none; }</style>
+{% endif %}
+<section id="a-expliquer" aria-labelledby="titre-a-expliquer"{% if not aides %} class="sans-aides-a-la-demande"{% endif %}>
   <h3 id="titre-a-expliquer">File « à expliquer » ({{ file_a_expliquer|length }})</h3>
   <p class="aide">Lignes sans correspondance, ou classées à expliquer : un virement sans référence, un paiement groupé inattendu… Rapprochez-les à la main dès que vous savez à quoi elles correspondent.</p>
   {% for ligne in file_a_expliquer %}

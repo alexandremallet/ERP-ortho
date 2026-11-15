@@ -4,7 +4,9 @@ Le serveur de l'assistant ne traite qu'une demande à la fois : un seul fil, une
 par passage. Il se réveille toutes les 2 s (`settings.ASSISTANT_INTERVALLE_SECONDES`),
 appelle `services.traiter_file(limite=1)` et enchaîne sans attendre tant qu'il reste du
 travail. Assistant éteint : il ne fait rien (sauf l'essai de connexion demandé depuis
-l'écran Assistant).
+l'écran Assistant). Hors des heures de travail (décision D76, `apps.assistant.plage`), il
+ne joint pas l'ordinateur de l'assistant : `traiter_file` ne rend que les gestes volontaires
+(« Réessayer », essai de connexion) ; les autres demandes attendent, sans erreur.
 
 Démarré par `manage.py lancer` à côté de l'entretien périodique ; arrêt propre. Chaque
 passage ferme les connexions à la base devenues inutiles (`close_old_connections`) ;

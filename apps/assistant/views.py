@@ -24,7 +24,7 @@ from apps.socle import edition
 from apps.socle.journal import tracer
 from connecteurs.ia import AdresseIARefusee, ErreurIA, verifier_adresse
 
-from . import a_verifier, registre, rendu, services
+from . import a_verifier, plage, registre, rendu, services
 from .models import (
     CORRECTION_CHOIX,
     CORRECTION_COMPOSEE,
@@ -76,10 +76,34 @@ def _contexte_ecran() -> dict:
         "reglage_conservation": rendu.rendre_reglage(parametres, "conservation_jours"),
         "reglages_boite": [rendu.rendre_reglage(parametres, c)
                            for c in ("releve_active", "releve_intervalle_minutes")],
+        "reglages_plage": [rendu.rendre_reglage(parametres, c)
+                           for c in ("heure_debut", "heure_fin", "a_toute_heure")],
+        "reglage_aides": rendu.rendre_reglage(parametres, "aides_a_la_demande"),
         "competences": [c for c in registre.toutes() if not c.hors_interrupteur],
         "demandes": demandes,
         "en_attente": DemandeIA.objects.filter(statut__in=STATUTS_OUVERTS).count(),
         "ouvertes": any(d.ouverte for d in demandes),
+        **_contexte_etat(parametres),
+    }
+
+
+def _contexte_etat(parametres: ParametresIA) -> dict:
+    """État de l'assistant en mots simples (décisions D74, D76) : heures de travail,
+    prochaine reprise, ordinateur qui ne répond pas, dernière relève de la boîte."""
+    dans_la_plage = plage.dans_la_plage(parametres)
+    injoignable = ""
+    if dans_la_plage and parametres.injoignable_depuis is not None:
+        injoignable = plage.heure(parametres.injoignable_depuis)
+    releve = plage.quand(parametres.derniere_releve_le) if parametres.derniere_releve_le else ""
+    if releve.startswith("à "):
+        releve = "aujourd'hui " + releve
+    return {
+        "texte_plage": plage.texte_plage(parametres),
+        "a_toute_heure": plage.toujours(parametres),
+        "dans_la_plage": dans_la_plage,
+        "texte_reprise": plage.texte_reprise(parametres),
+        "injoignable_depuis": injoignable,
+        "derniere_releve": releve,
     }
 
 
@@ -354,6 +378,8 @@ def _contexte_a_verifier(request, *, message: str = "", avec_groupes: bool = Fal
     contexte = {
         "etat": etat,
         "file": file,
+        # Hors des heures de travail (D76) : « L'assistant reprendra à 18 h », sans alerte.
+        "reprise": plage.texte_reprise(),
         "attente": rendu.depuis(file.plus_ancienne.cree_le) if file.plus_ancienne else "",
         "message": message,
         "nombre_groupes": 0,

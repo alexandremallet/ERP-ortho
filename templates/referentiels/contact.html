@@ -19,6 +19,10 @@
   <p class="aide">Chaque champ s'enregistre dès que vous le quittez. Les champs en gris sont à renseigner.</p>
 
   {% if assistant_actif and not contact.est_archive %}
+  {% aides_a_la_demande as aides %}
+  {% if not aides %}{# Aide « à la demande » masquée (D74) : seules les propositions déjà déposées s'affichent. #}
+    {% propositions contact titre=titre_assistant competences=code_assistant %}
+  {% else %}
   <section class="groupe-champs assistant-texte" id="assistant-texte" aria-labelledby="assistant-texte-titre">
     <h2 id="assistant-texte-titre">Remplir avec l'assistant</h2>
     <form method="post" action="{% url 'referentiels:contact_texte' contact.pk %}" class="assistant-texte-form"
@@ -31,6 +35,7 @@
     </form>
     {% propositions contact titre=titre_assistant competences=code_assistant %}
   </section>
+  {% endif %}
   {% endif %}
 
   {% include "referentiels/_contact_champs.html" %}

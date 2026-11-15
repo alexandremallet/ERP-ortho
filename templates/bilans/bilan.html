@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load edition %}
+{% load edition assistant %}
 {% block titre %}Bilan n°{{ bilan.pk }}{% endblock %}
 {% block contenu %}
   {% include "bilans/_onglets.html" %}
@@ -16,10 +16,12 @@
   {% endif %}
 
   {% if notes_visibles %}
+    {% aides_a_la_demande as aides %}
     <section class="groupe-champs assistant-bilan" id="assistant-notes">
-      <h2>Notes libres{% if assistant %} et assistant{% endif %}</h2>
+      <h2>Notes libres{% if assistant and aides %} et assistant{% endif %}</h2>
       <div class="assistant-notes">{% champ bilan "notes_dictees" aide=aide_notes %}</div>
       {% if assistant %}
+        {% if aides %}{# Aides « à la demande » (D74) : proposées seulement si le réglage les affiche. #}
         <p class="aide">L'assistant propose, vous vérifiez : rien n'est enregistré dans le compte rendu tant que vous n'avez pas accepté. La facturation (cotation) n'est jamais remplie par l'assistant.</p>
         <div class="actions-ligne">
           <button type="button" class="bouton bouton-principal bouton-grand" id="bouton-remplir-assistant"
@@ -29,6 +31,7 @@
                   hx-post="{% url 'bilans:assistant_textes' bilan.pk %}" hx-include="#assistant-notes textarea[name=notes_dictees]"
                   hx-target="#assistant-redaction" hx-swap="outerHTML">Proposer les textes</button>
         </div>
+        {% endif %}
         {% include "bilans/_assistant_dictee.html" with a=assistant_dictee %}
         {% include "bilans/_assistant_redaction.html" with a=assistant_redaction %}
       {% endif %}

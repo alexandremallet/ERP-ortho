@@ -12,6 +12,20 @@
     {% resume_assistant %}         bloc compact de la page d'accueil
     {% demandes_recues %}          bloc « Demandes reçues » de l'accueil (boîte de réception)
     {% message_d_origine demande %}  lien vers le message reçu d'où vient une demande
+    {% aides_a_la_demande as aides %}  vrai si les aides « à la demande » sont proposées
+
+Aides « à la demande » (décision D74 : « l'assistant ne dois pas etre appelé par le user,
+il est masqué ») : toute entrée où l'utilisateur APPELLE l'assistant (coller un texte,
+photo de l'agenda, reformuler, « Demander à l'assistant ») s'affiche seulement si
+`aides` est vrai (réglage de l'écran Assistant, éteint par défaut ; faux aussi quand
+l'assistant est éteint). Ce que l'assistant fait seul (lecture à l'import, boîte mail,
+propositions déjà déposées, « À vérifier ») ne dépend pas de ce réglage. Exemple :
+
+    {% load assistant %}{% aides_a_la_demande as aides %}
+    {% if aides %}<form …>Coller un e-mail…</form>{% endif %}
+
+`bouton_assistant` applique déjà cette règle (il n'affiche plus que l'état d'une demande
+en cours quand les aides sont masquées).
 
 `propositions` et `bouton_assistant` ne rendent rien du tout quand l'assistant est éteint ;
 `pastille_assistant` ne rend rien quand il est éteint ET que rien n'attend ;
@@ -40,6 +54,15 @@ def bouton_assistant(objet, code, libelle=rendu.LIBELLE_BOUTON, cle=""):
     if objet is None or getattr(objet, "pk", None) is None:
         return ""
     return rendu.rendre_bouton(objet._meta.label_lower, objet.pk, code, libelle, cle)
+
+
+@register.simple_tag
+def aides_a_la_demande():
+    """``{% aides_a_la_demande as aides %}`` : les aides « à la demande » sont-elles
+    proposées (décision D74) ? Faux par défaut, et toujours faux assistant éteint."""
+    from .. import services
+
+    return services.aides_a_la_demande()
 
 
 @register.simple_tag(takes_context=True)

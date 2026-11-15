@@ -1,5 +1,6 @@
 {# Panneau de la recherche unique (vues_recherche.panneau) : 5 résultats par groupe au plus. #}
 {% url 'socle:recherche' as u_recherche %}
+{% load assistant %}{% aides_a_la_demande as aides %}{# « Demander à l'assistant » : aide à la demande (D74) #}
 {% for groupe in groupes %}
   <div class="recherche-groupe" role="group" aria-labelledby="recherche-groupe-{{ groupe.code }}">
     <p class="recherche-groupe-titre" id="recherche-groupe-{{ groupe.code }}">{{ groupe.nom }}</p>
@@ -16,9 +17,9 @@
     {% endif %}
   </div>
 {% empty %}
-  {% if not question_possible %}<p class="recherche-vide">Rien trouvé pour « {{ q }} ».</p>{% endif %}
+  {% if not question_possible or not aides %}<p class="recherche-vide">Rien trouvé pour « {{ q }} ».</p>{% endif %}
 {% endfor %}
-{% if question_possible %}
+{% if question_possible and aides %}
   <div class="recherche-groupe" role="group" aria-label="Assistant">
     <button type="button" class="recherche-option recherche-question" role="option" tabindex="-1"
             id="recherche-option-question"

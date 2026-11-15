@@ -3,7 +3,7 @@ nouvelles propositions arrivées, demandes en échec. Se rafraîchit toutes les 
 l'assistant travaille (sur cet écran, seule la pastille du menu écoute « assistant-change »). Aucun contenu de demande : libellés, titres
 et messages simples seulement.{% endcomment %}
 <div id="a-verifier-etat" class="a-verifier-etat"
-     {% if etat.actif and file.ouvertes %}hx-get="{% url 'assistant:a_verifier' %}?fragment=etat&amp;depuis={{ depuis }}"
+     {% if etat.actif and file.ouvertes and not reprise %}hx-get="{% url 'assistant:a_verifier' %}?fragment=etat&amp;depuis={{ depuis }}"
      hx-trigger="every 10s" hx-swap="outerHTML"{% endif %} aria-live="polite">
   {% if not etat.actif %}
     <section class="groupe-champs a-verifier-eteint">
@@ -12,7 +12,16 @@ et messages simples seulement.{% endcomment %}
       {% if nombre_groupes %}<p class="aide">{{ nombre_groupes }} élément{{ nombre_groupes|pluralize }} préparé{{ nombre_groupes|pluralize }} avant l'arrêt attend{{ nombre_groupes|pluralize:",ent" }} encore : {{ nombre_groupes|pluralize:"il réapparaîtra,ils réapparaîtront" }} ici dès que l'assistant sera rallumé.</p>{% endif %}
     </section>
   {% else %}
-    {% if file.injoignable %}
+    {% if reprise and file.en_attente %}
+      <div class="a-verifier-bandeau a-verifier-pause" role="status">
+        <p>{{ file.en_attente }} demande{{ file.en_attente|pluralize }} attend{{ file.en_attente|pluralize:",ent" }} : {{ reprise }}, quand l'ordinateur de la maison sera allumé.</p>
+        <form method="post" action="{% url 'assistant:relancer_tout' %}"
+              hx-post="{% url 'assistant:relancer_tout' %}" hx-target="#a-verifier-etat" hx-swap="outerHTML">
+          {% csrf_token %}<input type="hidden" name="depuis" value="{{ depuis }}">
+          <button type="submit" class="bouton">Essayer tout de suite</button>
+        </form>
+      </div>
+    {% elif file.injoignable %}
       <div class="a-verifier-bandeau" role="status">
         <p>L'assistant est injoignable : il reprendra dès que la tablette sera sur le réseau de la maison. {{ file.en_attente }} demande{{ file.en_attente|pluralize }} attend{{ file.en_attente|pluralize:",ent" }}.</p>
         <form method="post" action="{% url 'assistant:relancer_tout' %}"

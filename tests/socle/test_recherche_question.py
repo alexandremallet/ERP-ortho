@@ -71,6 +71,19 @@ def test_option_et_mise_en_file_pour_une_phrase(connecte, texte, phrase):
         assert reponse.status_code == 422
 
 
+def test_question_masquee_sans_les_aides_a_la_demande(connecte):
+    """Décision D74 : « Demander à l'assistant » est une aide à la demande, masquée par
+    défaut ; la recherche elle-même reste."""
+    essais.allumer(aides_a_la_demande=False)
+    panneau = _panneau(connecte, QUESTION)
+    assert "Demander à l'assistant" not in panneau
+    assert "Tous les résultats sur une page" in panneau
+    page = connecte.get(reverse("socle:recherche"), {"q": QUESTION}).content.decode()
+    assert "Demander à l'assistant : «" not in page and 'id="recherche-page-champ"' in page
+    essais.allumer()
+    assert "Demander à l'assistant" in _panneau(connecte, QUESTION)
+
+
 def test_meme_question_une_seule_demande_en_file(connecte):
     essais.allumer()
     _poser(connecte, QUESTION)

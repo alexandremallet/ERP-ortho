@@ -1,5 +1,8 @@
+{% comment %}État de l'assistant en mots simples (décisions D74 et D76) : allumé ou éteint,
+heures de travail, prochaine reprise, ordinateur qui ne répond pas (un seul signalement),
+demandes en attente, dernière relève de la boîte mail, aides à la demande.{% endcomment %}
 <div id="assistant-etat" hx-get="{% url 'assistant:ecran' %}?fragment=etat"
-     hx-trigger="assistant-reglages from:body" hx-swap="outerHTML" aria-live="polite">
+     hx-trigger="assistant-reglages from:body, every 60s" hx-swap="outerHTML" aria-live="polite">
   <h2>État</h2>
   {% if etat.actif %}
     <p class="assistant-etat assistant-etat-allume"><strong>Allumé.</strong>
@@ -7,4 +10,16 @@
   {% else %}
     <p class="assistant-etat assistant-etat-eteint"><strong>{% if parametres.active %}Pas encore prêt.{% else %}Éteint.{% endif %}</strong> {{ etat.raison }}</p>
   {% endif %}
+  <ul class="assistant-etat-liste">
+    <li id="assistant-etat-plage"><strong>Heures de travail :</strong> {{ texte_plage }}{% if not a_toute_heure %} (l'ordinateur de la maison n'est allumé qu'à ces heures-là){% endif %}.</li>
+    {% if etat.actif %}
+      <li id="assistant-etat-maintenant"><strong>En ce moment :</strong>
+        {% if not dans_la_plage %}en pause, les demandes attendent. {{ texte_reprise }}.
+        {% elif injoignable_depuis %}<span class="assistant-injoignable">l'ordinateur de l'assistant ne répond pas depuis {{ injoignable_depuis }}</span> ; il réessaie tout seul de temps en temps.
+        {% else %}c'est l'heure de travail : l'assistant traite les demandes une par une.{% endif %}</li>
+    {% endif %}
+    <li id="assistant-etat-attente"><strong>Demandes en attente :</strong> {{ en_attente }}.</li>
+    <li id="assistant-etat-releve"><strong>Dernière relève de la boîte mail :</strong> {% if derniere_releve %}{{ derniere_releve }}{% else %}pas encore faite{% endif %}{% if not parametres.releve_active %} (relève arrêtée){% endif %}.</li>
+    <li id="assistant-etat-aides"><strong>Aides à la demande :</strong> {% if parametres.aides_a_la_demande %}affichées dans les écrans.{% else %}masquées, l'assistant travaille seul.{% endif %}</li>
+  </ul>
 </div>

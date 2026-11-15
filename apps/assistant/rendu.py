@@ -15,7 +15,7 @@ from django.utils.safestring import mark_safe
 
 from apps.socle import edition, horloge
 
-from . import services
+from . import plage, services
 from .models import (
     DemandeIA,
     ParametresIA,
@@ -107,6 +107,9 @@ def phrase_etat(demande: DemandeIA) -> str:
         return (f"« {libelle} » : l'assistant travaille… depuis {depuis(demande.debut_le)}. "
                 f"{PATIENCE}")
     if demande.statut == StatutDemande.EN_ATTENTE:
+        reprise = "" if demande.essai_force else plage.texte_reprise()
+        if reprise:  # hors des heures de travail (D76) : on attend, sans alerte
+            return f"« {libelle} » : en attente. {reprise}."
         if demande.message_erreur and demande.prochain_essai_le \
                 and demande.prochain_essai_le > horloge.maintenant():
             return f"« {libelle} » : {demande.message_erreur}"
@@ -272,9 +275,14 @@ def id_bouton(objet_type: str, objet_id, code: str) -> str:
 
 def rendre_bouton(objet_type: str, objet_id, code: str, libelle: str = LIBELLE_BOUTON,
                   cle: str = "", *, demande: DemandeIA | None = None, message: str = "") -> str:
-    """Bouton qui met une demande en file, ou l'état de la demande à sa place."""
+    """Bouton qui met une demande en file, ou l'état de la demande à sa place.
+
+    Décision D74 : c'est une aide « à la demande ». Réglage `aides_a_la_demande` éteint :
+    le bouton n'est pas proposé ; seul l'état d'une demande en cours (lancée seule par le
+    logiciel, une lecture à l'import par exemple) s'affiche encore à sa place."""
     if not services.actif():
         return ""
+    aides = services.aides_a_la_demande()
     cle = cle or f"{code}:{objet_type}:{objet_id}"
     if demande is None:
         demande = (DemandeIA.objects.filter(statut__in=[StatutDemande.EN_ATTENTE,
@@ -282,7 +290,10 @@ def rendre_bouton(objet_type: str, objet_id, code: str, libelle: str = LIBELLE_B
                                             competence=code, objet_type=objet_type,
                                             objet_id=objet_id)
                    .order_by("-cree_le", "-id").first())
+    if not aides and demande is None:
+        return ""
     contexte = {
+        "aides": aides,
         "id_bouton": id_bouton(objet_type, objet_id, code),
         "jeton": jeton_bouton(objet_type, objet_id, code, libelle, cle),
         "libelle": libelle,
@@ -310,15 +321,16 @@ def rendre_demande(demande: DemandeIA) -> str:
 
 CHAMPS_REGLAGES = ("active", "url", "modele", "modele_images", "delai_secondes",
                    "raisonnement", "essais_max", "conservation_jours", "releve_active",
-                   "releve_intervalle_minutes")
+                   "releve_intervalle_minutes", "heure_debut", "heure_fin", "a_toute_heure",
+                   "aides_a_la_demande")
 IMPORTANTS_REGLAGES = ("url", "modele")
 AIDES_REGLAGES = {
     "url": "Exemple : http://192.168.1.134:1234 — l'adresse de l'ordinateur de la maison où "
            "tourne l'assistant. Seules les adresses de votre réseau sont acceptées.",
     "modele": "Le plus simple : bouton « Tester la connexion », puis choisir dans la liste.",
-    "conservation_jours": "Les textes que l'assistant a lus (un e-mail collé, par exemple) et "
-                          "ses réponses brutes sont effacés passé ce nombre de jours ; vos "
-                          "décisions (accepté, corrigé, ignoré) sont gardées. Au moins 1 jour.",
+    "conservation_jours": "Au bout de 30 jours, ce que l'assistant a lu est rangé dans les "
+                          "archives du journal ; rien n'est effacé. Vos décisions (accepté, "
+                          "corrigé, ignoré) restent dans le logiciel. Au moins 1 jour.",
     "releve_active": "Le logiciel regarde la boîte mail du cabinet sans rien effacer ni marquer "
                      "comme lu, et dépose sur l'accueil les demandes de bilan reçues. Tant "
                      "qu'aucune boîte réelle n'est branchée, il lit la boîte d'essai.",

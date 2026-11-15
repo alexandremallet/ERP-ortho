@@ -30,6 +30,14 @@ LONGUEUR_TEXTE_COURT = 80
 RE_DATE_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
+def _libelle_heure(heure: int) -> str:
+    return f"{heure} h (minuit)" if heure in (0, 24) else f"{heure} h"
+
+
+HEURES_DEBUT = [(h, _libelle_heure(h)) for h in range(0, 24)]
+HEURES_FIN = [(h, _libelle_heure(h)) for h in range(1, 25)]
+
+
 class SansSuppressionQuerySet(models.QuerySet):
     def delete(self):
         raise ValidationError(MESSAGE_SANS_SUPPRESSION)
@@ -70,11 +78,47 @@ class ParametresIA(models.Model):
         help_text="Si l'assistant répond de travers. Quand il est injoignable, il réessaie "
                   "sans limite.",
     )
+    # Décision D78 du 15/11/2026 : « On garde des logs sans cesse, on les consolide juste
+    # tous les 30 jours. » Rien n'est effacé : passé ce délai, ce que l'assistant a lu est
+    # rangé dans les archives du journal (services.alleger_demandes_anciennes).
     conservation_jours = models.PositiveIntegerField(
-        "Durée de conservation des textes lus par l'assistant (jours)", default=30,
+        "Ranger dans les archives au bout de (jours)", default=30,
         validators=[MinValueValidator(1), MaxValueValidator(3650)],
-        help_text="Passé ce délai, le logiciel efface les textes collés et les réponses "
-                  "brutes de l'assistant ; vos décisions (accepté, corrigé, ignoré) restent.",
+        help_text="Au bout de 30 jours, ce que l'assistant a lu est rangé dans les archives "
+                  "du journal ; rien n'est effacé.",
+    )
+
+    # Heures de travail (décision D76 du 15/11/2026 : « L'ordinateur est allumé entre 18H
+    # et 20H »). Hors de ces heures, l'assistant n'essaie pas de joindre l'ordinateur : les
+    # demandes attendent, sans alerte.
+    heure_debut = models.PositiveSmallIntegerField(
+        "L'assistant travaille à partir de", default=18, choices=HEURES_DEBUT,
+        help_text="Heure où l'ordinateur de la maison est allumé.",
+    )
+    heure_fin = models.PositiveSmallIntegerField(
+        "jusqu'à", default=20, choices=HEURES_FIN,
+        help_text="Heure où l'ordinateur de la maison s'éteint. Même heure de début et de "
+                  "fin : à toute heure.",
+    )
+    a_toute_heure = models.BooleanField(
+        "Travailler à toute heure", default=False,
+        help_text="À cocher si l'ordinateur de l'assistant reste allumé jour et nuit : les "
+                  "heures ci-dessus ne comptent plus.",
+    )
+    # État de la connexion, tenu par le logiciel : premier échec de la plage en cours, et
+    # prochain essai discret (aucun autre essai avant, sauf geste de l'utilisateur).
+    injoignable_depuis = models.DateTimeField(null=True, blank=True, editable=False)
+    reprise_le = models.DateTimeField(null=True, blank=True, editable=False)
+
+    # Décision D74 du 15/11/2026 : « l'assistant ne dois pas etre appelé par le user, il est
+    # masqué ». Les boutons où l'on appelle l'assistant sont cachés tant que ce réglage
+    # est éteint ; ce qu'il fait seul (boîte mail, ordonnance importée) ne change pas.
+    aides_a_la_demande = models.BooleanField(
+        "Afficher aussi les aides à la demande (coller un e-mail, photo de l'agenda, "
+        "reformuler…)", default=False,
+        help_text="Éteint (conseillé) : l'assistant travaille seul sur ce qui arrive et vous "
+                  "n'avez rien à lui demander. Allumé : des boutons « Demander à "
+                  "l'assistant » apparaissent aussi dans certains écrans.",
     )
 
     # Relève de la boîte de réception (décisions D74 et D75 du 15/11/2026).
@@ -175,6 +219,12 @@ class DemandeIA(models.Model):
     simulee = models.BooleanField(default=False)
     cree_par = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
                                  on_delete=models.PROTECT, related_name="+")
+    # « Réessayer » de l'utilisateur : la demande part au prochain passage, même hors des
+    # heures de travail (geste volontaire). Remis à faux quand elle est prise.
+    essai_force = models.BooleanField(default=False)
+    # Décision D78 : texte lu et réponse brute rangés dans les archives du journal à cette
+    # date, puis retirés de la base (marqueur : jamais archivée deux fois).
+    archivee_le = models.DateTimeField(null=True, blank=True)
 
     objects = SansSuppressionQuerySet.as_manager()
 

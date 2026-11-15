@@ -21,17 +21,30 @@
   </section>
 
   <section class="groupe-champs assistant-presentation">
-    <p>L'assistant lit à votre place (une ordonnance, un courrier, un texte collé) et
-      <strong>propose</strong> les valeurs à remplir.</p>
+    <p>Vous n'avez pas à appeler l'assistant : il travaille seul sur ce qui arrive (les
+      e-mails de la boîte du cabinet, les ordonnances importées) et <strong>dépose</strong>
+      ce qu'il a préparé sur l'accueil et dans « À vérifier ».</p>
     <p>Il ne modifie jamais rien lui-même : chaque proposition attend que vous la vérifiiez,
       puis que vous l'acceptiez, la corrigiez ou l'ignoriez. Il n'envoie rien, ne facture
       rien et ne coche jamais « vérifié ».</p>
-    <p>Il tourne sur un ordinateur de votre réseau (maison ou cabinet) : vos données ne
-      partent jamais sur Internet. Hors de ce réseau, ses demandes attendent votre retour.</p>
+    <p>Il tourne sur un ordinateur de la maison : vos données ne partent jamais sur Internet.
+      Quand cet ordinateur est éteint, les demandes attendent, sans alerte.</p>
   </section>
 
   <section class="groupe-champs" id="assistant-etat-zone">
     {% include "assistant/_etat.html" %}
+  </section>
+
+  <section class="groupe-champs" id="assistant-plage">
+    <h2>Heures de travail</h2>
+    <p>L'ordinateur de la maison où tourne l'assistant n'est allumé qu'à certaines heures. En dehors, le logiciel ne cherche pas à le joindre : les demandes attendent tranquillement et repartent à l'heure prévue. Le bouton « Réessayer » d'une demande la fait partir tout de suite, à toute heure.</p>
+    {% for html in reglages_plage %}{{ html }}{% endfor %}
+  </section>
+
+  <section class="groupe-champs" id="assistant-aides">
+    <h2>Aides à la demande</h2>
+    <p>Normalement, vous n'avez rien à demander à l'assistant. Si vous le souhaitez, des boutons supplémentaires peuvent apparaître dans certains écrans pour lui confier un travail vous-même : coller un e-mail ou une signature, lire une photo de l'agenda, reformuler un message, chercher où se trouve une réponse.</p>
+    {{ reglage_aides }}
   </section>
 
   <section class="groupe-champs" id="assistant-reglages">
@@ -67,7 +80,7 @@
 
   <section class="groupe-champs" id="assistant-conservation">
     <h2>Conservation</h2>
-    <p>Pour ne garder que le nécessaire, le logiciel efface les textes que l'assistant a lus et ses réponses brutes une fois le délai ci-dessous passé ; vos décisions restent.</p>
+    <p>Au bout de 30 jours, ce que l'assistant a lu est rangé dans les archives du journal ; rien n'est effacé. Vos décisions (accepté, corrigé, ignoré) restent dans le logiciel.</p>
     {{ reglage_conservation }}
   </section>
 

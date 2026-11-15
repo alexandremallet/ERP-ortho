@@ -1,3 +1,4 @@
+{% load assistant %}{% aides_a_la_demande as aides %}
 <div id="editeur" class="messages-editeur">
   <div class="messages-colonne-texte">
     <header class="messages-entete">
@@ -41,7 +42,7 @@
               </dl>
             </details>
           {% endif %}
-          {% if assistant_actif %}
+          {% if assistant_actif and aides %}{# aide « à la demande » (D74) #}
             <details class="message-reformuler">
               <summary>Demander à l'assistant de reformuler</summary>
               <div class="message-styles">

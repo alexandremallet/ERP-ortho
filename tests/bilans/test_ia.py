@@ -576,6 +576,17 @@ def test_ecran_du_bilan_notes_et_boutons(connecte, brouillon, utilisateur, allum
     assert "Windows + H" in page and 'name="notes_dictees"' in page
 
 
+def test_ecran_du_bilan_sans_les_aides_a_la_demande(connecte, brouillon, utilisateur,  # noqa: F811
+                                                    allume):
+    """Décision D74 : les boutons qui appellent l'assistant sont masqués par défaut ; les
+    notes restent, comme ce que l'assistant a déjà préparé."""
+    essais.allumer(aides_a_la_demande=False)
+    page = connecte.get(reverse("bilans:bilan", args=[brouillon.pk])).content.decode()
+    assert "Remplir le compte rendu avec l'assistant" not in page
+    assert "Proposer les textes" not in page
+    assert 'name="notes_dictees"' in page and 'id="assistant-dictee"' in page
+
+
 def test_ecran_sans_assistant_ni_sur_finalise(connecte, brouillon, utilisateur, faux_pdf):  # noqa: F811
     page = connecte.get(reverse("bilans:bilan", args=[brouillon.pk])).content.decode()
     assert "Remplir le compte rendu" not in page  # assistant éteint

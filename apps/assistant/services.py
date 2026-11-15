@@ -26,7 +26,9 @@ from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.db import IntegrityError, models, transaction
 from django.db.models import Q
 
-from apps.socle import horloge
+from django.utils import timezone
+
+from apps.socle import horloge, journaux
 from apps.socle.journal import tracer
 from connecteurs.ia import (
     AdresseIARefusee,
@@ -40,7 +42,7 @@ from connecteurs.ia import (
     verifier_adresse,
 )
 
-from . import registre
+from . import plage, registre
 from .competences import CODE_ESSAI
 from .models import (
     STATUTS_OUVERTS,
@@ -110,6 +112,13 @@ def etat() -> EtatAssistant:
 
 def actif() -> bool:
     return etat().actif
+
+
+def aides_a_la_demande() -> bool:
+    """Les aides « à la demande » (boutons où l'utilisateur appelle l'assistant) sont-elles
+    proposées ? Décision D74 : non par défaut (`ParametresIA.aides_a_la_demande`) ; jamais
+    quand l'assistant est éteint. Ce que l'assistant fait seul n'en dépend pas."""
+    return bool(_parametres().aides_a_la_demande) and actif()
 
 
 # --- Clients ------------------------------------------------------------------------
@@ -246,13 +255,47 @@ def _entier(valeur) -> int | None:
 
 def _reporter(demande: DemandeIA, debut_le, message: str) -> None:
     """Assistant injoignable : la demande retourne en file ; 1, 5 puis 15 minutes, sans
-    limite d'essais (la tablette peut être hors de la maison toute la journée)."""
+    limite d'essais (la tablette peut être hors de la maison toute la journée).
+
+    Pendant les heures de travail (décision D76), l'état « injoignable » est aussi noté
+    une seule fois pour tout l'assistant (`ParametresIA.injoignable_depuis`, affiché
+    « injoignable depuis 18 h 12 ») et le prochain essai discret vaut pour toute la file
+    (`ParametresIA.reprise_le`) : une seule tentative par intervalle, pas une par demande.
+    Le journal technique n'en garde que le premier échec, pas chaque nouvel essai."""
     delais = _delais_reprise()
     fois = demande.essais_injoignable + 1
-    prochain = horloge.maintenant() + timedelta(minutes=delais[min(fois, len(delais)) - 1])
+    instant = horloge.maintenant()
+    prochain = instant + timedelta(minutes=delais[min(fois, len(delais)) - 1])
     _ecrire(demande, debut_le, statut=StatutDemande.EN_ATTENTE, essais_injoignable=fois,
             prochain_essai_le=prochain, message_erreur=message[:300], debut_le=None)
-    logger.info("assistant demande id=%s injoignable essai=%d", demande.pk, fois)
+    p = _parametres()
+    if p.pk is None or not plage.dans_la_plage(p, instant):
+        # Hors des heures de travail : seul un geste volontaire a essayé ; rien de global.
+        logger.info("assistant demande id=%s injoignable hors des heures de travail",
+                    demande.pk)
+        return
+    premier = ParametresIA.objects.filter(pk=p.pk, injoignable_depuis__isnull=True).update(
+        injoignable_depuis=instant)
+    ParametresIA.objects.filter(pk=p.pk).update(reprise_le=prochain)
+    if premier:
+        logger.info("assistant injoignable : nouvel essai discret plus tard")
+
+
+def _noter_joignable() -> None:
+    """L'ordinateur de l'assistant a répondu : fin de l'état « injoignable »."""
+    qs = (ParametresIA.objects.filter(pk=ParametresIA.PK_UNIQUE)
+          .filter(Q(injoignable_depuis__isnull=False) | Q(reprise_le__isnull=False)))
+    n = qs.update(injoignable_depuis=None, reprise_le=None) if qs.exists() else 0
+    if n:
+        logger.info("assistant de nouveau joignable")
+
+
+def _oublier_injoignable() -> None:
+    """Fin des heures de travail : l'état « injoignable » de la plage passée est oublié
+    (l'ordinateur est éteint, c'est normal). Sans journal."""
+    (ParametresIA.objects.filter(pk=ParametresIA.PK_UNIQUE)
+     .filter(Q(injoignable_depuis__isnull=False) | Q(reprise_le__isnull=False))
+     .update(injoignable_depuis=None, reprise_le=None))
 
 
 def _essai_rate(demande: DemandeIA, debut_le, message: str, motif: str, essais_max: int,
@@ -282,7 +325,7 @@ def traiter(demande: DemandeIA, client: ClientIA | None = None) -> DemandeIA:
     """
     debut_le = horloge.maintenant()
     pris = DemandeIA.objects.filter(pk=demande.pk, statut=StatutDemande.EN_ATTENTE).update(
-        statut=StatutDemande.EN_COURS, debut_le=debut_le)
+        statut=StatutDemande.EN_COURS, debut_le=debut_le, essai_force=False)
     demande.refresh_from_db()
     if not pris:
         return demande
@@ -300,6 +343,7 @@ def traiter(demande: DemandeIA, client: ClientIA | None = None) -> DemandeIA:
         return demande
 
     # Rien n'est ouvert en écriture pendant ce bloc : lecture, appel, interprétation.
+    appele = repondu = False
     try:
         requete = competence.preparer(demande)
         raisonnement = requete.raisonnement or parametres.raisonnement
@@ -310,7 +354,9 @@ def traiter(demande: DemandeIA, client: ClientIA | None = None) -> DemandeIA:
                                              if raisonnement and not requete.raisonnement
                                              else 0))
         utilise = client or client_courant()
+        appele = True
         reponse = utilise.completer(requete)
+        repondu = True
         if reponse.simule and not reponse.texte and reponse.donnees is None:
             projets = []  # mode simulé sans exemple : aucune proposition
         else:
@@ -326,6 +372,7 @@ def traiter(demande: DemandeIA, client: ClientIA | None = None) -> DemandeIA:
         demande.refresh_from_db()
         return demande
     except ErreurIA as exc:
+        repondu = repondu or appele  # l'ordinateur a répondu, mais de travers
         motif = "reponse_invalide" if type(exc).__name__ == "ReponseIAInvalide" else "erreur"
         _essai_rate(demande, debut_le, str(exc), motif, parametres.essais_max, duree())
         demande.refresh_from_db()
@@ -337,6 +384,9 @@ def traiter(demande: DemandeIA, client: ClientIA | None = None) -> DemandeIA:
                     parametres.essais_max, duree())
         demande.refresh_from_db()
         return demande
+    finally:
+        if repondu:
+            _noter_joignable()
 
     duree_ms = duree()
     with transaction.atomic():
@@ -388,16 +438,30 @@ def traiter_file(limite: int | None = None, client: ClientIA | None = None) -> i
     """Traite les demandes dues, dans l'ordre ; rend le nombre traité.
 
     Assistant éteint : seul l'essai de connexion demandé depuis l'écran est traité.
+    Hors des heures de travail (décision D76, voir `apps.assistant.plage`) : l'ordinateur
+    de l'assistant n'est pas joint ; seuls les gestes volontaires partent (essai de
+    connexion, « Réessayer » : `DemandeIA.essai_force`), les autres demandes attendent sans
+    erreur ni essai compté. Pendant les heures de travail, après un échec de connexion,
+    rien d'autre ne part avant le nouvel essai discret (`ParametresIA.reprise_le`).
     Dès que l'assistant est injoignable, le passage s'arrête (inutile d'attendre le
     délai pour chacune des suivantes).
     """
     courant = etat()
     dues = demandes_dues()
+    codes = [c.code for c in registre.toutes() if c.hors_interrupteur]
     if not courant.actif:
         if not courant.regle:
             return 0
-        codes = [c.code for c in registre.toutes() if c.hors_interrupteur]
         dues = dues.filter(competence__in=codes)
+    else:
+        p = _parametres()
+        volontaires = Q(essai_force=True) | Q(competence__in=codes)
+        if not plage.dans_la_plage(p):
+            if p.injoignable_depuis is not None or p.reprise_le is not None:
+                _oublier_injoignable()
+            dues = dues.filter(volontaires)
+        elif p.reprise_le is not None and p.reprise_le > horloge.maintenant():
+            dues = dues.filter(volontaires)
     identifiants = list(dues.values_list("pk", flat=True)[:limite] if limite
                         else dues.values_list("pk", flat=True))
     traitees = 0
@@ -405,9 +469,12 @@ def traiter_file(limite: int | None = None, client: ClientIA | None = None) -> i
         demande = DemandeIA.objects.filter(pk=pk).first()
         if demande is None:
             continue
+        force = demande.essai_force
         demande = traiter(demande, client=client)
         traitees += 1
         if getattr(demande, "injoignable", False):
+            if force:  # un essai volontaire suffit pour savoir : les autres attendent
+                DemandeIA.objects.filter(essai_force=True).update(essai_force=False)
             break
     return traitees
 
@@ -454,13 +521,14 @@ def annuler(demande: DemandeIA, utilisateur) -> DemandeIA:
 
 def relancer(demande: DemandeIA, utilisateur) -> DemandeIA:
     """Remet dans la file une demande en échec (ou en attente d'un nouvel essai : elle
-    repart tout de suite)."""
+    repart tout de suite, même hors des heures de travail : c'est un geste volontaire)."""
     try:
         with transaction.atomic():
             n = DemandeIA.objects.filter(
                 pk=demande.pk, statut__in=[StatutDemande.ECHEC, StatutDemande.EN_ATTENTE],
             ).update(statut=StatutDemande.EN_ATTENTE, essais=0, essais_injoignable=0,
-                     prochain_essai_le=None, message_erreur="", fin_le=None, debut_le=None)
+                     prochain_essai_le=None, message_erreur="", fin_le=None, debut_le=None,
+                     essai_force=True)
     except IntegrityError:
         raise ValidationError("Une autre demande identique est déjà en file.") from None
     demande.refresh_from_db()
@@ -474,9 +542,13 @@ def relancer(demande: DemandeIA, utilisateur) -> DemandeIA:
 def relancer_tout(utilisateur) -> int:
     """« Réessayer maintenant » de l'écran « À vérifier » : le prochain essai de TOUTES
     les demandes en file passe à maintenant (l'assistant était injoignable, la tablette
-    est revenue sur le réseau de la maison). Rend le nombre de demandes concernées."""
+    est revenue sur le réseau de la maison). Geste volontaire : elles partent même hors des
+    heures de travail, et sans attendre le nouvel essai discret. Rend le nombre de
+    demandes concernées."""
     n = DemandeIA.objects.filter(statut=StatutDemande.EN_ATTENTE).update(
-        prochain_essai_le=horloge.maintenant(), message_erreur="")
+        prochain_essai_le=horloge.maintenant(), message_erreur="", essai_force=True)
+    ParametresIA.objects.filter(pk=ParametresIA.PK_UNIQUE, reprise_le__isnull=False).update(
+        reprise_le=None)
     tracer("ia_relance_generale", utilisateur=utilisateur, demandes=n)
     logger.info("assistant relance generale demandes=%d", n)
     return n
@@ -527,27 +599,90 @@ STATUTS_CLOS = (StatutDemande.TERMINEE, StatutDemande.ANNULEE, StatutDemande.ECH
 TAILLE_LOT_ALLEGEMENT = 500
 
 
+NOM_ARCHIVE = "assistant"  # archives/assistant-AAAA-MM.jsonl.zip (apps.socle.journaux)
+CHAMPS_ARCHIVES = ("pk", "competence", "objet_type", "objet_id", "statut", "cree_le",
+                   "debut_le", "fin_le", "essais", "message_erreur", "entree", "resultat")
+
+
+def _ligne_archive(valeurs: dict, instant) -> dict:
+    """Une ligne des archives pour une demande : identifiant, compétence, objet, état,
+    dates, texte lu (`entree`) et réponse brute (`resultat`). Jamais d'image : une demande
+    n'en contient pas (les photos lues restent des documents)."""
+    return {
+        "demande": valeurs["pk"],
+        "competence": valeurs["competence"],
+        "objet_type": valeurs["objet_type"],
+        "objet_id": valeurs["objet_id"],
+        "etat": valeurs["statut"],
+        "cree_le": valeurs["cree_le"],
+        "debut_le": valeurs["debut_le"],
+        "fin_le": valeurs["fin_le"],
+        "essais": valeurs["essais"],
+        "message_erreur": valeurs["message_erreur"],
+        "texte_lu": valeurs["entree"],
+        "reponse_brute": valeurs["resultat"],
+        "archivee_le": instant,
+    }
+
+
+def _mois_de(instant) -> str:
+    return f"{timezone.localtime(instant):%Y-%m}"
+
+
 def alleger_demandes_anciennes() -> int:
-    """Fonction d'entretien. Pour les demandes terminées, annulées ou en échec depuis plus
-    de `ParametresIA.conservation_jours`, vide `entree` (texte collé éventuel) et
-    `resultat` (réponse brute du modèle). Les lignes restent (on archive, on ne supprime
-    pas) ; les propositions gardent leur valeur et leur décision. Une demande dont une
-    proposition attend encore une décision n'est pas touchée (l'acceptation peut avoir
-    besoin de son entrée). Rend le nombre de demandes allégées."""
+    """Fonction d'entretien (décision D78 du 15/11/2026 : « On garde des logs sans cesse,
+    on les consolide juste tous les 30 jours »). Rien n'est effacé.
+
+    Pour les demandes terminées, annulées ou en échec depuis plus de
+    `ParametresIA.conservation_jours` (30 jours) : le texte lu (`entree`) et la réponse
+    brute du modèle (`resultat`) sont d'abord écrits dans les archives du journal
+    (`journaux.archiver_lignes("assistant", …)`, une ligne par demande, regroupées par mois
+    de la demande), et ne sont retirés de la base QU'APRÈS une écriture réussie. Si
+    l'archivage échoue, rien n'est retiré et un incident est noté (sans contenu).
+
+    Idempotent : une demande archivée porte `archivee_le` et n'est jamais réarchivée. Les
+    lignes restent ; les propositions gardent leur valeur et leur décision. Une demande dont
+    une proposition attend encore une décision n'est pas touchée (l'acceptation peut avoir
+    besoin de son entrée). Rend le nombre de demandes archivées."""
     jours = max(1, int(_parametres().conservation_jours or 1))
-    limite = horloge.maintenant() - timedelta(days=jours)
-    candidates = (DemandeIA.objects.filter(statut__in=STATUTS_CLOS)
-                  .filter(Q(fin_le__lte=limite) | Q(fin_le__isnull=True, cree_le__lte=limite))
-                  .exclude(propositions__statut=StatutProposition.PROPOSEE)
-                  .values_list("pk", "entree", "resultat"))
-    a_vider = [pk for pk, entree, resultat in candidates if entree or resultat is not None]
-    for debut in range(0, len(a_vider), TAILLE_LOT_ALLEGEMENT):
-        DemandeIA.objects.filter(pk__in=a_vider[debut:debut + TAILLE_LOT_ALLEGEMENT]).update(
-            entree={}, resultat=None)
-    if a_vider:
-        tracer("ia_demandes_allegees", demandes=len(a_vider), jours=jours)
-        logger.info("assistant %d demande(s) allegee(s) (conservation %d j)", len(a_vider), jours)
-    return len(a_vider)
+    instant = horloge.maintenant()
+    limite = instant - timedelta(days=jours)
+    identifiants = list(
+        DemandeIA.objects.filter(statut__in=STATUTS_CLOS, archivee_le__isnull=True)
+        .filter(Q(fin_le__lte=limite) | Q(fin_le__isnull=True, cree_le__lte=limite))
+        .exclude(propositions__statut=StatutProposition.PROPOSEE)
+        .order_by("cree_le", "id").values_list("pk", flat=True))
+    archivees = 0
+    for debut in range(0, len(identifiants), TAILLE_LOT_ALLEGEMENT):
+        lot = identifiants[debut:debut + TAILLE_LOT_ALLEGEMENT]
+        par_mois: dict[str, list[dict]] = {}
+        for valeurs in (DemandeIA.objects.filter(pk__in=lot).order_by("cree_le", "id")
+                        .values(*CHAMPS_ARCHIVES)):
+            par_mois.setdefault(_mois_de(valeurs["cree_le"]), []).append(valeurs)
+        for mois, lignes in sorted(par_mois.items()):
+            try:
+                journaux.archiver_lignes(NOM_ARCHIVE, [_ligne_archive(v, instant)
+                                                       for v in lignes], mois=mois)
+            except Exception as exc:  # disque plein, archive illisible… : on garde tout
+                logger.error("assistant archivage mois=%s en échec (%s) : rien n'est retiré",
+                             mois, type(exc).__name__)
+                journaux.noter_incident(journaux.ORIGINE_ENTRETIEN, exc,
+                                        chemin="apps.assistant.services."
+                                               "alleger_demandes_anciennes")
+                return _fin_archivage(archivees, jours)
+            archivees += DemandeIA.objects.filter(
+                pk__in=[v["pk"] for v in lignes], statut__in=STATUTS_CLOS,
+                archivee_le__isnull=True,
+            ).update(entree={}, resultat=None, archivee_le=instant)
+    return _fin_archivage(archivees, jours)
+
+
+def _fin_archivage(archivees: int, jours: int) -> int:
+    if archivees:
+        tracer("ia_demandes_archivees", demandes=archivees, jours=jours)
+        logger.info("assistant %d demande(s) rangée(s) dans les archives (après %d j)",
+                    archivees, jours)
+    return archivees
 
 
 # --- Lecture ------------------------------------------------------------------------------

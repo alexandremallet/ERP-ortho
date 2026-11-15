@@ -56,9 +56,16 @@ def reponses_simulees(reponses: dict):
 
 
 def allumer(**reglages) -> ParametresIA:
-    """Allume l'assistant (pour un test). `reglages` : autres champs de ParametresIA."""
+    """Allume l'assistant (pour un test). `reglages` : autres champs de ParametresIA.
+
+    Par défaut, pour que les tests ne dépendent pas de l'heure : l'assistant travaille à
+    toute heure (`a_toute_heure=True`, décision D76) et les aides « à la demande » sont
+    affichées (`aides_a_la_demande=True`, décision D74). Un test de ces réglages les
+    redonne : ``allumer(a_toute_heure=False)``, ``allumer(aides_a_la_demande=False)``."""
     parametres = ParametresIA.charger()
     parametres.active = True
+    parametres.a_toute_heure = True
+    parametres.aides_a_la_demande = True
     for nom, valeur in reglages.items():
         setattr(parametres, nom, valeur)
     parametres.save()

@@ -275,7 +275,8 @@ def test_alleger_les_seules_demandes_anciennes_et_closes(horloge, tache, utilisa
         demande.refresh_from_db()
         assert demande.entree == {"texte": TEMOIN}
     assert DemandeIA.objects.count() == 5  # rien n'est supprimé
-    entree = Journal.objects.get(action="ia_demandes_allegees")
+    # Décision D78 : rangées dans les archives du journal avant d'être retirées de la base.
+    entree = Journal.objects.get(action="ia_demandes_archivees")
     assert entree.detail == {"demandes": 2, "jours": 30}
     assert services.alleger_demandes_anciennes() == 0  # idempotent
 

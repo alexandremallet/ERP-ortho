@@ -1,6 +1,10 @@
 {% comment %}Création rapide d'un contact : « Coller un texte » + « Remplir avec l'assistant ». Les champs
 trouvés pré-remplissent le formulaire ci-dessous ; rien n'est créé avant « Créer ».
+Aide « à la demande » (décision D74) : le formulaire n'est proposé que si le réglage de l'écran
+Assistant l'affiche ; le suivi d'une lecture déjà lancée reste visible.
 Variable : a (contexte de apps.referentiels.views._contexte_assistant_creation).{% endcomment %}
+{% load assistant %}{% aides_a_la_demande as aides %}
+{% if aides or a.ouverte or a.trouves or a.rien or a.demande and a.demande.statut == "echec" %}
 <section class="assistant-bloc assistant-creation" id="assistant-texte" aria-labelledby="assistant-creation-titre">
   <h2 class="assistant-titre" id="assistant-creation-titre">Remplir avec l'assistant</h2>
   {% if a.ouverte %}
@@ -12,7 +16,7 @@ Variable : a (contexte de apps.referentiels.views._contexte_assistant_creation).
   {% elif a.rien %}
     <p class="discret">L'assistant n'a trouvé dans ce texte aucune coordonnée qu'il puisse vérifier.</p>
   {% endif %}
-  {% if a.actif and not a.ouverte %}
+  {% if aides and a.actif and not a.ouverte %}
     <form method="post" action="{% url 'referentiels:contact_texte_creation' %}" class="assistant-texte-form">
       {% csrf_token %}
       {% if a.type %}<input type="hidden" name="type" value="{{ a.type }}">{% endif %}
@@ -22,3 +26,4 @@ Variable : a (contexte de apps.referentiels.views._contexte_assistant_creation).
     </form>
   {% endif %}
 </section>
+{% endif %}

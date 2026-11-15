@@ -332,6 +332,22 @@ def test_creation_eteint_sans_bloc(connecte):
     assert reverse("referentiels:contact_texte_creation") not in page
 
 
+def test_aides_a_la_demande_masquees_par_defaut(connecte, contact):
+    """Décision D74 : coller un texte est une aide « à la demande » ; réglage éteint, ni la
+    fiche ni la création rapide ne la proposent ; les propositions déjà déposées restent."""
+    essais.allumer(aides_a_la_demande=False)
+    url = reverse("referentiels:contact", args=[contact.pk])
+    page = connecte.get(url).content.decode()
+    assert reverse("referentiels:contact_texte", args=[contact.pk]) not in page
+    assert "Coller un texte" not in page
+    creation = connecte.get(reverse("referentiels:creer_contact")).content.decode()
+    assert reverse("referentiels:contact_texte_creation") not in creation
+    assert "Coller un texte" not in creation
+    lire(contact, lu())  # une proposition déposée (aide allumée un autre jour, par exemple)
+    page = connecte.get(url).content.decode()
+    assert "Coller un texte" not in page and "jeanne.dupond@exemple.invalid" in page
+
+
 def test_nouvelles_adresses_exigent_une_session(client, utilisateur, contact):
     for methode, url in [
         ("post", reverse("referentiels:contact_texte", args=[contact.pk])),

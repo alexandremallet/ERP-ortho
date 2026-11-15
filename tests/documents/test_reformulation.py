@@ -70,6 +70,16 @@ def test_rien_n_est_demande_assistant_eteint(connecte):
     assert DemandeIA.objects.count() == 0 and MessageType.objects.count() == 0
 
 
+def test_reformuler_masque_sans_les_aides_a_la_demande(connecte):
+    """Décision D74 : « reformuler » est une aide à la demande, masquée par défaut."""
+    essais.allumer(aides_a_la_demande=False)
+    page = connecte.get(reverse("documents:message", kwargs={"code": CODE})).content.decode()
+    assert "Demander à l" not in page and "Plus courtois" not in page
+    essais.allumer()
+    page = connecte.get(reverse("documents:message", kwargs={"code": CODE})).content.decode()
+    assert "Plus courtois" in page
+
+
 def test_mise_en_file_a_la_demande_seulement(connecte):
     essais.allumer()
     # Afficher l'écran ou l'aperçu ne demande rien à l'assistant.

@@ -1,6 +1,8 @@
 {% extends "base.html" %}
+{% load assistant %}
 {% block titre %}Recherche{% endblock %}
 {% block contenu %}
+  {% aides_a_la_demande as aides %}
   {% url 'socle:recherche' as u_recherche %}
   <h1>Recherche</h1>
   <p class="aide">Un nom de patient, de lieu ou de médecin, un numéro de facture, ou le nom
@@ -49,7 +51,7 @@
     {% empty %}
       <p class="vide">Rien trouvé pour « {{ q }} ». Vérifiez l'orthographe, ou tapez seulement le début du nom.</p>
     {% endfor %}
-    {% if question_possible %}
+    {% if question_possible and aides %}{# aide « à la demande » (D74) #}
       <form method="post" action="{% url 'socle:recherche_question' %}" class="recherche-page-question">
         {% csrf_token %}<input type="hidden" name="q" value="{{ q }}">
         <button type="submit" class="bouton">Demander à l'assistant : « {{ q }} »</button>
