@@ -40,6 +40,41 @@
     </form>
   </section>
 
+  <section class="groupe-champs" id="calendrier-notaire" aria-labelledby="titre-calendrier-notaire">
+    <h2 id="titre-calendrier-notaire">Après un décès : relances au notaire</h2>
+    <p class="aide">Quand un patient est décédé, la première lettre au notaire chargé de la succession est la « déclaration de créance » : elle lui dit ce qui reste dû. Elle part d'abord par e-mail seul. Si le notaire n'a pas répondu après le nombre de jours réglé ci-dessous, la même lettre vous est proposée par courrier (payant) ; elle ne part qu'avec votre accord.</p>
+    {% champ parametres "delai_courrier_declaration_jours" aide="Exemple : 7 → déclaration envoyée par e-mail le 2 avril, sans réponse notée du notaire, le courrier vous est proposé à partir du 9 avril. Quand le notaire répond, touchez « Le notaire a répondu » sur la déclaration : le courrier n'est plus proposé." %}
+    <p class="aide">Ensuite, les relances reprennent depuis le début avec le notaire (relance 1, 2, 3, puis une nouvelle mise en demeure, même si la famille en avait déjà reçu une), plus vite que pour une famille. Ici, « Jour » = nombre de jours après l'envoi de la déclaration. Exemple : relance 1 au jour 10 → déclaration envoyée le 2 avril, relance 1 proposée à partir du 12 avril. Les dix jours au moins entre deux relances, les jours sans envoi et les rappels réguliers (plus bas) s'appliquent aussi.</p>
+    {% if erreurs_notaire %}
+      <div class="alerte-bloc" role="alert"><strong>Calendrier du notaire non enregistré.</strong>
+        <ul class="erreurs">{% for e in erreurs_notaire %}<li>{{ e }}</li>{% endfor %}</ul></div>
+    {% endif %}
+    <form method="post" action="{% url 'relances:calendrier_notaire' %}">
+      {% csrf_token %}
+      <table class="tableau tableau-calendrier">
+        <thead><tr><th>Étape</th><th>Active</th><th>Jour</th><th>Moyens</th><th>Ton</th></tr></thead>
+        <tbody>
+          {% for l in lignes_notaire %}
+            <tr>
+              <th scope="row">{{ l.libelle }}</th>
+              <td><label class="libelle-case"><input type="checkbox" name="actif_{{ l.code }}" {% if l.actif %}checked{% endif %}><span class="visuellement-cache">{{ l.libelle }} active (notaire)</span></label></td>
+              <td><label class="visuellement-cache" for="n-jour-{{ l.code }}">Jour de l'étape {{ l.libelle }} (notaire)</label>
+                <input type="number" min="0" inputmode="numeric" class="champ-jour" name="jour_{{ l.code }}" id="n-jour-{{ l.code }}" value="{{ l.jour }}"></td>
+              <td class="canaux">
+                {% for c in canaux %}
+                  <label class="libelle-case canal"><input type="checkbox" name="canaux_{{ l.code }}" value="{{ c }}" {% if c in l.canaux %}checked{% endif %}><span>{{ c|libelle_canal }}</span></label>
+                {% endfor %}
+              </td>
+              <td><label class="visuellement-cache" for="n-ton-{{ l.code }}">Ton de l'étape {{ l.libelle }} (notaire)</label>
+                <input type="text" maxlength="40" name="ton_{{ l.code }}" id="n-ton-{{ l.code }}" value="{{ l.ton }}" autocomplete="off"></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <button type="submit" class="bouton bouton-principal">Enregistrer le calendrier du notaire</button>
+    </form>
+  </section>
+
   <section class="groupe-champs" id="rythme">
     <h2>Rythme</h2>
     {% champ parametres "ecart_minimal_jours" aide="Nombre de jours, au moins, entre deux relances d'une même facture. Exemple : 10 → si une relance part le 3 avril, la suivante ne partira pas avant le 13 avril, même si la revue a pris du retard." %}
@@ -104,7 +139,7 @@
     {% champ parametres "corps_rappel" %}
     {% champ parametres "objet_succession" aide="Après un décès, les relances vont au notaire chargé de la succession, avec ce texte." %}
     {% champ parametres "corps_succession" %}
-    {% champ parametres "objet_declaration" aide="Premier courrier au notaire après un décès : la déclaration de créance à la succession, qui regroupe toutes les factures dues du patient (la liste et le total sont ajoutés automatiquement). Mots remplacés : {defunt} (NOM Prénom du patient), {date_deces}, {total}, {reference}, {nombre_factures}, {iban}, {bic}, {ordre_cheque}, {telephone}, {signature}, {date_lettre}." %}
+    {% champ parametres "objet_declaration" aide="Premier message au notaire après un décès : la déclaration de créance à la succession, qui regroupe toutes les factures dues du patient (la liste et le total sont ajoutés automatiquement). {reference} est obligatoire dans l'objet : « NOM Prénom – n° de facture » (plusieurs factures : les numéros à la suite). Mots remplacés : {defunt} (NOM Prénom du patient), {date_deces}, {total}, {reference}, {nombre_factures}, {iban}, {bic}, {ordre_cheque}, {telephone}, {signature}, {date_lettre}." %}
     {% champ parametres "corps_declaration" %}
     {% champ parametres "objet_mise_en_demeure" %}
     {% champ parametres "corps_mise_en_demeure" %}

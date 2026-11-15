@@ -224,7 +224,7 @@ def test_tableau_de_bord_sur_l_accueil(page, url):
     page.goto(url("/"))
     for titre in ("Facturé ce mois", "Encaissé ce mois", "En attente de paiement", "À faire"):
         expect(page.locator(".tuile-titre", has_text=titre)).to_be_visible()
-    expect(page.locator(".anciennete-ligne")).to_have_count(3)
+    expect(page.locator(".anciennete-ligne")).to_have_count(4)  # dont « Pas encore envoyées » (D95)
     expect(page.locator("#titre-a-faire")).to_have_text("À faire")
     mois = page.locator(".tdb-mois-nom").inner_text()
     with page.expect_navigation():

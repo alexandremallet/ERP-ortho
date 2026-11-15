@@ -256,7 +256,12 @@ def test_bilans_en_attente_par_lieu_les_plus_anciens_d_abord(connecte, creer_lie
 
 
 def test_choisir_un_jour_puis_annoncer_et_confirmer(connecte, ehpad, creer_patient, bilan,  # noqa: F811
-                                                    idec):
+                                                    idec, monkeypatch):
+    # Un lundi : l'annonce d'une visite ne part pas le dimanche (D92), et ce test ne doit
+    # pas dépendre du jour où on le lance.
+    from datetime import datetime, timezone as fuseau
+    monkeypatch.setattr("apps.socle.horloge.maintenant",
+                        lambda: datetime(2026, 11, 16, 9, tzinfo=fuseau.utc))
     d1 = _demande(creer_patient(ehpad), nomenclature_prevue=bilan, motif="Motif clinique fictif")
     d2 = _demande(creer_patient(ehpad), nomenclature_prevue=bilan)
     reponse = connecte.post(reverse("actes:planifier"), {

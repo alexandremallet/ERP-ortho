@@ -140,7 +140,7 @@
 
   <section id="declarations" aria-labelledby="titre-declarations">
     <h3 id="titre-declarations">Déclarations de créance à la succession ({{ declarations|length }})</h3>
-    <p class="aide">Après un décès, le premier message au notaire chargé de la succession lui déclare tout ce qui reste dû par le patient : une seule lettre, qui regroupe ses factures. Elle part par e-mail et par courrier (payant) ; pour une petite somme, par e-mail seulement, sauf si vous cochez le courrier. Ensuite, les factures sont relancées auprès du notaire selon le calendrier habituel.</p>
+    <p class="aide">Après un décès, le premier message au notaire chargé de la succession lui déclare tout ce qui reste dû par le patient : une seule lettre, qui regroupe ses factures. Elle part d'abord par e-mail seul. Si le notaire n'a pas répondu après {{ delai_courrier_declaration }} jour{{ delai_courrier_declaration|pluralize }}, la même lettre vous est proposée par courrier (payant). Ensuite, les relances reprennent depuis le début avec le notaire, selon son propre calendrier, plus rapide.</p>
     {% for d in declarations %}
       <article class="carte-relance" id="declaration-{{ d.patient.pk }}">
         <header class="carte-relance-entete">
@@ -148,19 +148,18 @@
           <span class="nombre ligne-montant">{{ d.total|euros }}</span>
         </header>
         <ul>{% for f, solde in d.lignes %}<li>Facture <a href="{% url 'facturation:facture' f.pk %}">{{ f.numero }}</a> du {{ f.date_emission|date:"d/m/Y" }} : reste à payer {{ solde|euros }}</li>{% endfor %}</ul>
-        {% if d.petite_somme %}<p class="discret"><span class="badge badge-attention">Petite somme</span> Par e-mail seulement, sauf courrier coché exprès.</p>{% endif %}
         {% if d.en_cours %}
           <a class="bouton bouton-principal" href="{% url 'relances:declaration' d.en_cours.pk %}">Relire la déclaration et confirmer l'envoi</a>
         {% else %}
           <form method="post" action="{% url 'relances:preparer_declaration' d.patient.pk %}">
             {% csrf_token %}
-            <p>E-mail : {% if d.email %}<strong>{{ d.email }}</strong>{% else %}<span class="badge badge-alerte">aucune adresse e-mail</span>{% endif %}</p>
-            {% if d.courrier_possible %}
-              <label class="libelle-case canal{% if d.petite_somme %} courrier-exceptionnel{% endif %}">
-                <input type="checkbox" name="courrier" value="on" {% if d.courrier_d_office %}checked{% endif %}>
-                <span>{% if d.petite_somme %}Envoyer exceptionnellement par courrier (payant){% else %}Envoyer aussi par courrier (payant){% endif %}</span>
+            <p>E-mail : {% if d.email %}<strong>{{ d.email }}</strong> — la déclaration part par e-mail seul.{% else %}<span class="badge badge-alerte">aucune adresse e-mail</span>{% endif %}</p>
+            {% if d.courrier_expres_possible %}
+              <label class="libelle-case canal courrier-exceptionnel">
+                <input type="checkbox" name="courrier" value="on">
+                <span>Envoyer exceptionnellement par courrier (payant){% if d.petite_somme %} <span class="discret">— même pour cette petite somme</span>{% endif %}</span>
               </label>
-            {% else %}
+            {% elif not d.email %}
               <p class="discret">Pas d'adresse postale : pas de courrier possible.</p>
             {% endif %}
             {% if not d.email and not d.courrier_possible %}
@@ -174,6 +173,43 @@
       </article>
     {% empty %}
       <p class="vide">Aucune déclaration de créance à faire.</p>
+    {% endfor %}
+  </section>
+
+  <section id="courriers-notaire" aria-labelledby="titre-courriers-notaire">
+    <h3 id="titre-courriers-notaire">Notaires sans réponse : courrier à envoyer ({{ courriers_declaration|length }})</h3>
+    <p class="aide">La déclaration de créance est partie par e-mail, et le notaire n'a pas répondu. Vous pouvez lui envoyer la même lettre par courrier (une page, avec la liste des factures ; payant). Rien ne part sans votre confirmation. S'il a répondu entre-temps, touchez « Le notaire a répondu » : le courrier n'est plus proposé.</p>
+    {% for c in courriers_declaration %}
+      <article class="carte-relance" id="courrier-notaire-{{ c.declaration.pk }}">
+        <header class="carte-relance-entete">
+          <span><strong>Succession de {{ c.patient.reference }}</strong> — notaire : {{ c.notaire }} — déclaration envoyée par e-mail le {{ c.declaration.envoyee_le|date:"d/m/Y" }}</span>
+          <span class="nombre ligne-montant">{{ c.total|euros }}</span>
+        </header>
+        <p class="faits-relance">Courrier proposé depuis le {{ c.date_due|date:"d/m/Y" }}{% if c.retard_jours %} · {{ c.retard_jours }} jour{{ c.retard_jours|pluralize }} de retard{% endif %} · {{ c.factures|length }} facture{{ c.factures|length|pluralize }} encore due{{ c.factures|length|pluralize }}</p>
+        {% if c.en_cours %}
+          <a class="bouton bouton-principal" href="{% url 'relances:declaration' c.declaration.pk %}#courrier">Relire le courrier et confirmer l'envoi</a>
+        {% elif not c.courrier_possible %}
+          <p class="alerte-bloc">Pas d'adresse postale pour le notaire : le courrier est impossible. <a class="bouton" href="{{ c.url_fiche }}?retour={{ url_retour_revue|urlencode }}">Saisir son adresse</a></p>
+        {% else %}
+          <form method="post" action="{% url 'relances:preparer_courrier_declaration' c.declaration.pk %}">
+            {% csrf_token %}
+            {% if c.petite_somme %}
+              <p class="discret"><span class="badge badge-attention">Petite somme</span> Sous le montant minimal : le courrier (payant) ne part que si vous le cochez exprès.</p>
+              <label class="libelle-case canal courrier-exceptionnel">
+                <input type="checkbox" name="courrier_expres" value="on">
+                <span>Envoyer quand même par courrier (payant)</span>
+              </label>
+            {% endif %}
+            <button type="submit" class="bouton bouton-principal">Préparer le courrier</button>
+            <span class="aide">Rien ne part : la lettre s'affiche ensuite pour relecture et confirmation.</span>
+          </form>
+        {% endif %}
+        <form method="post" action="{% url 'relances:noter_reponse_notaire' c.declaration.pk %}" class="actions-secondaires">
+          {% csrf_token %}<button type="submit" class="bouton">Le notaire a répondu</button>
+        </form>
+      </article>
+    {% empty %}
+      <p class="vide">Aucun courrier au notaire à envoyer.</p>
     {% endfor %}
   </section>
 

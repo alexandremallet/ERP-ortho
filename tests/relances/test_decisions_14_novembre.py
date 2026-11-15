@@ -5,9 +5,9 @@ horloge simulée et des données fictives (noms inventés, adresses en « .inval
 2. relance due pour un destinataire sans e-mail ni portable : tâche « Trouver le
    téléphone ou l'e-mail de Mme … », une par personne ; sous le seuil, courrier payant
    seulement coché exprès ;
-3. après un décès : déclaration de créance à la succession, une par succession, par
-   e-mail et par courrier (sous le seuil : e-mail seul, sauf courrier coché), puis le
-   calendrier ordinaire vers le notaire ;
+3. après un décès : déclaration de créance à la succession, une par succession (depuis
+   la décision D91 du 15/11/2026 : par e-mail seul d'abord, puis le calendrier propre
+   au notaire ; voir aussi test_decisions_15_novembre) ;
 4. rien ne part vers une famille ou un établissement le dimanche ; les courriers aux
    médecins et les comptes rendus, si.
 
@@ -258,8 +258,9 @@ def succession(ancre, creer_acte, creer_patient, emettre_et_envoyer):
     return patient, factures
 
 
-def test_declaration_unique_par_email_et_courrier(succession, horloge, utilisateur,
-                                                  pdf_relances, cabinet):
+def test_declaration_unique_par_email(succession, horloge, utilisateur, pdf_relances, cabinet):
+    """Décision D91 (15/11/2026) : la déclaration part d'abord par e-mail seul ; le
+    courrier vient ensuite, faute de réponse (voir test_decisions_15_novembre)."""
     patient, factures = succession
     notaire = _notaire(patient)
     horloge.jour(30)
@@ -267,20 +268,20 @@ def test_declaration_unique_par_email_et_courrier(succession, horloge, utilisate
     (due,) = services.declarations_dues()
     total = factures[0].total + factures[1].total
     assert set(due.factures) == set(factures) and due.total == total
-    assert not due.petite_somme and due.courrier_d_office
+    assert not due.petite_somme and due.courrier_possible
     declaration = services.preparer_declaration(patient, utilisateur=utilisateur,
                                                 generer_pdf=pdf_relances)
     assert services.preparer_declaration(patient) == declaration  # une seule par succession
     assert DeclarationCreance.objects.count() == 1
     envois = {e.canal: e for e in declaration.envois.all()}
-    assert set(envois) == {CanalEnvoi.EMAIL, CanalEnvoi.COURRIER_SIMPLE}
+    assert set(envois) == {CanalEnvoi.EMAIL}
     assert all(e.statut == StatutEnvoi.A_CONFIRMER for e in envois.values())  # rien ne part
     email = envois[CanalEnvoi.EMAIL]
-    objet = (f"Succession de {patient.reference}, décédé(e) le 20/03/2026 — déclaration de "
-             "créance")
+    # Décision D93 : la référence « NOM Prénom – n° de facture » dans l'objet.
+    objet = (f"Déclaration de créance à la succession — {patient.reference} – "
+             f"{factures[0].numero}, {factures[1].numero} — décès le 20/03/2026")
     assert email.objet == objet and email.adresse == notaire.email
     assert email.pieces.count() == 3  # la lettre et les deux factures
-    assert envois[CanalEnvoi.COURRIER_SIMPLE].pieces.count() == 1
 
     lettre = html.unescape(pdf_relances.htmls[-1])
     for attendu in (objet, factures[0].numero, factures[1].numero, euros(total),
@@ -300,23 +301,25 @@ def test_declaration_unique_par_email_et_courrier(succession, horloge, utilisate
     assert services.faits_de(factures[0]).declaration_succession_le == date(2026, 4, 1)
 
 
-def test_apres_la_declaration_le_calendrier_ordinaire_vers_le_notaire(
+def test_apres_la_declaration_le_calendrier_du_notaire(
         succession, horloge, utilisateur, pdf_relances, avancer_jusqua):
+    """Décision D91 (15/11/2026) : après la déclaration, calendrier propre au notaire,
+    plus rapide (valeurs par défaut : J+10, J+20, J+30, mise en demeure à J+40)."""
     patient, factures = succession
     notaire = _notaire(patient)
     horloge.jour(30)
     services.valider_declaration(services.preparer_declaration(patient, generer_pdf=pdf_relances),
                                  utilisateur, confirmation=True)
-    horloge.jour(59)
+    horloge.jour(39)
     assert services.relances_dues() == []
-    horloge.jour(60)  # déclaration (J+30) + 30 jours
+    horloge.jour(40)  # déclaration (J+30) + 10 jours
     dues = services.relances_dues()
     assert {d.facture.pk for d in dues} == {f.pk for f in factures}
     for due in dues:
         assert due.code == "relance_1" and due.vers_succession
         assert [(d.contact, d.coche) for d in due.destinataires] == [(notaire, True)]
-    n = avancer_jusqua(factures[0], "mise_en_demeure", depuis=60, jusqua=160)
-    assert n == 105  # déclaration + 75 jours
+    n = avancer_jusqua(factures[0], "mise_en_demeure", depuis=40, jusqua=160)
+    assert n == 70  # déclaration + 40 jours
     med = services.preparer_mise_en_demeure(factures[0], generer_pdf=pdf_relances)
     assert list(med.destinataires.all()) == [notaire]
     lettre = html.unescape(pdf_relances.htmls[-1])
@@ -325,8 +328,7 @@ def test_apres_la_declaration_le_calendrier_ordinaire_vers_le_notaire(
     assert copie.corps.startswith("Maître,")
 
 
-def test_declaration_petite_somme_email_seul_sauf_courrier_coche(succession, horloge,
-                                                                  pdf_relances, utilisateur):
+def test_declaration_petite_somme_email_seul(succession, horloge, pdf_relances, utilisateur):
     patient, _ = succession
     _notaire(patient)
     parametres = ParametresRelances.charger()
@@ -334,13 +336,13 @@ def test_declaration_petite_somme_email_seul_sauf_courrier_coche(succession, hor
     parametres.save()
     horloge.jour(30)
     (due,) = services.declarations_dues()
-    assert due.petite_somme and due.courrier_possible and not due.courrier_d_office
+    assert due.petite_somme and due.courrier_possible and not due.courrier_expres_possible
     declaration = services.preparer_declaration(patient, generer_pdf=pdf_relances)
     assert [e.canal for e in declaration.envois.all()] == [CanalEnvoi.EMAIL]
     services.annuler_declaration(declaration, utilisateur)
+    # D91 : avec un e-mail, la déclaration part par e-mail seul, même courrier demandé.
     declaration = services.preparer_declaration(patient, courrier=True, generer_pdf=pdf_relances)
-    assert {e.canal for e in declaration.envois.all()} == {CanalEnvoi.EMAIL,
-                                                          CanalEnvoi.COURRIER_SIMPLE}
+    assert [e.canal for e in declaration.envois.all()] == [CanalEnvoi.EMAIL]
 
 
 def test_declaration_sans_coordonnees_tache_et_rien_ne_part(succession, horloge, pdf_relances):
@@ -364,9 +366,9 @@ def test_declaration_par_l_ecran(connecte, succession, horloge, utilisateur):
     releve_neutre(utilisateur, horloge, "R30")
     page = html.unescape(connecte.get(f"{reverse('relances:revue')}?etape=4").content.decode())
     assert "Déclarations de créance à la succession (1)" in page
-    assert "Envoyer aussi par courrier (payant)" in page
-    reponse = connecte.post(reverse("relances:preparer_declaration", args=[patient.pk]),
-                            {"courrier": "on"})
+    assert "la déclaration part par e-mail seul" in page
+    assert "Envoyer aussi par courrier (payant)" not in page  # D91 : plus de courrier d'office
+    reponse = connecte.post(reverse("relances:preparer_declaration", args=[patient.pk]), {})
     declaration = DeclarationCreance.objects.get()
     assert reponse["Location"] == reverse("relances:declaration", args=[declaration.pk])
     page = html.unescape(connecte.get(reponse["Location"]).content.decode())

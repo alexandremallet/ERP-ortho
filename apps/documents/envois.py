@@ -13,7 +13,10 @@ Cycle d'un envoi :
     annuler()   → annule        seulement avant l'envoi
     jours sans envoi            décision du 14/11/2026 : rien ne part vers une famille ou un
                                 établissement (factures, relances) un jour sans envoi
-                                (dimanche) ; voir ``restreindre_jours_d_envoi``
+                                (dimanche) ; voir ``restreindre_jours_d_envoi``. L'annonce
+                                d'une visite (D92, 15/11/2026) se confirme, mais attend :
+                                elle part le jour d'envoi suivant
+                                (``differer_jours_d_envoi``, ``expedier_en_attente``)
     enregistrer_envoi_manuel()  → envoye  envoi fait à la main hors application (APImail,
                                           brouillon envoyé depuis la messagerie…)
 
@@ -109,14 +112,48 @@ NOMS_JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dima
 # établissements s'y inscrivent au démarrage (``apps.relances.apps``) : ce module ne
 # dépend d'aucune d'elles. Les courriers aux médecins et les comptes rendus n'y sont pas.
 _JOURS_SANS_ENVOI: dict[str, Callable[[], Iterable[int]]] = {}
+# Types dont l'envoi, confirmé un jour sans envoi, attend au lieu d'être refusé (décision
+# D92 du 15/11/2026 : l'annonce d'une visite part le lundi).
+_ENVOIS_DIFFERES: set[str] = set()
+# ``Envoi.detail`` d'un envoi confirmé un jour sans envoi, qui attend le jour suivant.
+DETAIL_JOUR_SANS_ENVOI = "jour_sans_envoi"
 
 
 def restreindre_jours_d_envoi(objet_types: Iterable[str],
                               jours_sans_envoi: Callable[[], Iterable[int]]) -> None:
     """Les envois liés à ces types d'objets ne partent pas les jours rendus par
-    ``jours_sans_envoi`` (un paramètre, lu à chaque envoi)."""
+    ``jours_sans_envoi`` (un paramètre, lu à chaque envoi) : ils ne se confirment pas ce
+    jour-là (``JourSansEnvoi``), rien ne part."""
     for objet_type in objet_types:
         _JOURS_SANS_ENVOI[objet_type] = jours_sans_envoi
+        _ENVOIS_DIFFERES.discard(objet_type)
+
+
+def differer_jours_d_envoi(objet_types: Iterable[str],
+                           jours_sans_envoi: Callable[[], Iterable[int]]) -> None:
+    """Les envois liés à ces types d'objets ne partent pas non plus les jours rendus par
+    ``jours_sans_envoi``, mais se confirment quand même : l'envoi est mis en attente et
+    ``expedier_en_attente`` l'expédie le premier jour d'envoi suivant (décision D92)."""
+    for objet_type in objet_types:
+        _JOURS_SANS_ENVOI[objet_type] = jours_sans_envoi
+        _ENVOIS_DIFFERES.add(objet_type)
+
+
+def est_differe(envoi: Envoi) -> bool:
+    """Vrai si l'envoi, confirmé un jour sans envoi, attend au lieu d'être refusé."""
+    return (envoi.objet_type or "") in _ENVOIS_DIFFERES
+
+
+def message_report(envoi: Envoi) -> str:
+    """« Pas d'envoi le dimanche : cela partira lundi. » pour un envoi qui attend le
+    prochain jour d'envoi ; vide sinon."""
+    if envoi.statut != StatutEnvoi.EN_ATTENTE_RESEAU or envoi.detail != DETAIL_JOUR_SANS_ENVOI:
+        return ""
+    jour = horloge.aujourdhui()
+    prochain = prochain_jour_d_envoi(envoi, jour)
+    if prochain is None:
+        return envoi.erreur or ""
+    return message_jour_sans_envoi(jour, prochain, automatique=True)
 
 
 def prochain_jour_d_envoi(envoi: Envoi, jour: date | None = None) -> date | None:
@@ -322,7 +359,10 @@ def confirmer(envoi: Envoi, utilisateur) -> Envoi:
         if envoi.statut != StatutEnvoi.A_CONFIRMER:
             raise TransitionInterdite(f"Envoi {envoi.get_statut_display().lower()} : "
                                       "confirmation impossible.")
-        _exiger_jour_d_envoi(envoi, automatique=False)  # rien n'est confirmé un dimanche
+        if not est_differe(envoi):
+            # Factures, relances : rien n'est confirmé un dimanche. Annonce de visite
+            # (D92) : confirmée, elle attendra le jour d'envoi suivant (``expedier``).
+            _exiger_jour_d_envoi(envoi, automatique=False)
         envoi.statut = StatutEnvoi.CONFIRME
         envoi.confirme_le = horloge.maintenant()
         envoi.confirme_par = utilisateur
@@ -357,6 +397,21 @@ def _clore_en_echec(envoi: Envoi, erreur: str, code: str) -> Envoi:
     return envoi
 
 
+def _mettre_en_attente_du_jour_d_envoi(envoi: Envoi, jour: date, prochain: date) -> Envoi:
+    """Décision D92 : envoi confirmé un jour sans envoi (annonce de visite) ; rien ne
+    part, il attend et ``expedier_en_attente`` l'expédie le jour ``prochain``."""
+    message = message_jour_sans_envoi(jour, prochain, automatique=True)
+    if (envoi.statut != StatutEnvoi.EN_ATTENTE_RESEAU or envoi.detail != DETAIL_JOUR_SANS_ENVOI
+            or envoi.erreur != message):
+        envoi.statut = StatutEnvoi.EN_ATTENTE_RESEAU
+        envoi.detail = DETAIL_JOUR_SANS_ENVOI
+        envoi.erreur = message
+        envoi.save(update_fields=["statut", "detail", "erreur"])
+        tracer("envoi_differe", envoi, canal=envoi.canal, jour_d_envoi=prochain)
+        logger.info("envoi differe id=%s canal=%s", envoi.pk, envoi.canal)
+    return envoi
+
+
 def expedier(envoi: Envoi) -> Envoi:
     """Remet un envoi confirmé au connecteur de son canal. Idempotent.
 
@@ -364,7 +419,8 @@ def expedier(envoi: Envoi) -> Envoi:
     en échec, ConnecteurReelIndisponible si le mode réel est demandé (l'envoi reste alors
     `confirme`, rien n'est parti), JourSansEnvoi un jour sans envoi pour une facture ou
     une relance (l'envoi garde son état : en attente du réseau, il partira le prochain
-    jour d'envoi).
+    jour d'envoi). Annonce de visite un jour sans envoi (D92) : rien ne part, l'envoi
+    passe en attente (``message_report``) et partira le prochain jour d'envoi.
     """
     with _verrou_expedition:
         envoi = _recharger(envoi)
@@ -375,6 +431,11 @@ def expedier(envoi: Envoi) -> Envoi:
         if envoi.statut not in (StatutEnvoi.CONFIRME, StatutEnvoi.EN_ATTENTE_RESEAU):
             raise TransitionInterdite(f"Envoi {envoi.get_statut_display().lower()} : "
                                       "expédition impossible.")
+        if est_differe(envoi):
+            jour = horloge.aujourdhui()
+            prochain = prochain_jour_d_envoi(envoi, jour)
+            if prochain is not None:
+                return _mettre_en_attente_du_jour_d_envoi(envoi, jour, prochain)
         _exiger_jour_d_envoi(envoi,
                              automatique=envoi.statut == StatutEnvoi.EN_ATTENTE_RESEAU)
 
@@ -470,7 +531,8 @@ def expedier_en_attente() -> int:
             .order_by("pk").values_list("pk", "canal", "objet_type"):
         if prochain_jour_d_envoi(Envoi(pk=pk, objet_type=objet_type)) is not None:
             # Décision du 14/11/2026 : une facture ou une relance en attente ne part pas
-            # un jour sans envoi (dimanche) ; elle partira le prochain jour d'envoi.
+            # un jour sans envoi (dimanche) ; elle partira le prochain jour d'envoi. De
+            # même pour l'annonce d'une visite confirmée un dimanche (D92).
             continue
         try:
             if getattr(registre.pour_canal(canal), "interactif", False):

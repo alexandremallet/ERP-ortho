@@ -305,8 +305,12 @@ def test_notaire_sans_email_courrier_a_cocher_expres(facture, horloge, pdf_relan
     patient.save()
     notaire = _notaire(patient, email=False)
     horloge.jour(30)
-    # Déclaration de créance : au-dessus du montant minimal, le courrier part d'office.
-    declaration = services.preparer_declaration(patient, generer_pdf=pdf_relances)
+    # Déclaration de créance (D91, 15/11/2026) : notaire sans e-mail, le courrier ne part
+    # que coché exprès, même au-dessus du montant minimal.
+    with pytest.raises(services.AucunEnvoiPossible):
+        services.preparer_declaration(patient, generer_pdf=pdf_relances)
+    declaration = services.preparer_declaration(patient, courrier=True,
+                                                generer_pdf=pdf_relances)
     assert [e.canal for e in declaration.envois.all()] == [CanalEnvoi.COURRIER_SIMPLE]
     services.valider_declaration(declaration, utilisateur, confirmation=True)
     horloge.jour(60)

@@ -1047,7 +1047,11 @@ def confirmer_annonce(request, pk, envoi_pk):
         if envoi.statut == StatutEnvoi.ENVOYE:
             messages.success(request, "Annonce envoyée" + (" (simulation)." if envoi.simule else "."))
         elif envoi.statut == StatutEnvoi.EN_ATTENTE_RESEAU:
-            messages.info(request, "Pas de réseau : l'annonce partira au retour de la connexion.")
+            # Décision D92 : confirmée un dimanche, l'annonce attend et part lundi.
+            report = envois.message_report(envoi)
+            messages.info(request, f"{report} Rien d'autre à faire : l'annonce partira toute "
+                                   "seule." if report else
+                          "Pas de réseau : l'annonce partira au retour de la connexion.")
         else:
             messages.error(request, "L'envoi a échoué.")
     return redirect(f"{reverse('actes:annonce_visite', args=[visite.pk])}?envoi={envoi.pk}")

@@ -10,6 +10,7 @@ CHAMPS_PARAMETRES = (
     "suite_mise_en_demeure", "corps_copie_mise_en_demeure", "texte_sms",
     "rappel_periode_jours", "objet_rappel", "corps_rappel", "objet_succession",
     "corps_succession", "objet_declaration", "corps_declaration",
+    "calendrier_notaire", "delai_courrier_declaration_jours",
 )
 IMPORTANTS_PARAMETRES = (
     "calendrier", "delai_mise_en_demeure_jours", "telephone_rappel",
@@ -43,6 +44,11 @@ class RelancesConfig(AppConfig):
         envois.restreindre_jours_d_envoi(
             ("facturation.facture", "relances.relance", "relances.declarationcreance"),
             lambda: ParametresRelances.charger().jours_sans_envoi or ())
+        # Décision D92 (15/11/2026) : l'e-mail qui annonce une visite à un établissement
+        # ne part pas non plus un jour sans envoi ; confirmé ce jour-là, il attend et part
+        # tout seul le jour d'envoi suivant (lundi).
+        envois.differer_jours_d_envoi(
+            ("actes.visite",), lambda: ParametresRelances.charger().jours_sans_envoi or ())
         # Décision du 14/11/2026 : relance due pour un destinataire sans e-mail ni
         # portable → tâche « Trouver le téléphone ou l'e-mail de … » (une par personne).
         coordonnees.enregistrer_regle_relance(services.relance_sans_moyen_de_contact)

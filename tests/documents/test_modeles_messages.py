@@ -156,27 +156,52 @@ def test_validation_de_l_application_appliquee():
     assert v.erreurs["formule_fin"] == ["Ce texte ne peut pas être vide."]
 
 
+def _modele_essai(public=registre.PUBLIC_FAMILLE):
+    """Message fictif d'essai : un seul champ, qui doit porter la référence sans que
+    l'application l'exige (avertissement seulement)."""
+    champ = registre.ChampMessage(
+        nom="texte", libelle="Texte", lire=lambda: "", ecrire=lambda valeur: None,
+        defaut=lambda: "", variables=(registre.Variable("reference", "la référence"),),
+        reference=True)
+    return registre.ModeleMessage(
+        code="essai.fictif", groupe="Relances", libelle="Essai", quand="jamais",
+        destinataire="personne", champs=(champ,),
+        apercu=lambda valeurs: registre.ApercuMessage("", ""), public=public)
+
+
 def test_avertissement_reference_absente_non_bloquant():
-    v = _verifier("relances.declaration")
+    v = registre.verifier(_modele_essai(), {"texte": "Merci de régler la facture."})
     assert v.valide
-    assert "référence de paiement {reference}" in v.avertissements["objet_declaration"][0]
+    assert "référence de paiement {reference}" in v.avertissements["texte"][0]
     # Quand l'application l'exige déjà : c'est une erreur, pas un avertissement de plus.
     v = _verifier("facturation.envoi_patient", modele_corps_facture="Merci de payer {montant}.")
     assert not v.valide
     assert "modele_corps_facture" not in v.avertissements
+    # Décision D93 : l'objet de la déclaration au notaire exige la référence (erreur).
+    v = _verifier("relances.declaration", objet_declaration="Succession de {defunt}")
+    assert not v.valide and "objet_declaration" not in v.avertissements
 
 
-def test_avertissement_mot_medical_vers_une_famille():
+def test_plus_d_alerte_mot_medical_vers_une_famille():
+    """Décision D94 (15/11/2026) : l'alerte « mots médicaux » est retirée de l'écran."""
     corps = ParametresRelances.charger().corps_relance_1
     v = _verifier("relances.relance_1",
                   corps_relance_1=corps + "\nSuite au bilan de DEGLUTITION et au diagnostic.")
-    assert v.valide
-    (message,) = v.avertissements["corps_relance_1"]
-    assert "« déglutition », « diagnostic »" in message
-    # Vers un médecin : pas d'avertissement.
-    v = _verifier("bilans.envoi_compte_rendu",
-                  corps_envoi="Docteur, bilan de déglutition de {patient}.")
-    assert not v.avertissements
+    assert v.valide and not v.avertissements
+    for public in (registre.PUBLIC_FAMILLE, registre.PUBLIC_ETABLISSEMENT):
+        v = registre.verifier(_modele_essai(public), {"texte": "{reference} : déglutition."})
+        assert v.valide and not v.avertissements
+    assert not hasattr(registre, "PUBLICS_SANS_DONNEE_CLINIQUE")
+
+
+def test_messages_par_defaut_sans_donnee_clinique():
+    """Les textes proposés par défaut aux familles et aux établissements ne contiennent
+    toujours aucun mot médical (D94 ne change pas leur texte)."""
+    for m in registre.tous():
+        if m.public == registre.PUBLIC_MEDECIN:
+            continue
+        for champ in m.champs:
+            assert registre.mots_cliniques(champ.defaut()) == [], (m.code, champ.nom)
 
 
 @pytest.mark.parametrize("texte, alerte", [

@@ -64,6 +64,23 @@ def calendrier_defaut() -> list[dict]:
     ]
 
 
+def calendrier_notaire_defaut() -> list[dict]:
+    """Calendrier propre au notaire chargé de la succession (décision D91 du 15/11/2026 :
+    « on reprend from scratch avec le notaire mais rapidement ») ; les jours se comptent
+    depuis l'envoi de la déclaration de créance. Ensuite, rappels comme pour un payeur.
+
+    # DÉCISION PROVISOIRE : relance 1 à J+10, relance 2 à J+20, relance 3 à J+30, mise en
+    # demeure à J+40 (rythme « rapide » non chiffré par l'utilisateur) ; pas de SMS vers
+    # une étude notariale. Modifiable dans les paramètres des relances.
+    """
+    return [
+        {"code": "relance_1", "jour": 10, "canaux": ["email"], "ton": "courtois"},
+        {"code": "relance_2", "jour": 20, "canaux": ["email"], "ton": "ferme"},
+        {"code": "relance_3", "jour": 30, "canaux": ["courrier_simple", "tache_appel"], "ton": ""},
+        {"code": "mise_en_demeure", "jour": 40, "canaux": ["recommande_ar", "email"], "ton": ""},
+    ]
+
+
 def jours_sans_envoi_defaut() -> list[int]:
     """Décision D41 : aucun envoi le dimanche (lundi = 0, dimanche = 6)."""
     return [6]
@@ -227,8 +244,9 @@ def valider_suite(modele: str) -> None:
 
 
 def valider_objet_declaration(modele: str) -> None:
-    """Objet de la déclaration : le défunt y figure toujours."""
-    _controler(modele, VARIABLES_DECLARATION, ("defunt",))
+    """Objet de la déclaration : la référence « NOM Prénom – n° de facture » y figure
+    toujours (décision D93 du 15/11/2026)."""
+    _controler(modele, VARIABLES_DECLARATION, ("reference",))
 
 
 def valider_corps_declaration(modele: str) -> None:
@@ -286,7 +304,11 @@ CORPS_SUCCESSION = (
 # succession ») : l'utilisateur n'a pas fourni de modèle ; texte sobre, modifiable dans les
 # paramètres des relances. {factures} : une ligne par facture due (numéro, date, montant,
 # reste à payer) ; le patient n'a pas de civilité en fiche : « décédé(e) ».
-OBJET_DECLARATION = "Succession de {defunt}, décédé(e) le {date_deces} — déclaration de créance"
+# Décision D93 (15/11/2026) : l'objet porte la référence « NOM Prénom – n° de facture »
+# (plusieurs factures : « NOM Prénom – n° X, n° Y », voir ``messages.reference_succession``).
+OBJET_DECLARATION_14_NOVEMBRE = ("Succession de {defunt}, décédé(e) le {date_deces} — "
+                                 "déclaration de créance")
+OBJET_DECLARATION = "Déclaration de créance à la succession — {reference} — décès le {date_deces}"
 CORPS_DECLARATION = (
     "Maître,\n\n"
     "Vous êtes chargé(e) de la succession de {defunt}, décédé(e) le {date_deces}. Des "
@@ -406,6 +428,19 @@ class ParametresRelances(SansSuppression):
     rappel_canaux = models.JSONField(
         "moyens des rappels", default=rappel_canaux_defaut, validators=[valider_rappel_canaux],
     )
+    # Décision D91 (15/11/2026) : après un décès, les relances reprennent de zéro pour le
+    # notaire, plus vite, depuis la déclaration de créance (calendrier propre).
+    calendrier_notaire = models.JSONField(
+        "calendrier de relance du notaire", default=calendrier_notaire_defaut,
+        validators=[valider_calendrier],
+        help_text='Comme le calendrier ; « jour » = jours après la déclaration de créance.',
+    )
+    # Décision D91 : la déclaration part d'abord par e-mail seul ; sans réponse du notaire
+    # notée dans ce délai, son courrier postal est proposé (« dans les 7 jours »).
+    delai_courrier_declaration_jours = models.PositiveIntegerField(
+        "courrier au notaire s'il n'a pas répondu après (jours)", default=7,
+        validators=[MinValueValidator(1)],
+    )
     # Option soumise à décision (brief §14) : désactivée par défaut.
     sms_actif = models.BooleanField("SMS dans les relances", default=False)
     # Décision D43 : plus d'alerte ni d'arrêt pour prescription ; ces deux réglages ne
@@ -497,9 +532,8 @@ class ParametresRelances(SansSuppression):
         facturation (même valeur que celle imprimée sur la facture)."""
         from apps.facturation.models import ParametresFacturation
 
-        return CalendrierRelance(
+        communs = dict(
             echeance_jours=int(ParametresFacturation.charger().echeance_jours),
-            etapes=etapes_depuis_json(self.calendrier),
             delai_mise_en_demeure_jours=int(self.delai_mise_en_demeure_jours),
             seuil_mise_en_demeure=Decimal(self.seuil_mise_en_demeure),
             ecart_minimal_jours=int(self.ecart_minimal_jours),
@@ -508,6 +542,12 @@ class ParametresRelances(SansSuppression):
             rappel_periode_jours=int(self.rappel_periode_jours),
             rappel_canaux=tuple(Canal(c) for c in self.rappel_canaux),
         )
+        # Décision D91 : le notaire a son propre calendrier (mêmes délais, seuil, jours
+        # sans envoi et rappels que pour un payeur).
+        notaire = CalendrierRelance(etapes=etapes_depuis_json(self.calendrier_notaire),
+                                    **communs)
+        return CalendrierRelance(etapes=etapes_depuis_json(self.calendrier), succession=notaire,
+                                 **communs)
 
     def modeles_etape(self, code) -> tuple[str, str]:
         """(objet, corps) de l'étape ou du rappel ; KeyError pour une étape sans message."""
@@ -600,6 +640,9 @@ class Relance(SansSuppression):
     date_due = models.DateField("due le")
     montant = _montant("solde relancé")
     destinataires = models.ManyToManyField(Contact, blank=True, related_name="relances")
+    # Décision D91 (15/11/2026) : relance du cycle repris de zéro avec le notaire, après la
+    # déclaration de créance à la succession (calendrier propre au notaire).
+    succession = models.BooleanField("relance au notaire (succession)", default=False)
     # Facture d'établissement : destinataire sans contact (brief §6.8), copie des
     # coordonnées de facturation au moment de la préparation.
     destinataire_nom = models.CharField("établissement destinataire", max_length=300,
@@ -640,10 +683,12 @@ class Relance(SansSuppression):
         verbose_name = "relance"
         ordering = ["facture", "date_due", "pk"]
         constraints = [
-            # Une seule relance non annulée par étape du calendrier ; les rappels se
-            # répètent (D43), mais un seul est en préparation à la fois.
+            # Une seule relance non annulée par étape du calendrier, et par cycle (famille,
+            # puis notaire repris de zéro : D91) ; les rappels se répètent (D43), mais un
+            # seul est en préparation à la fois.
             models.UniqueConstraint(
-                fields=["facture", "etape"], condition=~Q(statut="annulee") & ~Q(etape="rappel"),
+                fields=["facture", "etape", "succession"],
+                condition=~Q(statut="annulee") & ~Q(etape="rappel"),
                 name="une_relance_active_par_etape",
             ),
             models.UniqueConstraint(
@@ -683,11 +728,15 @@ class Relance(SansSuppression):
 
 class DeclarationCreance(SansSuppression):
     """Déclaration de créance à la succession d'un patient décédé (décision du
-    14/11/2026) : le premier message au notaire chargé de la succession, un courrier
-    (PDF) qui regroupe toutes les factures dues du patient. Elle part par e-mail et par
-    courrier postal quand les deux adresses sont connues (sous le montant minimal, le
-    courrier seulement s'il est coché exprès), après aperçu et confirmation. Ensuite,
-    chaque facture suit le calendrier ordinaire, adressé au notaire.
+    14/11/2026) : le premier message au notaire chargé de la succession, une lettre (PDF)
+    qui regroupe toutes les factures dues du patient, après aperçu et confirmation.
+
+    Décision D91 (15/11/2026) : elle part d'abord par e-mail seul (notaire sans e-mail :
+    courrier seulement s'il est coché exprès). Sans réponse du notaire notée
+    (``reponse_recue_le``) dans le délai réglé, le courrier postal (une page : la lettre
+    et le tableau des factures, sans les factures) est proposé dans la revue et ne part
+    qu'après validation (``courrier_document``, ``courrier_envoye_le``). Ensuite, les
+    relances reprennent de zéro pour le notaire, selon son propre calendrier.
     """
 
     patient = models.ForeignKey("referentiels.Patient", on_delete=models.PROTECT,
@@ -709,6 +758,15 @@ class DeclarationCreance(SansSuppression):
     envoyee_le = models.DateTimeField("envoyée le", null=True, blank=True)
     annulee_le = models.DateTimeField("annulée le", null=True, blank=True)
     motif_annulation = models.CharField("motif de l'annulation", max_length=40, blank=True)
+    # Décision D91 : réponse du notaire (notée à la main, ou plus tard par la relève de la
+    # boîte mail : ``services.noter_reponse_du_notaire``) ; vide par défaut.
+    reponse_recue_le = models.DateField("réponse du notaire reçue le", null=True, blank=True)
+    courrier_document = models.ForeignKey(
+        Document, on_delete=models.PROTECT, related_name="+", null=True, blank=True,
+        help_text="Lettre envoyée par courrier, faute de réponse du notaire à l'e-mail.")
+    courrier_date_lettre = models.DateField("date de la lettre du courrier", null=True,
+                                            blank=True)
+    courrier_envoye_le = models.DateTimeField("courrier envoyé le", null=True, blank=True)
 
     class Meta:
         verbose_name = "déclaration de créance à la succession"
@@ -737,6 +795,7 @@ class DeclarationCreance(SansSuppression):
 __all__ = [
     "DeclarationCreance",
     "ParametresRelances", "SuiviRecouvrement", "DecisionFinale", "Relance", "StatutRelance",
-    "STATUTS_EN_COURS", "calendrier_defaut", "valider_calendrier", "etapes_depuis_json",
+    "STATUTS_EN_COURS", "calendrier_defaut", "calendrier_notaire_defaut",
+    "valider_calendrier", "etapes_depuis_json",
     "jours_sans_envoi_defaut", "canaux_gratuits_defaut", "rappel_canaux_defaut", "NOMS_JOURS",
 ]

@@ -118,6 +118,12 @@ def test_toutes_les_pages_exigent_une_session(client, utilisateur, facture):
         ("post", reverse("relances:valider_declaration", args=[1])),
         ("post", reverse("relances:annuler_declaration", args=[1])),
         ("get", reverse("relances:document_declaration", args=[1, 1])),
+        # Réponse du notaire et courrier de la déclaration (décision D91 du 15/11/2026).
+        ("post", reverse("relances:noter_reponse_notaire", args=[1])),
+        ("post", reverse("relances:preparer_courrier_declaration", args=[1])),
+        ("post", reverse("relances:valider_courrier_declaration", args=[1])),
+        ("post", reverse("relances:annuler_courrier_declaration", args=[1])),
+        ("post", reverse("relances:calendrier_notaire")),
         ("get", reverse("relances:parametres")),
         ("post", reverse("relances:calendrier")),
         ("post", reverse("relances:reglages")),

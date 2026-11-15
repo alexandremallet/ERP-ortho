@@ -70,6 +70,7 @@ from . import revue, services
 from .dossier import exporter_dossier
 from .forms import (
     LIBELLE_ARRET,
+    LIBELLE_COURRIER_DECLARATION,
     LIBELLE_DECISION,
     LIBELLE_DECLARATION,
     LIBELLE_FORCAGE,
@@ -304,6 +305,8 @@ def _contexte_etape_4(etat, *, coches=None) -> dict:
         med_a_preparer=[{"due": d, "destinataires": d.destinataires}
                         for d in dues if d.mise_en_demeure and d.relance_en_cours is None],
         declarations=list(etat.declarations),
+        courriers_declaration=list(etat.courriers_declaration),
+        delai_courrier_declaration=ParametresRelances.charger().delai_courrier_declaration_jours,
         preparees=preparees,
         en_attente_reseau=en_attente,
         coches=None if coches is None else {str(c) for c in coches},
@@ -721,9 +724,9 @@ def _servir_document(request, objet, document_pk):
 
 @require_POST
 def preparer_declaration(request, patient_pk):
-    """Prépare la déclaration de créance d'une succession : rien ne part. La case
-    « courrier » est cochée d'office au-dessus du montant minimal ; dessous, elle ne l'est
-    que si l'utilisateur la coche exprès."""
+    """Prépare la déclaration de créance d'une succession : rien ne part. Décision D91 :
+    par e-mail seul ; notaire sans e-mail, par courrier seulement si l'utilisateur coche
+    exprès « Envoyer exceptionnellement par courrier (payant) »."""
     etat, deverrouillee = _etat_deverrouille(request)
     if not deverrouillee:
         messages.error(request, MESSAGE_VERROU)
@@ -741,9 +744,8 @@ def preparer_declaration(request, patient_pk):
         if due.courrier_possible and not due.email:
             messages.error(request, (
                 f"Rien n'a été préparé : {services.regles_coordonnees.appellation(due.notaire)} "
-                "n'a pas d'adresse e-mail et la somme est petite. Saisissez son e-mail ou "
-                "son téléphone sur sa fiche, ou cochez « Envoyer exceptionnellement par "
-                "courrier (payant) »."))
+                "n'a pas d'adresse e-mail. Saisissez son e-mail ou son téléphone sur sa "
+                "fiche, ou cochez « Envoyer exceptionnellement par courrier (payant) »."))
         else:
             messages.error(request, (
                 f"Rien n'a été préparé : ni e-mail ni adresse postale pour "
@@ -764,8 +766,10 @@ def _declaration(pk) -> DeclarationCreance:
         "patient", "notaire", "document"), pk=pk)
 
 
-def _rendre_declaration(request, declaration, *, form=None, erreur="", status=200):
+def _rendre_declaration(request, declaration, *, form=None, form_courrier=None, erreur="",
+                        status=200):
     envoi_possible, prochain = services.jour_d_envoi()
+    courrier_en_cours = services.courrier_en_cours(declaration)
     return render(request, "relances/declaration.html", {
         "declaration": declaration,
         "apercu": services.apercu_declaration(declaration),
@@ -777,6 +781,15 @@ def _rendre_declaration(request, declaration, *, form=None, erreur="", status=20
         "a_confirmer": (declaration.statut == StatutRelance.A_CONFIRMER
                         and not declaration.validee_le),
         "form": form or ConfirmationForm(libelle=LIBELLE_DECLARATION),
+        # Décision D91 : réponse du notaire, puis courrier faute de réponse.
+        "date_courrier": services.date_courrier_declaration(declaration),
+        "courrier_en_cours": courrier_en_cours,
+        "apercu_courrier": service_envois.apercu(courrier_en_cours) if courrier_en_cours
+        else None,
+        "courrier_du": next((c for c in services.courriers_declaration_dus()
+                             if c.declaration.pk == declaration.pk), None),
+        "form_courrier": form_courrier or ConfirmationForm(libelle=LIBELLE_COURRIER_DECLARATION),
+        "aujourd_hui": horloge.aujourdhui(),
         "erreur": erreur,
         "onglet": "revue",
     }, status=status)
@@ -807,8 +820,9 @@ def valider_declaration(request, pk):
     if declaration.statut == StatutRelance.ENVOYEE:
         simule = any(e.simule for e in declaration.envois.all())
         suffixe = " (simulation : rien n'a quitté le poste)" if simule else ""
-        messages.success(request, f"Déclaration de créance envoyée au notaire{suffixe}. Les "
-                                  "relances suivront ensuite le calendrier habituel.")
+        messages.success(request, f"Déclaration de créance envoyée au notaire{suffixe}. Si "
+                                  "le notaire ne répond pas, le courrier vous sera proposé ; "
+                                  "les relances au notaire suivront ensuite son calendrier.")
     else:
         messages.info(request, "Déclaration validée : elle partira au retour du réseau.")
     return redirect("relances:declaration", pk=declaration.pk)
@@ -827,10 +841,96 @@ def annuler_declaration(request, pk):
     return redirect(url_revue(4, "declarations"))
 
 
+@require_POST
+def noter_reponse_notaire(request, pk):
+    """Bouton « Le notaire a répondu » (D91) : le courrier n'est plus proposé."""
+    declaration = _declaration(pk)
+    try:
+        services.noter_reponse_du_notaire(declaration, utilisateur=request.user)
+    except ERREURS_SERVICE as erreur:
+        messages.error(request, f"{_texte_erreur(erreur)}.")
+    else:
+        messages.success(request, "Réponse du notaire notée : le courrier ne vous sera pas "
+                                  "proposé. Les relances au notaire continuent tant que les "
+                                  "factures ne sont pas payées.")
+    return redirect("relances:declaration", pk=declaration.pk)
+
+
+@require_POST
+def preparer_courrier_declaration(request, pk):
+    """Prépare le courrier de la déclaration restée sans réponse (D91) : rien ne part.
+    Petite somme : seulement si la case « Envoyer quand même par courrier (payant) » est
+    cochée exprès."""
+    declaration = _declaration(pk)
+    try:
+        services.preparer_courrier_declaration(
+            declaration, expres=request.POST.get("courrier_expres") == "on",
+            utilisateur=request.user, generer_pdf=generateur_pdf())
+    except services.AucunEnvoiPossible as erreur:
+        motifs = {s.get("motif") for s in erreur.signalements}
+        if "payant_petite_somme" in motifs:
+            messages.error(request, "Rien n'a été préparé : la somme est petite et le courrier "
+                                    "est payant. Cochez « Envoyer quand même par courrier "
+                                    "(payant) » si vous le voulez vraiment.")
+        else:
+            messages.error(request, "Rien n'a été préparé : pas d'adresse postale pour le "
+                                    "notaire. Saisissez-la sur sa fiche.")
+        return redirect(url_revue(4, "courriers-notaire"))
+    except (*ERREURS_SERVICE, *ERREURS_PDF) as erreur:
+        logger.info("courrier declaration refuse declaration=%s motif=%s", declaration.pk,
+                    type(erreur).__name__)
+        messages.error(request, f"Courrier non préparé : {_texte_erreur(erreur)}.")
+        return redirect(url_revue(4, "courriers-notaire"))
+    messages.info(request, "Courrier préparé : rien n'est parti. Relisez la lettre, puis "
+                           "confirmez l'envoi.")
+    return redirect(reverse("relances:declaration", args=[declaration.pk]) + "#courrier")
+
+
+@require_POST
+def valider_courrier_declaration(request, pk):
+    """Envoi du courrier de la déclaration, avec sa propre case de confirmation (D91)."""
+    declaration = _declaration(pk)
+    form = ConfirmationForm(request.POST, libelle=LIBELLE_COURRIER_DECLARATION)
+    if not form.is_valid():
+        return _rendre_declaration(request, declaration, form_courrier=form, status=422,
+                                   erreur="Cochez la case de confirmation du courrier : rien "
+                                          "n'est parti.")
+    try:
+        declaration = services.valider_courrier_declaration(
+            declaration, request.user, confirmation=True, generer_pdf=generateur_pdf())
+    except (*ERREURS_SERVICE, *ERREURS_PDF) as erreur:
+        logger.info("courrier declaration non valide declaration=%s motif=%s", declaration.pk,
+                    type(erreur).__name__)
+        return _rendre_declaration(request, _declaration(pk), status=409,
+                                   erreur=f"Courrier non envoyé : {_texte_erreur(erreur)}.")
+    if declaration.courrier_envoye_le:
+        simule = any(e.simule for e in declaration.envois.filter(canal="courrier_simple"))
+        suffixe = " (simulation : rien n'a quitté le poste)" if simule else ""
+        messages.success(request, f"Courrier envoyé au notaire{suffixe}.")
+    else:
+        messages.info(request, "Courrier validé : il partira au retour du réseau.")
+    return redirect(reverse("relances:declaration", args=[declaration.pk]) + "#courrier")
+
+
+@require_POST
+def annuler_courrier_declaration(request, pk):
+    declaration = _declaration(pk)
+    envoi = services.courrier_en_cours(declaration)
+    if envoi is not None:
+        try:
+            service_envois.annuler(envoi, request.user)
+        except service_envois.ErreurEnvoi as erreur:
+            messages.error(request, str(erreur))
+            return redirect("relances:declaration", pk=declaration.pk)
+    messages.success(request, "Courrier annulé : rien n'est parti ; il reste proposé dans la "
+                              "revue tant que le notaire n'a pas répondu.")
+    return redirect(url_revue(4, "courriers-notaire"))
+
+
 @require_GET
 def document_declaration(request, pk, document_pk):
     declaration = _declaration(pk)
-    permis = {declaration.document_id}
+    permis = {declaration.document_id, declaration.courrier_document_id}
     for envoi in declaration.envois.all():
         permis.update(envoi.pieces.values_list("pk", flat=True))
     if document_pk not in permis:
@@ -1026,15 +1126,19 @@ def lignes_calendrier(calendrier: list) -> list[dict]:
 CANAUX_REGLAGES = [c.value for c in Canal if c is not Canal.TACHE_DECISION]
 
 
-def _rendre_parametres(request, *, lignes=None, erreurs=(), erreurs_reglages=(), status=200):
+def _rendre_parametres(request, *, lignes=None, erreurs=(), erreurs_reglages=(),
+                       lignes_notaire=None, erreurs_notaire=(), status=200):
     params = ParametresRelances.charger()
     return render(request, "relances/parametres.html", {
         "parametres": params,
         "lignes": lignes if lignes is not None else lignes_calendrier(params.calendrier),
+        "lignes_notaire": lignes_notaire if lignes_notaire is not None
+        else lignes_calendrier(params.calendrier_notaire),
         "canaux": CANAUX_CALENDRIER,
         "canaux_reglages": CANAUX_REGLAGES,
         "jours": list(enumerate(NOMS_JOURS)),
         "erreurs_calendrier": list(erreurs),
+        "erreurs_notaire": list(erreurs_notaire),
         "erreurs_reglages": list(erreurs_reglages),
         "onglet": "parametres",
     }, status=status)
@@ -1067,9 +1171,9 @@ def parametres(request):
     return _rendre_parametres(request)
 
 
-@require_POST
-def calendrier(request):
-    """Calendrier de relance saisi en clair ; refusé par les règles → 422, rien d'enregistré."""
+def _enregistrer_calendrier(request, champ: str, depuis: str):
+    """Lit le tableau du calendrier saisi en clair et l'enregistre dans ``champ`` ; rend
+    (lignes saisies, erreurs). Refusé par les règles : rien d'enregistré."""
     lignes, nouveau, erreurs = [], [], []
     for code in CodeEtape:
         actif = request.POST.get(f"actif_{code.value}") == "on"
@@ -1082,19 +1186,38 @@ def calendrier(request):
             continue
         if not jour_brut.isdigit():
             erreurs.append(f"{services.LIBELLES_ETAPES[code]} : indiquez le jour (nombre de "
-                           "jours après l'envoi de la facture).")
+                           f"jours après {depuis}).")
             continue
         nouveau.append({"code": code.value, "jour": int(jour_brut), "canaux": canaux, "ton": ton})
     if not erreurs:
         params = ParametresRelances.charger()
-        params.calendrier = nouveau
+        setattr(params, champ, nouveau)
         try:
             with transaction.atomic():
                 params.save()
-                tracer("modification", params, utilisateur=request.user, champ="calendrier")
+                tracer("modification", params, utilisateur=request.user, champ=champ)
         except ValidationError as erreur:
             erreurs = list(erreur.messages)
+    return lignes, erreurs
+
+
+@require_POST
+def calendrier(request):
+    """Calendrier de relance saisi en clair ; refusé par les règles → 422, rien d'enregistré."""
+    lignes, erreurs = _enregistrer_calendrier(request, "calendrier", "l'envoi de la facture")
     if erreurs:
         return _rendre_parametres(request, lignes=lignes, erreurs=erreurs, status=422)
     messages.success(request, "Calendrier de relance enregistré.")
     return redirect(reverse("relances:parametres") + "#calendrier")
+
+
+@require_POST
+def calendrier_notaire(request):
+    """Calendrier propre au notaire (décision D91), compté depuis la déclaration de créance."""
+    lignes, erreurs = _enregistrer_calendrier(request, "calendrier_notaire",
+                                              "la déclaration de créance")
+    if erreurs:
+        return _rendre_parametres(request, lignes_notaire=lignes, erreurs_notaire=erreurs,
+                                  status=422)
+    messages.success(request, "Calendrier du notaire enregistré.")
+    return redirect(reverse("relances:parametres") + "#calendrier-notaire")

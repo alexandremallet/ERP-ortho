@@ -53,7 +53,7 @@
     <div class="tdb-blocs">
       <section class="tdb-bloc" aria-labelledby="titre-anciennete">
         <h2 id="titre-anciennete">En attente par ancienneté {% terme "anciennete" %}</h2>
-        <p class="aide">À la date d'aujourd'hui ({{ tableau.aujourd_hui|date:"d/m/Y" }}).</p>
+        <p class="aide">À la date d'aujourd'hui ({{ tableau.aujourd_hui|date:"d/m/Y" }}), en jours depuis l'envoi de chaque facture.</p>
         <ul class="anciennete">
           {% for t in tableau.tranches %}
             <li class="anciennete-ligne anciennete-{{ t.code }}">
@@ -74,12 +74,12 @@
               <li class="impaye">
                 <a class="impaye-lien" href="{% url 'facturation:facture' i.facture_id %}">{{ i.reference }}</a>
                 <span class="impaye-montant">{{ i.reste|euros }}</span>
-                <span class="impaye-anciennete">{{ i.anciennete_jours }} jour{{ i.anciennete_jours|pluriel }}</span>
+                <span class="impaye-anciennete">{% if i.envoyee %}{{ i.anciennete_jours }} jour{{ i.anciennete_jours|pluriel }}{% else %}pas encore envoyée{% endif %}</span>
               </li>
             {% endfor %}
           </ol>
         {% else %}
-          <p class="vide">Aucune facture envoyée n'attend de paiement.</p>
+          <p class="vide">Aucune facture n'attend de paiement.</p>
         {% endif %}
       </section>
     </div>

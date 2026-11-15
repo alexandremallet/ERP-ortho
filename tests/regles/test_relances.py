@@ -478,15 +478,23 @@ def parcourir(calendrier, *, jours_de_revue, solde_le=lambda n: MONTANT, faits_l
     """Horloge simulée qui garde chaque résultat : rend la liste (jour, résultat) des
     étapes envoyées, la liste de toutes les décisions et la dernière décision."""
     envoyees, decisions = [], []
-    historique = ()
+    historique, historique_notaire = (), ()
     for n in jours_de_revue:
+        autres = dict(faits_le(n))
+        historique_famille = autres.pop("etapes_faites", historique)
         resultat = prochaine_action(
-            faits(etapes_faites=historique, solde=solde_le(n), **faits_le(n)), calendrier, j(n)
+            faits(etapes_faites=historique_famille, etapes_succession=historique_notaire,
+                  solde=solde_le(n), **autres),
+            calendrier, j(n)
         )
         decisions.append(resultat.decision)
         if resultat.decision is Decision.ETAPE_DUE:
             envoyees.append((n, resultat))
-            historique += ((resultat.etape.code, j(n)),)
+            # Décision D91 : les étapes envoyées au notaire forment leur propre historique.
+            if resultat.vers_succession:
+                historique_notaire += ((resultat.etape.code, j(n)),)
+            else:
+                historique += ((resultat.etape.code, j(n)),)
     return envoyees, decisions
 
 
@@ -739,14 +747,72 @@ def test_apres_la_declaration_le_calendrier_ordinaire_repart_d_elle(calendrier_r
     assert all(r.vers_succession for _, r in envoyees)
 
 
-def test_declaration_apres_des_relances_a_la_famille(calendrier_relance):
-    """Étapes faites vers la famille avant le décès : pas refaites ; la suivante compte
-    ses jours depuis la déclaration (DÉCISION PROVISOIRE)."""
-    resultat = prochaine_action(
-        faits(**DECES_NOTAIRE, etapes_faites=faites(30), declaration_succession_le=j(50)),
-        calendrier_relance, j(95))
+def test_declaration_apres_des_relances_a_la_famille_reprise_de_zero(calendrier_relance):
+    """Décision D91 : les étapes faites vers la famille avant le décès ne comptent plus ;
+    le notaire repart de la relance 1, comptée depuis la déclaration."""
+    base = faits(**DECES_NOTAIRE, etapes_faites=faites(30), declaration_succession_le=j(50))
+    assert prochaine_action(base, calendrier_relance, j(79)).decision is Decision.RIEN
+    resultat = prochaine_action(base, calendrier_relance, j(80))
     assert (resultat.decision, resultat.etape.code, resultat.date_due) == \
-        (Decision.ETAPE_DUE, CodeEtape.RELANCE_2, j(95))
+        (Decision.ETAPE_DUE, CodeEtape.RELANCE_1, j(80))
+    assert resultat.vers_succession
+
+
+ETAPES_NOTAIRE = (
+    EtapeCalendrier(CodeEtape.RELANCE_1, 10, (Canal.EMAIL,), "courtois"),
+    EtapeCalendrier(CodeEtape.RELANCE_2, 20, (Canal.EMAIL,), "ferme"),
+    EtapeCalendrier(CodeEtape.RELANCE_3, 30, (Canal.COURRIER_SIMPLE, Canal.TACHE_APPEL)),
+    EtapeCalendrier(CodeEtape.MISE_EN_DEMEURE, 40, (Canal.RECOMMANDE_AR, Canal.EMAIL)),
+)
+
+
+@pytest.fixture
+def calendrier_avec_notaire(calendrier_relance):
+    """Décision D91 : calendrier propre au notaire (valeurs par défaut provisoires : J+10,
+    J+20, J+30, mise en demeure à J+40 après la déclaration)."""
+    notaire = replace(calendrier_relance, etapes=ETAPES_NOTAIRE)
+    return replace(calendrier_relance, succession=notaire)
+
+
+def test_notaire_calendrier_propre_et_nouvelle_mise_en_demeure(calendrier_avec_notaire):
+    """La famille avait reçu relances 1 à 3 et la mise en demeure avant le décès ; après
+    la déclaration (J+150, un lundi), tout reprend avec le notaire, plus vite, avec une
+    NOUVELLE mise en demeure, puis des rappels tous les 30 jours."""
+    famille = faites(30, 45, 60, 75)
+    apres = {**DECES_NOTAIRE, "etapes_faites": famille, "declaration_succession_le": j(156)}
+    envoyees, _ = parcourir(calendrier_avec_notaire, jours_de_revue=range(156, 300),
+                            faits_le=lambda n: apres)
+    assert [(n - 156, r.etape.code) for n, r in envoyees][:6] == [
+        (10, CodeEtape.RELANCE_1), (20, CodeEtape.RELANCE_2), (30, CodeEtape.RELANCE_3),
+        (40, CodeEtape.MISE_EN_DEMEURE), (70, CodeEtape.RAPPEL), (100, CodeEtape.RAPPEL)]
+    assert all(r.vers_succession for _, r in envoyees)
+    jours = [n for n, _ in envoyees]
+    assert all(b - a >= 10 for a, b in zip(jours, jours[1:]))
+    assert all(j(n).weekday() != DIMANCHE for n in jours)
+
+
+def test_notaire_dimanche_et_ecart_minimal(calendrier_avec_notaire):
+    """Déclaration un lundi (J+154) : la relance 2 tomberait un dimanche (J+174), elle est
+    proposée le lundi ; la relance 3 garde dix jours d'écart avec elle, et la mise en
+    demeure, qui tomberait à son tour un dimanche (J+195), part le lundi."""
+    apres = {**DECES_NOTAIRE, "declaration_succession_le": j(154)}
+    envoyees, _ = parcourir(calendrier_avec_notaire, jours_de_revue=range(154, 220),
+                            faits_le=lambda n: apres)
+    assert [(n - 154, r.etape.code) for n, r in envoyees][:4] == [
+        (10, CodeEtape.RELANCE_1), (21, CodeEtape.RELANCE_2), (31, CodeEtape.RELANCE_3),
+        (42, CodeEtape.MISE_EN_DEMEURE)]
+
+
+def test_etapes_au_notaire_sans_declaration_incoherent(calendrier_avec_notaire):
+    with pytest.raises(HistoriqueIncoherent):
+        prochaine_action(faits(**DECES_NOTAIRE, etapes_succession=((CodeEtape.RELANCE_1,
+                                                                      j(40)),)),
+                         calendrier_avec_notaire, j(50))
+
+
+def test_calendrier_du_notaire_sans_sous_calendrier(calendrier_avec_notaire):
+    with pytest.raises(CalendrierInvalide):
+        replace(calendrier_avec_notaire.succession, succession=calendrier_avec_notaire)
 
 
 def test_deces_avec_notaire_petite_somme_sans_mise_en_demeure(calendrier_relance):

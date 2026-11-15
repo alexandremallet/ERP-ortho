@@ -227,8 +227,9 @@ def declarer_messages() -> None:
     ))
     declarer(ModeleMessage(
         code="relances.notaire", groupe="Relances", libelle="Relance au notaire (succession)",
-        quand=("Après un décès, à la place de chaque relance ordinaire, une fois la "
-               "déclaration de créance envoyée."),
+        quand=("Après un décès, une fois la déclaration de créance envoyée : les relances "
+               "reprennent de zéro avec le notaire, selon son propre calendrier (plus "
+               "rapide), avec ce texte quel que soit leur rang."),
         destinataire="le notaire chargé de la succession",
         champs=(
             _champ("objet_succession", "Objet de l'e-mail", VARIABLES_OBJET, ("reference",),
@@ -243,11 +244,12 @@ def declarer_messages() -> None:
     declarer(ModeleMessage(
         code="relances.declaration", groupe="Relances",
         libelle="Déclaration de créance à la succession",
-        quand=("Premier message après un décès : regroupe toutes les factures dues, par "
-               "e-mail et par courrier, après votre validation."),
+        quand=("Premier message après un décès : regroupe toutes les factures dues. Part "
+               "d'abord par e-mail seul, après votre validation ; si le notaire n'a pas "
+               "répondu dans le délai réglé, la même lettre vous est proposée par courrier."),
         destinataire="le notaire chargé de la succession",
         champs=(
-            _champ("objet_declaration", "Objet de l'e-mail", VARIABLES_DECL, ("defunt",),
+            _champ("objet_declaration", "Objet de l'e-mail", VARIABLES_DECL, ("reference",),
                    reference=True),
             _champ("corps_declaration", "Texte (e-mail et lettre)", VARIABLES_DECL,
                    ("defunt", "factures", "total", "reference"), reference=True,

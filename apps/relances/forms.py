@@ -25,7 +25,10 @@ LIBELLE_DECISION = ("Je confirme cette décision : les relances de cette facture
                     "non).")
 LIBELLE_DECLARATION = (
     "Je confirme l'envoi de cette déclaration de créance au notaire, telle qu'elle est "
-    "affichée ci-dessus (le courrier postal est payant).")
+    "affichée ci-dessus (un courrier postal, s'il y en a un, est payant).")
+LIBELLE_COURRIER_DECLARATION = (
+    "Je confirme l'envoi de cette lettre au notaire par courrier postal (envoi payant), "
+    "telle qu'elle est affichée ci-dessus.")
 LIBELLE_ARRET = ("Je confirme : plus aucune relance ne sera proposée pour cette facture, "
                  "jusqu'à ce que je les reprenne.")
 

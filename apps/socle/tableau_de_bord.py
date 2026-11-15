@@ -12,12 +12,14 @@ Définitions (reprises telles quelles dans l'aide de l'écran, ``DEFINITIONS``) 
 - **Encaissé ce mois** : paiements datés du mois, hors paiements annulés ; toutes les
   sources (familles, établissements, Assurance Maladie).
 - **En attente de paiement** (à la date du jour, quel que soit le mois choisi) : reste dû
-  des factures envoyées non soldées (statut « envoyée »), plus la part de l'Assurance
-  Maladie encore attendue (créances CPAM ouvertes), montrée à part (« dont Assurance
-  Maladie »). Une facture émise mais pas encore envoyée n'y figure pas.
-- **Ancienneté** : jours écoulés depuis la date d'émission de la facture ; pour une part
-  de l'Assurance Maladie sans facture, depuis la date de l'acte (règle de
-  ``Creance.date_origine``).
+  des factures faites et non soldées, envoyées ou pas encore (statuts « émise » et
+  « envoyée » ; décision D95 du 15/11/2026), plus la part de l'Assurance Maladie encore
+  attendue (créances CPAM ouvertes), montrée à part (« dont Assurance Maladie »).
+- **Ancienneté** (décision D95) : jours écoulés depuis l'ENVOI de la facture ; une
+  facture pas encore envoyée a un âge de 0 et se range à part (« Pas encore
+  envoyées ») ; une facture notée envoyée sans date d'envoi (reprise du classeur) compte
+  depuis sa date d'émission. Pour une part de l'Assurance Maladie sans facture : depuis
+  la date de l'acte (règle de ``Creance.date_origine``).
 
 Aucun nom de patient n'est journalisé ici : ce module ne journalise rien.
 """
@@ -29,6 +31,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.db.models import Count, Sum
+from django.utils import timezone
 
 from . import horloge
 
@@ -39,12 +42,17 @@ DEFINITIONS = {
                "factures annulées.",
     "encaisse": "Total des paiements reçus dans le mois (familles, établissements et "
                 "Assurance Maladie), sans les paiements annulés.",
-    "en_attente": "Ce qui reste à recevoir aujourd'hui : le reste dû des factures envoyées "
-                  "et pas encore payées, plus la part de l'Assurance Maladie encore "
-                  "attendue (comptée à part).",
-    "anciennete": "Nombre de jours depuis la date de la facture (pour l'Assurance Maladie "
-                  "sans facture : depuis la date de l'acte).",
+    "en_attente": "Ce qui reste à recevoir aujourd'hui : le reste dû des factures faites et "
+                  "pas encore payées, qu'elles soient déjà envoyées ou pas encore, plus la "
+                  "part de l'Assurance Maladie encore attendue (comptée à part).",
+    "anciennete": "Nombre de jours depuis l'envoi de la facture ; une facture pas encore "
+                  "envoyée est comptée à part, avec 0 jour (pour l'Assurance Maladie sans "
+                  "facture : depuis la date de l'acte).",
 }
+
+# Décision D95 : tranche des factures faites mais pas encore envoyées (âge 0), affichée
+# en tête de la ventilation par ancienneté.
+NON_ENVOYEE = ("non_envoyee", "Pas encore envoyées")
 
 # Tranches d'ancienneté du tableau de bord : (code, libellé, premier jour, dernier jour).
 # DÉCISION PROVISOIRE : lecture littérale du texte accepté — « moins de 30 jours » = 0 à
@@ -76,8 +84,9 @@ class Impaye:
     facture_id: int
     reference: str
     reste: Decimal
-    anciennete_jours: int
+    anciennete_jours: int           # depuis l'envoi ; 0 si pas encore envoyée
     date_emission: date | None
+    envoyee: bool = True
 
 
 @dataclass(frozen=True)
@@ -146,6 +155,18 @@ def _reference(facture) -> str:
     return f"{nom} – {facture.numero}" if nom else facture.numero
 
 
+def _jour_d_envoi(facture) -> date | None:
+    """Jour de l'envoi de la facture (décision D95) ; None si elle n'est pas encore
+    envoyée. Facture notée envoyée sans date d'envoi (reprise) : sa date d'émission."""
+    from apps.facturation.models import StatutFacture
+
+    if facture.statut != StatutFacture.ENVOYEE:
+        return None
+    if facture.envoyee_le is not None:
+        return timezone.localdate(facture.envoyee_le)
+    return facture.date_emission
+
+
 def _pourcentage(montant: Decimal, total: Decimal) -> int:
     if total <= 0:
         return 0
@@ -177,9 +198,11 @@ def calculer(mois: date | None = None, aujourd_hui: date | None = None) -> Table
     par_facture: dict[int, Decimal] = defaultdict(lambda: ZERO)
     factures: dict[int, object] = {}
     anciennete_facture: dict[int, int] = {}
-    montants = {code: ZERO for code, *_ in TRANCHES}
-    nb_factures = {code: 0 for code, *_ in TRANCHES}
-    nb_cpam = {code: 0 for code, *_ in TRANCHES}
+    envoi_facture: dict[int, date | None] = {}
+    codes = [NON_ENVOYEE[0]] + [code for code, *_ in TRANCHES]
+    montants = {code: ZERO for code in codes}
+    nb_factures = {code: 0 for code in codes}
+    nb_cpam = {code: 0 for code in codes}
     en_attente_cpam = ZERO
     nombre_cpam = 0
     for creance in soldes.creances_ouvertes():
@@ -194,30 +217,36 @@ def calculer(mois: date | None = None, aujourd_hui: date | None = None) -> Table
             nb_cpam[tranche] += 1
             continue
         facture = creance.facture
-        if facture is None or facture.statut != StatutFacture.ENVOYEE:
-            continue  # pas encore facturée, ou facture pas encore envoyée
+        # Décision D95 : une facture faite (émise) compte, même pas encore envoyée.
+        if facture is None or facture.statut not in (StatutFacture.EMISE,
+                                                     StatutFacture.ENVOYEE):
+            continue  # pas encore facturée (brouillon), payée ou annulée
         par_facture[facture.pk] += solde
-        factures[facture.pk] = facture
-        anciennete_facture[facture.pk] = max(anciennete_facture.get(facture.pk, 0),
-                                             creance.anciennete(aujourd_hui))
+        if facture.pk not in factures:
+            factures[facture.pk] = facture
+            envoi_facture[facture.pk] = envoi = _jour_d_envoi(facture)
+            anciennete_facture[facture.pk] = (
+                0 if envoi is None else max(0, (aujourd_hui - envoi).days))
 
     for pk, reste in par_facture.items():
-        tranche = tranche_de(anciennete_facture[pk])
+        tranche = (NON_ENVOYEE[0] if envoi_facture[pk] is None
+                   else tranche_de(anciennete_facture[pk]))
         montants[tranche] += reste
         nb_factures[tranche] += 1
 
     en_attente_factures = sum(par_facture.values(), ZERO)
     en_attente = en_attente_factures + en_attente_cpam
+    libelles = [NON_ENVOYEE] + [(code, libelle) for code, libelle, _, _ in TRANCHES]
     tranches = tuple(
         Tranche(code, libelle, montants[code], nb_factures[code], nb_cpam[code],
                 _pourcentage(montants[code], en_attente))
-        for code, libelle, _, _ in TRANCHES
+        for code, libelle in libelles
     )
     classement = sorted(par_facture.items(),
                         key=lambda item: (-item[1], -anciennete_facture[item[0]], item[0]))
     impayes = tuple(
         Impaye(pk, _reference(factures[pk]), reste, anciennete_facture[pk],
-               factures[pk].date_emission)
+               factures[pk].date_emission, envoyee=envoi_facture[pk] is not None)
         for pk, reste in classement[:NOMBRE_IMPAYES]
     )
 

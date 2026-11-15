@@ -54,7 +54,8 @@ def creer_facture(lieu):
     """Facture fictive (forme « reprise » : une créance payeur, sans acte)."""
     compteur = iter(range(1, 1000))
 
-    def _creer(montant, emission, statut=StatutFacture.ENVOYEE, creance=True, reference=None):
+    def _creer(montant, emission, statut=StatutFacture.ENVOYEE, creance=True, reference=None,
+               envoyee_le=None):
         n = next(compteur)
         patient = Patient.objects.create(nom=f"FICTIF{n}", prenom=f"Prenom{n}",
                                          lieu_de_vie=lieu, ald=ALD.NON)
@@ -64,7 +65,7 @@ def creer_facture(lieu):
             patient=patient,
             reference_paiement=f"FICTIF{n} Prenom{n} – {numero}" if reference is None else numero,
             date_emission=emission, echeance=emission + timedelta(days=30), total=D(montant),
-            statut=statut)
+            statut=statut, envoyee_le=envoyee_le)
         if creance:
             Creance.objects.create(debiteur=Debiteur.PAYEUR, patient=patient, facture=facture,
                                    montant=D(montant), echeance=facture.echeance,
@@ -130,8 +131,9 @@ def test_mois_sans_rien():
     assert (t.facture, t.encaisse, t.en_attente, t.en_attente_cpam) == (D("0.00"),) * 4
     assert t.nombre_factures_emises == t.nombre_paiements == 0
     assert t.taches_ouvertes == 1
-    assert [x.montant for x in t.tranches] == [D("0.00")] * 3
-    assert [x.pourcentage for x in t.tranches] == [0, 0, 0]
+    assert [x.code for x in t.tranches] == ["non_envoyee", "moins_30", "30_60", "plus_60"]
+    assert [x.montant for x in t.tranches] == [D("0.00")] * 4
+    assert [x.pourcentage for x in t.tranches] == [0, 0, 0, 0]
     assert t.plus_gros_impayes == ()
     assert (t.mois_precedent, t.mois_suivant) == (date(2026, 2, 1), date(2026, 4, 1))
 
@@ -150,13 +152,34 @@ def test_facture_hors_brouillons_et_annulees(creer_facture):
     assert tdb.calculer(date(2026, 2, 1)).facture == D("20.00")
 
 
-def test_en_attente_seulement_les_factures_envoyees(creer_facture):
-    creer_facture("35.35", jours_avant(3), StatutFacture.EMISE)     # pas encore envoyée
+def test_facture_faite_pas_encore_envoyee_compte_en_attente(creer_facture):
+    """Décision D95 : une facture faite mais pas encore envoyée compte dans « En attente
+    de paiement », à part dans l'ancienneté (« Pas encore envoyées »), avec 0 jour."""
+    emise = creer_facture("35.35", jours_avant(40), StatutFacture.EMISE)  # pas encore envoyée
     envoyee = creer_facture("88.37", jours_avant(3), StatutFacture.ENVOYEE)
+    creer_facture("70.00", jours_avant(3), StatutFacture.BROUILLON, creance=False)
     t = tdb.calculer()
-    assert t.en_attente == t.en_attente_factures == D("88.37")
-    assert t.nombre_factures_en_attente == 1
-    assert [i.facture_id for i in t.plus_gros_impayes] == [envoyee.pk]
+    assert t.en_attente == t.en_attente_factures == D("123.72")
+    assert t.nombre_factures_en_attente == 2
+    par_code = {x.code: x for x in t.tranches}
+    assert par_code["non_envoyee"].montant == D("35.35")
+    assert par_code["non_envoyee"].nombre_factures == 1
+    assert par_code["moins_30"].montant == D("88.37")
+    assert par_code["plus_60"].montant == par_code["30_60"].montant == D("0.00")
+    impayes = {i.facture_id: i for i in t.plus_gros_impayes}
+    assert set(impayes) == {emise.pk, envoyee.pk}
+    assert (impayes[emise.pk].envoyee, impayes[emise.pk].anciennete_jours) == (False, 0)
+    assert (impayes[envoyee.pk].envoyee, impayes[envoyee.pk].anciennete_jours) == (True, 3)
+
+
+def test_anciennete_depuis_l_envoi_et_non_la_date_de_facture(creer_facture):
+    """Décision D95 : facture du 20/02 envoyée le 21/03 → 10 jours au 31/03, pas 39."""
+    facture = creer_facture("50.00", jours_avant(39),
+                            envoyee_le=datetime(2026, 3, 21, 9, 0, tzinfo=tz.utc))
+    t = tdb.calculer()
+    (impaye,) = t.plus_gros_impayes
+    assert impaye.facture_id == facture.pk and impaye.anciennete_jours == 10
+    assert {x.code: x.montant for x in t.tranches}["moins_30"] == D("50.00")
 
 
 def test_paiement_partiel_puis_annule(creer_facture):
@@ -200,20 +223,25 @@ def test_tranches_d_anciennete_aux_bornes(creer_facture):
         creer_facture(montant, jours_avant(jours))
     t = tdb.calculer()
     par_code = {x.code: x for x in t.tranches}
+    assert par_code["non_envoyee"].montant == D("0.00")
     assert par_code["moins_30"].montant == D("3.00") and par_code["moins_30"].nombre_factures == 2
     assert par_code["30_60"].montant == D("12.00") and par_code["30_60"].nombre_factures == 2
     assert par_code["plus_60"].montant == D("16.00") and par_code["plus_60"].nombre_factures == 1
     assert t.en_attente == D("31.00")
-    assert [x.pourcentage for x in t.tranches] == [10, 39, 52]  # arrondis à l'entier
+    assert [x.pourcentage for x in t.tranches] == [0, 10, 39, 52]  # arrondis à l'entier
 
 
 def test_l_horloge_simulee_fait_vieillir_les_factures(creer_facture, horloge):
     creer_facture("10.00", date(2026, 3, 2))   # 29 jours au 31/03
-    assert tdb.calculer().tranches[0].montant == D("10.00")
+
+    def montant(code):
+        return {x.code: x.montant for x in tdb.calculer().tranches}[code]
+
+    assert montant("moins_30") == D("10.00")
     horloge.instant += timedelta(days=1)       # 30 jours
-    assert tdb.calculer().tranches[1].montant == D("10.00")
+    assert montant("30_60") == D("10.00")
     horloge.instant += timedelta(days=31)      # 61 jours
-    assert tdb.calculer().tranches[2].montant == D("10.00")
+    assert montant("plus_60") == D("10.00")
 
 
 def test_cinq_plus_gros_impayes_tries(creer_facture):
@@ -262,8 +290,8 @@ def test_part_de_l_assurance_maladie_comptee_a_part(acte_ald, creer_facture):
     assert t.en_attente_factures == D("35.35")
     assert t.en_attente == D("35.35") + cpam.montant
     # Ancienneté de la part CPAM : depuis la date de l'acte (01/03 → 30 jours).
-    assert {x.code: x.nombre_cpam for x in t.tranches} == {"moins_30": 0, "30_60": 1,
-                                                          "plus_60": 0}
+    assert {x.code: x.nombre_cpam for x in t.tranches} == {"non_envoyee": 0, "moins_30": 0,
+                                                          "30_60": 1, "plus_60": 0}
     # Jamais dans les plus gros impayés (ce ne sont pas des factures).
     assert len(t.plus_gros_impayes) == 1
 
@@ -296,3 +324,13 @@ def test_accueil_change_de_mois(connecte, creer_facture):
     assert "20,00\xa0€" in page and "Revenir à ce mois-ci" in page
     # Un mois illisible ne casse rien : retour au mois courant.
     assert "Mars 2026" in connecte.get("/?mois=abc").content.decode()
+
+
+def test_accueil_facture_pas_encore_envoyee(connecte, creer_facture):
+    """Décision D95 à l'écran : tranche « Pas encore envoyées », âge « pas encore envoyée »."""
+    creer_facture("42.00", jours_avant(5), StatutFacture.EMISE)
+    page = connecte.get("/").content.decode()
+    bloc = page.split('id="titre-anciennete"', 1)[1].split("Comment ces chiffres", 1)[0]
+    assert "Pas encore envoyées" in bloc and "pas encore envoyée" in bloc
+    assert "42,00 €" in bloc
+    assert "depuis l&#x27;envoi" in bloc or "depuis l'envoi" in bloc

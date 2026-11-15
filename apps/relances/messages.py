@@ -237,13 +237,23 @@ def message_copie_mise_en_demeure(facture, solde: Decimal, *, date_lettre: date,
 # --- Déclaration de créance à la succession (décision du 14/11/2026) -----------------------
 
 
+NUMEROS_MAX_REFERENCE = 3
+
+
 def reference_succession(patient, factures) -> str:
-    """Référence à rappeler : celle de la facture s'il n'y en a qu'une, sinon « NOM Prénom
-    – n°1, n°2 » (le nom du patient et les numéros, comme la référence de paiement)."""
+    """Référence à rappeler, portée aussi par l'objet (décision D93 du 15/11/2026) :
+    celle de la facture s'il n'y en a qu'une (« NOM Prénom – n° de facture »), sinon
+    « NOM Prénom – n°1, n°2 » ; au-delà de trois numéros, « NOM Prénom – n°1, n°2, n°3
+    et 2 autres » pour rester lisible (la liste complète est dans le texte)."""
     factures = list(factures)
     if len(factures) == 1 and factures[0].reference_paiement:
         return factures[0].reference_paiement
-    return f"{patient.reference} – {', '.join(f.numero for f in factures)}"
+    numeros = [f.numero for f in factures]
+    texte = ", ".join(numeros[:NUMEROS_MAX_REFERENCE])
+    reste = len(numeros) - NUMEROS_MAX_REFERENCE
+    if reste > 0:
+        texte += f" et {reste} autre{'s' if reste > 1 else ''}"
+    return f"{patient.reference} – {texte}"
 
 
 def _lignes_factures(lignes) -> list[dict]:
@@ -295,7 +305,8 @@ def message_declaration(patient, lignes, *, parametres: ParametresRelances | Non
     modele_objet, modele_corps = parametres.modeles_declaration()
     objet = _une_ligne(modele_objet.format(**valeurs))
     corps = modele_corps.format(**valeurs)
-    if valeurs["reference"] not in corps:
+    # Décision D93 : la référence figure dans l'objet comme dans le texte.
+    if valeurs["reference"] not in corps or valeurs["reference"] not in objet:
         raise ReferenceAbsente("La référence de paiement manque dans le message.")
     return Message(objet=objet, corps=corps)
 

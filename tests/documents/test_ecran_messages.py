@@ -108,15 +108,18 @@ def test_apercu_signale_les_erreurs_et_avertissements(connecte):
     html = connecte.post(url, _valeurs(corps_relance_1=CORPS_RELANCE_1 + "\nBilan de "
                                                                          "déglutition.")
                          ).content.decode()
-    assert "Mot médical à éviter" in html and REFERENCE in html  # avertissement, aperçu fait
+    # Décision D94 (15/11/2026) : plus d'alerte « mots médicaux » ; l'aperçu est fait.
+    assert "Mot médical" not in html and "donnée de santé" not in html and REFERENCE in html
     html = connecte.post(reverse("documents:message_apercu",
                                  kwargs={"code": "ordonnances.courrier"}),
                          {"phrase_regularisation": "Pourriez-vous établir une ordonnance "
                                                    "datée du 01/09/2026 ?"}).content.decode()
     assert "on ne demande jamais au médecin de dater une ordonnance" in html
+    # Décision D93 : la référence est désormais obligatoire dans l'objet de la déclaration.
     html = connecte.post(reverse("documents:message_apercu",
-                                 kwargs={"code": "relances.declaration"}), {}).content.decode()
-    assert "La référence de paiement {reference} n&#x27;est pas dans ce texte" in html
+                                 kwargs={"code": "relances.declaration"}),
+                         {"objet_declaration": "Succession de {defunt}"}).content.decode()
+    assert "La variable {reference} est obligatoire dans ce texte" in html
 
 
 def test_enregistrer(connecte, utilisateur):

@@ -5,7 +5,7 @@
   {% include "paiements/_onglets.html" %}
   <h1>Déclaration de créance — succession de {{ declaration.patient.reference }} {% badge_relance declaration %}</h1>
   <p>Notaire : <strong>{{ declaration.notaire }}</strong> · total déclaré : <strong>{{ declaration.montant|euros }}</strong>{% if declaration.date_lettre %} · lettre datée du {{ declaration.date_lettre|date:"d/m/Y" }}{% endif %}</p>
-  <p class="aide">Le premier message au notaire après un décès : il lui déclare ce qui reste dû, pour que la somme soit payée avec la succession. Ensuite, les factures sont relancées auprès du notaire selon le calendrier habituel.</p>
+  <p class="aide">Le premier message au notaire après un décès : il lui déclare ce qui reste dû, pour que la somme soit payée avec la succession. Il part d'abord par e-mail seul ; si le notaire ne répond pas, la même lettre vous est proposée par courrier. Ensuite, les factures sont relancées auprès du notaire depuis le début, selon son propre calendrier.</p>
   {% if erreur %}<p class="alerte-bloc" role="alert">{{ erreur }}</p>{% endif %}
 
   <section class="groupe-champs" aria-label="Factures déclarées">
@@ -43,6 +43,51 @@
     </form>
   {% elif declaration.statut == "envoyee" %}
     <p>Envoyée le {{ declaration.envoyee_le|date:"d/m/Y H:i" }}.</p>
+
+    <section class="groupe-champs" id="reponse" aria-label="Réponse du notaire">
+      <h2>Réponse du notaire</h2>
+      {% if declaration.reponse_recue_le %}
+        <p><span class="badge badge-ok">Réponse reçue</span> le {{ declaration.reponse_recue_le|date:"d/m/Y" }} : le courrier ne vous est pas proposé.</p>
+      {% else %}
+        <p>Pas de réponse notée.{% if not declaration.courrier_envoye_le and date_courrier %} Sans réponse, le courrier vous sera proposé à partir du {{ date_courrier|date:"d/m/Y" }}.{% endif %}</p>
+        <form method="post" action="{% url 'relances:noter_reponse_notaire' declaration.pk %}">
+          {% csrf_token %}<button type="submit" class="bouton">Le notaire a répondu</button>
+          <span class="aide">À toucher quand le notaire a répondu, par e-mail ou autrement : le courrier ne sera plus proposé. Les relances continuent tant que les factures ne sont pas payées.</span>
+        </form>
+      {% endif %}
+    </section>
+
+    <section class="groupe-champs" id="courrier" aria-label="Courrier au notaire">
+      <h2>Courrier au notaire</h2>
+      {% if declaration.courrier_envoye_le %}
+        <p>Courrier envoyé le {{ declaration.courrier_envoye_le|date:"d/m/Y H:i" }}.</p>
+      {% elif courrier_en_cours %}
+        {% if declaration.courrier_document_id %}
+          <p><a class="bouton" href="{% url 'relances:document_declaration' declaration.pk declaration.courrier_document_id %}" target="_blank" rel="noopener">Ouvrir la lettre du courrier (PDF)</a></p>
+        {% endif %}
+        {% include "relances/_apercu_envoi.html" with a=apercu_courrier declaration=declaration %}
+        {% if jour_sans_envoi %}
+          <p class="alerte-bloc" role="status"><strong>{{ message_jour_sans_envoi }}</strong></p>
+        {% endif %}
+        <form method="post" action="{% url 'relances:valider_courrier_declaration' declaration.pk %}" class="groupe-champs">
+          {% csrf_token %}
+          {% include "facturation/_confirmation.html" with form=form_courrier %}
+          <div class="actions-envoi">
+            <button type="submit" class="bouton bouton-principal" {% if jour_sans_envoi %}disabled{% endif %}>Envoyer le courrier</button>
+          </div>
+        </form>
+        <form method="post" action="{% url 'relances:annuler_courrier_declaration' declaration.pk %}">
+          {% csrf_token %}<button type="submit" class="bouton">Annuler ce courrier</button>
+        </form>
+      {% elif courrier_du %}
+        <p>Le notaire n'a pas répondu : le courrier est à préparer.</p>
+        <p><a class="bouton bouton-principal" href="{% url 'relances:revue' %}?etape=4#courriers-notaire">Préparer le courrier (revue, étape 4)</a></p>
+      {% elif declaration.reponse_recue_le %}
+        <p class="discret">Pas de courrier : le notaire a répondu.</p>
+      {% else %}
+        <p class="discret">Pas de courrier pour l'instant.</p>
+      {% endif %}
+    </section>
   {% endif %}
   <p><a class="bouton" href="{% url 'relances:revue' %}?etape=4#declarations">‹ Retour à la revue</a></p>
 {% endblock %}

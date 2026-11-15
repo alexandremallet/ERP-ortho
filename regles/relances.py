@@ -119,6 +119,10 @@ class CalendrierRelance:
     cette période après la dernière étape faite, sans fin, une fois les étapes du
     calendrier épuisées ; ``None`` : pas de rappel (ancien comportement).
     ``rappel_canaux`` : canaux du rappel périodique.
+    ``succession`` : calendrier propre au notaire chargé de la succession (décision D91 du
+    15/11/2026) ; ses jours se comptent depuis l'envoi de la déclaration de créance à la
+    succession. ``None`` : le notaire suit ce même calendrier, repris lui aussi de zéro
+    depuis la déclaration.
     """
 
     echeance_jours: int
@@ -130,8 +134,15 @@ class CalendrierRelance:
     canaux_gratuits: frozenset[Canal] | None = None
     rappel_periode_jours: int | None = None
     rappel_canaux: tuple[Canal, ...] = ()
+    succession: "CalendrierRelance | None" = None
 
     def __post_init__(self) -> None:
+        if self.succession is not None:
+            if not isinstance(self.succession, CalendrierRelance):
+                raise TypeError("succession doit être None ou un CalendrierRelance")
+            if self.succession.succession is not None:
+                raise CalendrierInvalide("le calendrier du notaire n'a pas lui-même de "
+                                         "calendrier de succession")
         _exiger_entier(self.echeance_jours, "echeance_jours")
         _exiger_entier(self.delai_mise_en_demeure_jours, "delai_mise_en_demeure_jours")
         _exiger_entier(self.ecart_minimal_jours, "ecart_minimal_jours", minimum=1)
@@ -198,8 +209,10 @@ class FaitsFacture:
     ``declaration_succession_le`` : date d'envoi de la déclaration de créance à la
     succession qui couvre cette facture (décision du 14/11/2026) ; ``None`` tant qu'elle
     n'est pas partie. Patient décédé et notaire connu : la déclaration passe avant toute
-    relance ; ensuite, le calendrier ordinaire repart de cette date, comme d'un envoi
-    de facture.
+    relance ; ensuite (décision D91 du 15/11/2026), les relances reprennent de zéro pour
+    le notaire, selon son propre calendrier, depuis cette date.
+    ``etapes_succession`` : étapes déjà envoyées au notaire après la déclaration (même
+    forme que ``etapes_faites``, qui ne garde que les étapes d'avant, vers la famille).
     """
 
     date_envoi: date | None
@@ -212,6 +225,7 @@ class FaitsFacture:
     abandonnee: bool = False
     destinataire_succession_connu: bool = False
     declaration_succession_le: date | None = None
+    etapes_succession: tuple[tuple[CodeEtape | CodeRappel, date], ...] = ()
 
     def __post_init__(self) -> None:
         if self.date_envoi is not None:
@@ -222,16 +236,18 @@ class FaitsFacture:
             raise ValueError("montant ne peut pas être négatif")
         if exiger_decimal(self.solde, "solde") > self.montant:
             raise ValueError("le solde ne peut pas dépasser le montant de la facture")
-        if not isinstance(self.etapes_faites, tuple):
-            raise TypeError("etapes_faites doit être un tuple de (CodeEtape, date)")
-        for element in self.etapes_faites:
-            if (
-                not isinstance(element, tuple)
-                or len(element) != 2
-                or not isinstance(element[0], (CodeEtape, CodeRappel))
-                or not isinstance(element[1], date)
-            ):
-                raise TypeError("etapes_faites doit être un tuple de (CodeEtape, date)")
+        for nom in ("etapes_faites", "etapes_succession"):
+            etapes = getattr(self, nom)
+            if not isinstance(etapes, tuple):
+                raise TypeError(f"{nom} doit être un tuple de (CodeEtape, date)")
+            for element in etapes:
+                if (
+                    not isinstance(element, tuple)
+                    or len(element) != 2
+                    or not isinstance(element[0], (CodeEtape, CodeRappel))
+                    or not isinstance(element[1], date)
+                ):
+                    raise TypeError(f"{nom} doit être un tuple de (CodeEtape, date)")
         for nom in (
             "contestee",
             "patient_decede",
@@ -341,10 +357,22 @@ def _verifier_historique(faits: FaitsFacture, calendrier: CalendrierRelance) -> 
     ``RAPPEL`` est répétable et n'entre pas dans l'ordre du calendrier. Un saut n'est
     admis que sur une étape jamais proposée sous le seuil (canaux gratuits renseignés) :
     la mise en demeure ou une étape sans canal gratuit. Les dates ne reculent jamais.
+    Les étapes envoyées au notaire (``etapes_succession``) suivent son calendrier depuis
+    la déclaration de créance.
     """
+    _verifier_etapes(faits.etapes_faites, faits.date_envoi, calendrier,
+                     "étapes de relance faites sur une facture non envoyée")
+    if faits.etapes_succession:
+        _verifier_etapes(faits.etapes_succession, faits.declaration_succession_le,
+                         calendrier.succession or calendrier,
+                         "étapes envoyées au notaire sans déclaration de créance")
+
+
+def _verifier_etapes(etapes_faites, depart: date | None, calendrier: CalendrierRelance,
+                     sans_depart: str) -> None:
     codes_calendrier = [e.code for e in calendrier.etapes]
     attendu = 0
-    for code, _ in faits.etapes_faites:
+    for code, _ in etapes_faites:
         if code is CodeEtape.RAPPEL:
             continue
         if code not in codes_calendrier:
@@ -360,10 +388,10 @@ def _verifier_historique(faits: FaitsFacture, calendrier: CalendrierRelance) -> 
                     "les étapes faites sautent une étape du calendrier"
                 )
         attendu = position + 1
-    if faits.etapes_faites and faits.date_envoi is None:
-        raise HistoriqueIncoherent("étapes de relance faites sur une facture non envoyée")
-    precedente = faits.date_envoi
-    for _, faite_le in faits.etapes_faites:
+    if etapes_faites and depart is None:
+        raise HistoriqueIncoherent(sans_depart)
+    precedente = depart
+    for _, faite_le in etapes_faites:
         if faite_le < precedente:
             raise HistoriqueIncoherent("une étape est datée avant l'étape qui la précède")
         precedente = faite_le
@@ -378,7 +406,8 @@ def prochaine_action(
     soldé (règle 2), bascule vers l'Assurance Maladie, abandon décidé par l'utilisatrice,
     contestation (règle 3), décès sans notaire connu (règle 3 ; avec notaire connu, les
     relances reprennent vers lui, ``vers_succession``, après la déclaration de créance à
-    la succession : ``DECLARATION_DUE`` tant qu'elle n'est pas partie). Sinon, la prochaine étape est la
+    la succession : ``DECLARATION_DUE`` tant qu'elle n'est pas partie ; ensuite, le
+    calendrier du notaire repart de zéro depuis la déclaration). Sinon, la prochaine étape est la
     première du calendrier non faite et proposable : une seule à la fois, jamais de
     saut. Calendrier épuisé : rappel périodique sans fin si ``rappel_periode_jours`` est
     renseigné, sinon rien. Un paiement partiel ne relance que le solde. Jamais
@@ -418,10 +447,19 @@ def prochaine_action(
             return resultat(Decision.RIEN, None, prochain_jour_d_envoi(aujourd_hui, calendrier),
                             (), True)
         return resultat(Decision.DECLARATION_DUE, None, aujourd_hui, (), True)
-    # Après la déclaration, le calendrier repart d'elle, comme d'un envoi de facture.
-    # DÉCISION PROVISOIRE : les étapes déjà faites vers la famille avant le décès ne sont
-    # pas refaites ; les suivantes comptent leurs jours depuis la déclaration.
-    depart = max(faits.date_envoi, declaration) if declaration else faits.date_envoi
+    # Décision D91 (15/11/2026) : après la déclaration, les relances reprennent de zéro
+    # pour le notaire (relance 1, 2, 3, puis une nouvelle mise en demeure, même si la
+    # famille en avait reçu une), selon son propre calendrier, compté depuis la
+    # déclaration. Les étapes faites vers la famille avant le décès ne comptent plus,
+    # sauf pour l'écart minimal entre deux relances.
+    etapes_famille = faits.etapes_faites
+    if declaration is not None:
+        calendrier = calendrier.succession or calendrier
+        etapes_faites = faits.etapes_succession
+        depart = declaration
+    else:
+        etapes_faites = faits.etapes_faites
+        depart = faits.date_envoi
 
     sous_seuil = faits.solde < calendrier.seuil_mise_en_demeure
     restreint = sous_seuil and calendrier.canaux_gratuits is not None
@@ -429,7 +467,7 @@ def prochaine_action(
     # Prochaine étape du calendrier : après la dernière étape du calendrier faite, en
     # passant, sous le seuil, celles qui ne sont jamais proposées.
     codes_calendrier = [e.code for e in calendrier.etapes]
-    faites_calendrier = [c for c, _ in faits.etapes_faites if c is not CodeEtape.RAPPEL]
+    faites_calendrier = [c for c, _ in etapes_faites if c is not CodeEtape.RAPPEL]
     rang = codes_calendrier.index(faites_calendrier[-1]) + 1 if faites_calendrier else 0
     etape: EtapeCalendrier | None = None
     for candidate in calendrier.etapes[rang:]:
@@ -453,11 +491,8 @@ def prochaine_action(
         # Rappel dû une période après la dernière étape faite, rappels compris.
         # DÉCISION PROVISOIRE : sans aucune étape faite (toutes écartées sous le seuil),
         # la période court depuis l'envoi, et pas avant l'échéance de la facture.
-        if faits.etapes_faites:
-            base = faits.etapes_faites[-1][1]
-            if declaration is not None:
-                base = max(base, declaration)
-            date_due = base + timedelta(days=etape.jour)
+        if etapes_faites:
+            date_due = etapes_faites[-1][1] + timedelta(days=etape.jour)
         else:
             date_due = max(
                 depart + timedelta(days=etape.jour),
@@ -465,11 +500,12 @@ def prochaine_action(
             )
     canaux = _canaux_autorises(etape.canaux, calendrier, restreint)
 
-    dernieres = [d for _, d in faits.etapes_faites[-1:]] + ([declaration] if declaration else [])
+    dernieres = ([d for _, d in etapes_famille[-1:]] + [d for _, d in etapes_faites[-1:]]
+                 + ([declaration] if declaration else []))
     if dernieres:
         derniere_date = max(dernieres)
         date_due = max(date_due, derniere_date + timedelta(days=calendrier.ecart_minimal_jours))
-    mises_en_demeure = [d for c, d in faits.etapes_faites if c is CodeEtape.MISE_EN_DEMEURE]
+    mises_en_demeure = [d for c, d in etapes_faites if c is CodeEtape.MISE_EN_DEMEURE]
     if mises_en_demeure:
         date_due = max(date_due, date_limite_mise_en_demeure(mises_en_demeure[-1], calendrier))
     date_due = prochain_jour_d_envoi(date_due, calendrier)

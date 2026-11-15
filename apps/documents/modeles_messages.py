@@ -16,8 +16,9 @@ Chaque application déclare ses messages dans son ``AppConfig.ready()`` :
   annulée (``transaction_annulee``) : rien n'est gardé.
 - Ce module ajoute des contrôles communs, en mots simples : accolades, variables
   inconnues ou obligatoires (avant la validation de l'application), puis des
-  avertissements (référence de paiement, mots médicaux vers une famille ou un
-  établissement, date demandée au médecin).
+  avertissements (référence de paiement, date demandée au médecin). L'alerte « mots
+  médicaux » a été retirée à la demande de l'utilisateur (décision D94 du 15/11/2026) ;
+  les messages proposés par défaut ne contiennent toujours aucune donnée clinique.
 
 Rien ici n'envoie quoi que ce soit.
 """
@@ -44,11 +45,11 @@ PUBLIC_FAMILLE = "famille"            # payeur, famille, tuteur, notaire
 PUBLIC_ETABLISSEMENT = "etablissement"
 PUBLIC_MEDECIN = "medecin"
 PUBLICS = (PUBLIC_FAMILLE, PUBLIC_ETABLISSEMENT, PUBLIC_MEDECIN)
-PUBLICS_SANS_DONNEE_CLINIQUE = (PUBLIC_FAMILLE, PUBLIC_ETABLISSEMENT)
 
-# DÉCISION PROVISOIRE : courte liste de mots qui trahissent une donnée de santé dans un
-# message à une famille ou à un établissement (brief §7 Factures, règle 3). Avertissement
-# seulement ; liste à compléter avec l'utilisatrice.
+# Courte liste de mots qui trahissent une donnée de santé. Elle ne sert plus à l'écran
+# « Messages » (alerte retirée, décision D94 du 15/11/2026) ; elle sert encore de
+# garde-fou à l'assistant de reformulation (``reformulation.py``), qui ne doit jamais
+# AJOUTER de mot médical à un texte.
 MOTS_CLINIQUES = (
     "déglutition", "dysphagie", "diagnostic", "pathologie", "fausse route",
     "fausses routes", "pneumopathie", "aphasie", "dysarthrie", "démence", "Alzheimer",
@@ -373,14 +374,6 @@ def avertissements_communs(m: ModeleMessage, valeurs: dict[str, str],
                 liste.append(f"La référence de paiement {_liste(m.variables_reference[:1])} "
                              "n'est pas dans ce texte : elle doit figurer dans chaque message "
                              "pour que le paiement se rattache à la bonne facture.")
-        if m.public in PUBLICS_SANS_DONNEE_CLINIQUE:
-            mots = mots_cliniques(texte)
-            if mots:
-                liste.append("Mot médical à éviter dans un message à "
-                             + ("une famille" if m.public == PUBLIC_FAMILLE
-                                else "un établissement")
-                             + " : " + ", ".join(f"« {mot} »" for mot in mots)
-                             + ". Aucune donnée de santé ne doit y figurer.")
         if m.controle_date_ordonnance and demande_une_date(texte):
             liste.append(AVERTISSEMENT_DATE)
         if liste:
