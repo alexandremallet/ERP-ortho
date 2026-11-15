@@ -915,6 +915,10 @@ def test_blocs_presents_assistant_allume_absents_eteint(connecte, utilisateur, t
              reverse("actes:journee"): "Photographier une page de l'agenda"}
     for url, texte in pages.items():
         assert texte not in connecte.get(url).content.decode(), url
+    # D74 : assistant allumé mais aides « à la demande » masquées (réglage par défaut).
+    essais.allumer(aides_a_la_demande=False)
+    for url, texte in pages.items():
+        assert texte not in connecte.get(url).content.decode(), url
     essais.allumer()
     for url, texte in pages.items():
         html = connecte.get(url).content.decode()

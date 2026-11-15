@@ -16,7 +16,7 @@
         <a class="bouton" href="{{ url_veille }}" rel="prev">← Jour précédent</a>
         {% if not est_aujourdhui %}<a class="bouton bouton-principal" href="{{ url_aujourdhui }}">Aujourd'hui</a>{% endif %}
         <a class="bouton" href="{{ url_lendemain }}" rel="next">Jour suivant →</a>
-        {% if assistant_agenda %}<a class="bouton bouton-agenda" href="{% url 'actes:agenda' %}">Photographier une page de l'agenda</a>{% endif %}
+        {% load assistant %}{% aides_a_la_demande as aides %}{% if assistant_agenda and aides %}<a class="bouton bouton-agenda" href="{% url 'actes:agenda' %}">Photographier une page de l'agenda</a>{% endif %}
       </nav>
     </header>
 

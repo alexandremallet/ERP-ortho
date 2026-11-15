@@ -1,7 +1,7 @@
 {% comment %}Proposition de l'assistant pour une ligne du relevé (apps/paiements/ia.py).
 Rafraîchie hors bande par la zone unique de la page ({% zone_assistant_releve %}).
 Variables : ligne, propositions, ouverte, echec, sans_resultat, rapprochable, message, suite, oob.{% endcomment %}
-{% load paiements_ecrans %}
+{% load paiements_ecrans assistant %}{% aides_a_la_demande as aides %}
 <div class="assistant-ligne" id="assistant-ligne-{{ ligne.pk }}"{% if oob %} hx-swap-oob="true"{% endif %} aria-live="polite">
   {% if message %}<p class="assistant-message">{{ message }}</p>{% endif %}
   {% for p in propositions %}
@@ -33,11 +33,11 @@ Variables : ligne, propositions, ouverte, echec, sans_resultat, rapprochable, me
     {% elif rapprochable %}
       {% if echec %}<p class="assistant-etat assistant-etat-echec">L'assistant n'a pas pu chercher : {{ echec.message_erreur|default:"échec" }}</p>
       {% elif sans_resultat %}<p class="discret">L'assistant n'a reconnu aucune facture dans ce libellé.</p>{% endif %}
-      <form method="post" action="{% url 'paiements:assistant_demander' ligne.pk %}" class="assistant-ligne-demander"
+      {% if aides %}<form method="post" action="{% url 'paiements:assistant_demander' ligne.pk %}" class="assistant-ligne-demander"
             hx-post="{% url 'paiements:assistant_demander' ligne.pk %}" hx-target="#assistant-ligne-{{ ligne.pk }}" hx-swap="outerHTML">
         {% csrf_token %}<input type="hidden" name="suite" value="{{ suite }}">
         <button type="submit" class="bouton">Demander à l'assistant</button>
-      </form>
+      </form>{% endif %}
     {% endif %}
   {% endfor %}
 </div>

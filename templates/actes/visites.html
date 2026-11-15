@@ -28,7 +28,7 @@
     <p class="aide">Une seule visite par jour et par lieu : si elle existe déjà, elle s'ouvre. L'agenda papier reste la référence, aucun planning n'est imposé.</p>
   </section>
 
-  {% if agenda.disponible %}{% include "actes/_agenda_import.html" with retour="visites" %}{% endif %}
+  {# D74 : la photo d'agenda est une aide « à la demande », masquée par défaut. #}{% load assistant %}{% aides_a_la_demande as aides %}{% if agenda.disponible and aides %}{% include "actes/_agenda_import.html" with retour="visites" %}{% endif %}
 
   <form method="get" class="filtre filtre-visites">
     <label class="libelle" for="{{ filtre.lieu.id_for_label }}">Lieu</label>{{ filtre.lieu }}
