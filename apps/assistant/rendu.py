@@ -121,6 +121,12 @@ def phrase_etat(demande: DemandeIA) -> str:
 # --- Bloc « L'assistant propose » -----------------------------------------------------------
 
 
+def acceptable_groupe(proposition: Proposition) -> bool:
+    """La proposition entre dans « Tout accepter » : ni information, ni fiche à relire, ni
+    valeur à choisir (voir services.tout_accepter)."""
+    return not (proposition.information or proposition.a_relire or proposition.choix)
+
+
 def id_bloc(objet_type: str, objet_id, competences=None) -> str:
     """Identifiant HTML du bloc d'un objet ; un bloc filtré par compétence a le sien (deux
     blocs filtrés différemment peuvent cohabiter sur une page)."""
@@ -177,7 +183,7 @@ def rendre_bloc(objet_type: str, objet_id, titre: str = TITRE_DEFAUT, *,
         "titre": titre,
         "jeton": jeton,
         "propositions": propositions,
-        "acceptables": sum(1 for p in propositions if not p.information),
+        "acceptables": sum(1 for p in propositions if acceptable_groupe(p)),
         "actions_html": _rendre_actions(actions, objet_type, objet_id, jeton=jeton, bloc=bloc,
                                         propositions=propositions) if propositions else "",
         "ouverte": ouverte,
@@ -218,8 +224,10 @@ def rendre_groupe(objet_type: str, objet_id, *, groupe=None, erreurs: dict | Non
         "id_bloc": id_groupe(objet_type, objet_id),
         "jeton": jeton_objet(objet_type, objet_id, groupe=True),
         "propositions": standard,
-        "acceptables": sum(1 for p in standard if not p.information),
-        "autres": groupe.nombre - len(standard),
+        "acceptables": sum(1 for p in standard if acceptable_groupe(p)),
+        "relectures": [] if groupe.introuvable else groupe.relectures,
+        "suite_relecture": reverse("assistant:a_verifier"),
+        "autres": groupe.autres,
         "vide": groupe.nombre == 0,
         "message": message,
     }))

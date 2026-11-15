@@ -56,6 +56,9 @@ logger = logging.getLogger("ortho.assistant")
 MESSAGE_ERREUR_INTERNE = "L'assistant n'a pas pu traiter cette demande (erreur interne)."
 MESSAGE_COMPETENCE_INCONNUE = "Cette demande n'est plus prise en charge par le logiciel."
 MESSAGE_INFORMATION = "C'est une information : touchez « Vu » quand vous l'avez lue."
+MESSAGE_RELECTURE = ("Cette fiche se relit avant d'être créée : touchez « Relire la fiche ». "
+                     "Rien n'est créé sans votre relecture.")
+MESSAGE_CHOIX = "Choisissez une des réponses proposées."
 # Jetons ajoutés quand l'utilisateur laisse l'assistant réfléchir (réglage) : le
 # raisonnement consomme des jetons avant la réponse elle-même.
 RESERVE_RAISONNEMENT = 2000
@@ -620,9 +623,14 @@ def _egales(a, b) -> bool:
     return False
 
 
-def accepter(proposition: Proposition, utilisateur, valeur=None) -> Proposition:
+def accepter(proposition: Proposition, utilisateur, valeur=None, *,
+             relue: bool = False) -> Proposition:
     """Accepte une proposition : la fonction `accepter` de la compétence applique la
     valeur, dans une transaction. `valeur` donnée et différente → statut « corrigée ».
+
+    Proposition « à relire » (`registre.Competence.relecture`) : refusée sauf `relue=True`,
+    que seul l'écran de relecture passe. Valeur à choisir (`Proposition.choix`) : `valeur`
+    doit être l'un des codes proposés (statut « acceptée »).
 
     Une ValidationError du métier remonte telle quelle ; la proposition reste alors
     « proposée ».
@@ -635,9 +643,17 @@ def accepter(proposition: Proposition, utilisateur, valeur=None) -> Proposition:
     competence = registre.competence_ou_none(proposition.demande.competence)
     if competence is None:
         raise ValidationError(MESSAGE_COMPETENCE_INCONNUE)
-    corrigee = valeur is not None and not _egales(valeur, proposition.valeur)
-    retenue = valeur if corrigee else proposition.valeur
-    statut = StatutProposition.CORRIGEE if corrigee else StatutProposition.ACCEPTEE
+    if competence.relecture is not None and not relue:
+        raise ValidationError(MESSAGE_RELECTURE)
+    choix = proposition.choix
+    if choix:
+        if not isinstance(valeur, str) or valeur not in {code for code, _ in choix}:
+            raise ValidationError(MESSAGE_CHOIX)
+        corrigee, retenue, statut = False, valeur, StatutProposition.ACCEPTEE
+    else:
+        corrigee = valeur is not None and not _egales(valeur, proposition.valeur)
+        retenue = valeur if corrigee else proposition.valeur
+        statut = StatutProposition.CORRIGEE if corrigee else StatutProposition.ACCEPTEE
     try:
         with transaction.atomic():
             n = Proposition.objects.filter(pk=proposition.pk,
@@ -665,11 +681,15 @@ def tout_accepter(objet, utilisateur, erreurs: dict | None = None, *,
     Celles que le métier refuse restent « proposées » ; leurs messages vont dans
     `erreurs` ({pk: [messages]}) si ce dictionnaire est fourni. `competences` : seulement
     celles de ces compétences (codes, ou préfixes terminés par un point). Les
-    informations (« Vu » seulement) ne sont ni acceptées ni comptées en erreur.
+    informations (« Vu » seulement), les propositions à relire (fiches lues par
+    l'assistant : jamais créées sans relecture, décision D79) et les valeurs à choisir ne
+    sont ni acceptées ni comptées en erreur : elles demandent leur propre geste.
     """
     acceptees = []
     for proposition in list(propositions_de(objet, competences=competences)
                             .filter(information=False)):
+        if proposition.a_relire or proposition.choix:
+            continue
         try:
             acceptees.append(accepter(proposition, utilisateur))
         except ValidationError as exc:

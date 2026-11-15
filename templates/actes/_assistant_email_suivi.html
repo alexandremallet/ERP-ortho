@@ -31,6 +31,9 @@
     <p class="assistant-message assistant-email-vide">L'assistant n'a trouvé aucune demande de bilan dans l'e-mail collé le {{ a.vide.cree_le|date:"d/m à H:i" }} : rien n'est proposé.</p>
   {% endif %}
 
+  {% load fiches_a_relire %}{% url 'actes:demandes' as page_demandes %}
+  {% fiches_a_relire objet_type="actes.demande" suite=page_demandes titre="Personnes lues dans les e-mails : fiches à relire" %}
+
   {% if a.cartes %}
     <h3 class="assistant-email-sous-titre">Demandes préparées par l'assistant <span class="compteur">{{ a.cartes|length }}</span></h3>
     <p class="aide">Vérifiez chaque demande : rien n'est créé tant que vous n'avez pas touché « Créer la demande ».</p>

@@ -11,6 +11,10 @@ Deux compétences, branchées sur le socle ``apps.assistant`` :
   même tâche, même rattachement d'office d'une ordonnance importée ensuite). Décision D69 :
   pas d'accès direct, une demande préparée ici est toujours « sur ordonnance » (le modèle
   Demande n'a pas d'autre base ; l'acte créé ensuite garde la base par défaut).
+  Décision D79 : un patient inconnu (demande « patient à identifier ») et la personne qui
+  écrit, inconnue, ne sont jamais créés d'office ; à la création de la demande, une fiche à
+  relire est déposée pour chacun (``apps.referentiels.fiches_proposees``), avec les
+  homonymes ; créée ou choisie, elle devient le patient ou le demandeur de la demande.
 - **Photo de l'agenda → visites** (``actes.agenda_photo``) : l'image est rangée comme
   document de l'application (``apps.documents.stockage.ranger``, type « Autre », dossier
   ``_cabinet/autre``), jamais dans ``DemandeIA.entree`` ; ``preparer`` la relit et la réduit
@@ -520,6 +524,48 @@ def _date_iso(valeur, message: str, *, naissance: bool = False) -> date:
     return jour
 
 
+EXPLICATION_FICHE_PATIENT = (
+    "Patient nommé dans l'e-mail, absent du logiciel ou à départager : la demande est créée "
+    "« patient à identifier » ; une fois la fiche créée ou choisie, elle devient le patient "
+    "de la demande.")
+EXPLICATION_FICHE_DEMANDEUR = (
+    "Personne qui a écrit l'e-mail, absente du logiciel : vérifiez sa fiche avant de la "
+    "créer ; elle sera rattachée à l'établissement et à la demande.")
+
+
+def proposer_fiches_email(proposition, valeur: dict, demande, utilisateur) -> None:
+    """Décision D79 : le patient inconnu et la personne qui écrit, inconnue, ne sont jamais
+    créés d'office ; une fiche à relire est déposée pour chacun, sur la demande de bilan
+    créée (« À vérifier », écran des demandes). Rien si la demande a déjà son patient ou
+    son demandeur, ou si le nom manque."""
+    from apps.referentiels import fiches_proposees as fiches
+
+    from .forms import TYPES_DEMANDEUR
+
+    lieu_id = demande.lieu_id
+    nom = _texte(valeur.get("patient_nom"), 120)
+    if demande.patient_id is None and nom:
+        fiches.proposer(
+            "patient", {"nom": nom, "prenom": _texte(valeur.get("patient_prenom"), 120),
+                        "date_naissance": valeur.get("patient_naissance") or ""},
+            objet=demande, cibles={"lieu": lieu_id, "demande": demande.pk}, role="patient",
+            libelle="Fiche à relire : patient", explication=EXPLICATION_FICHE_PATIENT,
+            origine=proposition.demande, utilisateur=utilisateur)
+    d_nom = _texte(valeur.get("demandeur_nom"), 120)
+    if demande.demandeur_id is None and d_nom and valeur.get("demandeur_lu"):
+        type_ = valeur.get("demandeur_type")
+        if type_ not in {v for v, _ in TYPES_DEMANDEUR}:
+            type_ = TypeContact.AUTRE
+        fiches.proposer(
+            "contact", {"type": type_, "nom": d_nom,
+                        "prenom": _texte(valeur.get("demandeur_prenom"), 120)},
+            objet=demande, cibles={"lieu": lieu_id, "demande": demande.pk,
+                                   "patient": demande.patient_id},
+            role="demandeur", libelle="Fiche à relire : personne qui a écrit",
+            explication=EXPLICATION_FICHE_DEMANDEUR, origine=proposition.demande,
+            utilisateur=utilisateur)
+
+
 def accepter_email(proposition, utilisateur, valeur) -> None:
     """Crée la demande par les services du module (patient ou demandeur nouveaux compris,
     si l'utilisateur l'a choisi en corrigeant)."""
@@ -598,6 +644,7 @@ def accepter_email(proposition, utilisateur, valeur) -> None:
                 date=jour, canal=CanalDemande.EMAIL, motif=motif, patient=patient,
                 nom_patient_libre=nom_libre, lieu=lieu, demandeur=demandeur,
                 nomenclature_prevue=nomenclature, note=note, utilisateur=utilisateur)
+            proposer_fiches_email(proposition, valeur, demande, utilisateur)
     except dem.DemandeInvalide as erreur:
         raise ValidationError(str(erreur)) from None
     # Lu par la vue (même objet Python que celui passé à services.accepter).

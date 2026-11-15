@@ -463,6 +463,54 @@ def test_patient_inconnu_demande_a_identifier(utilisateur, allume, tilleuls):  #
     assert not Patient.objects.exists()
 
 
+def test_patient_et_demandeur_inconnus_fiches_a_relire(connecte, utilisateur, allume,  # noqa: F811
+                                                       tilleuls):
+    """Décision D79 : jamais créés d'office ; une fiche à relire chacun, sur la demande."""
+    from apps.referentiels import fiches_proposees
+
+    _lire_email(utilisateur, _reponse_email([("INCONNUFICTIF", "Zoé")],
+                                            demandeur="Mme Autrefictive", fonction="IDEC"))
+    (proposition,) = _ouvertes()
+    assistant.accepter(proposition, utilisateur)
+    demande = Demande.objects.get()
+    assert demande.patient is None and demande.demandeur is None
+    assert not Patient.objects.exists() and not Contact.objects.exists()
+    fiches = {p.champ: p for p in _ouvertes(fiches_proposees.CODE)}
+    assert set(fiches) == {"fiche:patient:patient", "fiche:contact:demandeur"}
+    patient, demandeur = fiches["fiche:patient:patient"], fiches["fiche:contact:demandeur"]
+    assert (patient.objet_type, patient.objet_id) == ("actes.demande", demande.pk)
+    assert patient.valeur["valeurs"]["nom"] == "INCONNUFICTIF"
+    assert patient.valeur["cibles"] == {"lieu": tilleuls.pk, "demande": demande.pk}
+    assert demandeur.valeur["valeurs"] == {"type": "idec", "nom": "Autrefictive", "prenom": ""}
+    # Écran des demandes : les fiches à relire, avec « Relire la fiche ».
+    html = connecte.get(reverse("actes:demandes")).content.decode()
+    assert "fiches à relire" in html and html.count("Relire la fiche") == 2
+    # Le patient relu devient le patient de la demande.
+    connecte.post(reverse("referentiels:fiche_a_relire_creer", args=[patient.pk]), {
+        "fiche-nom": "Inconnufictif", "fiche-prenom": "Zoé", "fiche-lieu_de_vie": tilleuls.pk})
+    demande.refresh_from_db()
+    assert demande.patient.nom == "Inconnufictif" and demande.patient.lieu_de_vie == tilleuls
+    # La personne qui a écrit : rattachée à l'établissement et demandeur de la demande.
+    connecte.post(reverse("referentiels:fiche_a_relire_creer", args=[demandeur.pk]), {
+        "fiche-type": "idec", "fiche-nom": "Autrefictive", "fiche-prenom": "Claire"})
+    demande.refresh_from_db()
+    assert (demande.demandeur.nom, demande.demandeur.prenom) == ("Autrefictive", "Claire")
+    assert ContactLieu.objects.filter(contact=demande.demandeur, lieu=tilleuls).exists()
+    assert not _ouvertes(fiches_proposees.CODE)
+
+
+def test_patient_ou_demandeur_crees_en_corrigeant_pas_de_fiche(utilisateur, allume,  # noqa: F811
+                                                               tilleuls, idec):
+    from apps.referentiels import fiches_proposees
+
+    testard = _patient("Testard", "Hélène", tilleuls)
+    _lire_email(utilisateur, _reponse_email([("TESTARD", "Hélène")]))
+    (proposition,) = _ouvertes()
+    assistant.accepter(proposition, utilisateur)
+    assert Demande.objects.get().patient == testard
+    assert not _ouvertes(fiches_proposees.CODE)  # patient et IDEC trouvés : rien à relire
+
+
 def test_lieu_a_choisir_refuse_sans_correction(utilisateur, allume, tilleuls, clinique):  # noqa: F811
     _lire_email(utilisateur, _reponse_email([("INCONNUFICTIF", "Zoé")],
                                             etablissement="Les Tilleuls"))

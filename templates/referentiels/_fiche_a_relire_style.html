@@ -1,0 +1,29 @@
+{% comment %}Mise en page de l'écran « Relire une fiche » et de la liste des fiches à relire
+(couleurs du thème clair / sombre : variables de theme.css). Paysage : deux colonnes ;
+portrait (960 × 1440) : l'une sous l'autre, sans débordement.{% endcomment %}
+<style>
+  .relecture-fiche { display: grid; gap: var(--espace);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); align-items: start; }
+  .relecture-fiche > section { min-width: 0; margin: 0; }
+  .relecture-fiche h2 { margin-top: 0; }
+  .relecture-annonces { margin: 0 0 var(--espace); padding: 8px 12px; border-left: 6px solid var(--accent);
+    background: var(--surface); border-radius: var(--rayon); }
+  .relecture-annonces h3 { margin: 0 0 4px; font-size: 1rem; }
+  .relecture-annonces ul { margin: 0; padding-left: 20px; }
+  .relecture-ignorer { margin-top: 8px; }
+  .relecture-liste, .fiches-a-relire { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .relecture-homonyme, .fiche-a-relire { display: flex; flex-wrap: wrap; align-items: center;
+    justify-content: space-between; gap: 8px 12px; padding: 10px 12px; min-width: 0;
+    border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface); }
+  .relecture-certain { border-left: 6px solid var(--ok); }
+  .relecture-proche { border-left: 6px solid var(--attention); }
+  .relecture-homonyme-texte, .fiche-a-relire-texte { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+  .relecture-homonyme form, .fiche-a-relire form { margin: 0; }
+  .relecture-details { margin: 4px 0 0; padding-left: 18px; color: var(--texte-doux); font-size: 0.95rem; }
+  .relecture-raison { display: inline-flex; align-items: center; min-height: 28px; margin-left: 6px;
+    padding: 2px 10px; border-radius: 999px; border: 1px solid var(--attention); font-size: 0.85rem;
+    font-weight: 600; }
+  .relecture-raison-certaine { border-color: var(--ok); }
+  .fiche-a-relire-explication { display: block; color: var(--texte-doux); font-size: 0.95rem; }
+  .fiche-a-relire-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+</style>

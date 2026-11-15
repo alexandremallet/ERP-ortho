@@ -16,7 +16,7 @@
     </dd></div>
     <div><dt>Demandeur</dt><dd>
       {% if c.demandeur %}{{ c.demandeur }} <span class="discret">{{ c.demandeur.get_type_display }}</span>
-      {% elif v.demandeur_lu %}{{ v.demandeur_lu }}{% if v.demandeur_fonction %} ({{ v.demandeur_fonction }}){% endif %} <span class="discret">— pas dans le logiciel : noté sur la demande</span>
+      {% elif v.demandeur_lu %}{{ v.demandeur_lu }}{% if v.demandeur_fonction %} ({{ v.demandeur_fonction }}){% endif %} <span class="discret">— pas dans le logiciel : noté sur la demande, sa fiche vous sera proposée à relire</span>
       {% else %}<span class="discret">—</span>{% endif %}
     </dd></div>
     <div><dt>Motif</dt><dd>{{ v.motif|default:"—" }}</dd></div>
@@ -26,6 +26,7 @@
   </dl>
   {% if v.passage %}<p class="assistant-explication assistant-passage">Dans l'e-mail : « {{ v.passage }} »</p>{% endif %}
   {% if c.doublon %}<p class="rappel assistant-doublon">Une demande est déjà ouverte pour ce patient depuis le {{ c.doublon.date|date:"d/m/Y" }} (<a href="{% url 'actes:demande' c.doublon.pk %}">l'ouvrir</a>). Vous pouvez quand même créer celle-ci.</p>{% endif %}
+  {% if not c.patient %}<p class="aide">La demande sera créée « patient à identifier » ; la fiche du patient vous sera ensuite proposée à relire, avec les homonymes déjà dans le logiciel.</p>{% endif %}
   {% if v.ordonnance_jointe == "oui" %}<p class="aide">L'e-mail annonce une ordonnance jointe : vous pourrez la déposer sur la demande juste après.</p>{% endif %}
   {% if c.erreurs %}<ul class="erreurs">{% for e in c.erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
   <div class="assistant-ligne-boutons">

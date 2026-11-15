@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% comment %}
+  Relire une fiche lue par l'assistant (décision D79). Contexte : fiche (FicheARelire), p
+  (proposition), form, erreurs, homonymes, certains, annonces, suite, ouverte.
+  Paysage : formulaire à gauche, homonymes à droite ; portrait : l'un sous l'autre.
+{% endcomment %}
+{% load dossiers %}
+{% block titre %}Relire une fiche{% endblock %}
+{% block contenu %}
+  {% include "referentiels/_fiche_a_relire_style.html" %}
+  <h1>Relire la fiche : {{ fiche.genre.libelle }}</h1>
+  <p class="aide">L'assistant a lu {% if fiche.genre.code == "patient" %}ce patient{% else %}cette personne{% endif %}, absent{% if fiche.genre.code != "patient" %}e{% endif %} du logiciel. Vérifiez ce qu'il a lu, corrigez si besoin, puis créez la fiche. Si la personne est déjà dans le logiciel, touchez « C'est cette personne » : aucune fiche en double ne sera créée.</p>
+  {% if p.explication %}<p class="bandeau">{{ p.explication }}</p>{% endif %}
+  {% if erreurs %}<ul class="erreurs" role="alert">{% for e in erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+
+  {% if not ouverte %}
+    <p class="bandeau">Cette fiche a déjà été traitée ({{ p.get_statut_display|lower }}).</p>
+    <p><a class="bouton" href="{{ suite }}">Revenir</a></p>
+  {% else %}
+  <div class="relecture-fiche">
+    <section class="groupe-champs relecture-formulaire" aria-labelledby="relecture-titre-form">
+      <h2 id="relecture-titre-form">Ce que l'assistant a lu</h2>
+      <form method="post" action="{% url 'referentiels:fiche_a_relire_creer' p.pk %}" id="form-relecture">
+        {% csrf_token %}
+        <input type="hidden" name="suite" value="{{ suite }}">
+        {% include "socle/_formulaire.html" %}
+        {% if annonces %}
+          <div class="relecture-annonces">
+            <h3>Une fois créée, la fiche sera rattachée :</h3>
+            <ul>{% for a in annonces %}<li>{{ a }}</li>{% endfor %}</ul>
+          </div>
+        {% endif %}
+        <div class="assistant-ligne-boutons">
+          <button type="submit" class="bouton bouton-principal bouton-grand">Créer la fiche</button>
+        </div>
+      </form>
+      <form method="post" action="{% url 'referentiels:fiche_a_relire_ignorer' p.pk %}" class="relecture-ignorer">
+        {% csrf_token %}
+        <input type="hidden" name="suite" value="{{ suite }}">
+        <button type="submit" class="bouton bouton-grand">Ignorer (ne rien créer)</button>
+      </form>
+    </section>
+
+    <section class="groupe-champs relecture-homonymes" aria-labelledby="relecture-titre-homonymes">
+      <h2 id="relecture-titre-homonymes">Déjà dans le logiciel ?</h2>
+      {% if homonymes %}
+        <p class="aide">{% if certains %}Au moins une fiche correspond à coup sûr : vérifiez-la d'abord.{% else %}Fiches qui portent le même nom. Si l'une d'elles est la bonne personne, choisissez-la.{% endif %}</p>
+        <ul class="relecture-liste">
+          {% for h in homonymes %}
+            <li class="relecture-homonyme{% if h.certain %} relecture-certain{% elif h.proche %} relecture-proche{% endif %}">
+              <div class="relecture-homonyme-texte">
+                <strong><a href="{{ h.objet|fiche }}" target="_blank" rel="noopener">{{ h.titre }}</a></strong>
+                {% if h.raison %}<span class="relecture-raison{% if h.certain %} relecture-raison-certaine{% endif %}">{{ h.raison }}</span>{% endif %}
+                {% if h.details %}<ul class="relecture-details">{% for d in h.details %}<li>{{ d }}</li>{% endfor %}</ul>{% endif %}
+              </div>
+              <form method="post" action="{% url 'referentiels:fiche_a_relire_reprendre' p.pk %}">
+                {% csrf_token %}
+                <input type="hidden" name="suite" value="{{ suite }}">
+                <input type="hidden" name="existant" value="{{ h.objet.pk }}">
+                <button type="submit" class="bouton{% if h.certain %} bouton-principal{% endif %} bouton-grand">C'est cette personne</button>
+              </form>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="vide">Aucune fiche de ce nom dans le logiciel.</p>
+      {% endif %}
+    </section>
+  </div>
+  {% endif %}
+{% endblock %}

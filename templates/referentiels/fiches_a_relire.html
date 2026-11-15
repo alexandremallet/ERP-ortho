@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block titre %}Fiches à relire{% endblock %}
+{% block contenu %}
+  <h1>Fiches à relire</h1>
+  {% if propositions %}
+    {% url 'referentiels:fiches_a_relire' as ici %}
+    {% include "referentiels/_fiches_a_relire.html" with titre="Lues par l'assistant" suite=ici %}
+  {% else %}
+    <p class="vide">Aucune fiche à relire : l'assistant n'a lu personne d'inconnu.</p>
+  {% endif %}
+{% endblock %}

@@ -29,6 +29,12 @@ rafraîchissement automatique : une correction en cours de frappe n'est jamais e
           </form>
         {% endif %}
       {% endif %}
+      {% if relectures %}
+        <p class="aide">Fiches lues par l'assistant : rien n'est créé avant votre relecture.</p>
+        <ul class="assistant-propositions">
+          {% for p in relectures %}{% include "assistant/_proposition.html" %}{% endfor %}
+        </ul>
+      {% endif %}
       {% if autres %}
         <p class="aide a-verifier-autres">{% if propositions %}{{ autres }} autre{{ autres|pluralize }} proposition{{ autres|pluralize }} se vérifi{{ autres|pluralize:"e,ent" }}{% else %}{{ autres|pluralize:"Cette,Ces" }} proposition{{ autres|pluralize }} se vérifi{{ autres|pluralize:"e,ent" }}{% endif %} sur l'écran de l'élément{% if g.url %} : touchez « Ouvrir »{% endif %}.</p>
       {% endif %}

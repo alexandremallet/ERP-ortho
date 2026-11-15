@@ -4,11 +4,19 @@ Aucune URL de suppression : on archive, on ne supprime jamais (brief §3).
 """
 from django.urls import path
 
-from . import views
+from . import views, vues_fiches
 
 app_name = "referentiels"
 
 urlpatterns = [
+    # Fiches lues par l'assistant, créées seulement après relecture (décision D79).
+    path("fiches-a-relire/", vues_fiches.liste, name="fiches_a_relire"),
+    path("fiches-a-relire/<int:pk>/", vues_fiches.fiche_a_relire, name="fiche_a_relire"),
+    path("fiches-a-relire/<int:pk>/creer/", vues_fiches.creer, name="fiche_a_relire_creer"),
+    path("fiches-a-relire/<int:pk>/reprendre/", vues_fiches.reprendre,
+         name="fiche_a_relire_reprendre"),
+    path("fiches-a-relire/<int:pk>/ignorer/", vues_fiches.ignorer,
+         name="fiche_a_relire_ignorer"),
     path("arbre/", views.arbre, name="arbre"),
     path("lieux/nouveau/", views.creer_lieu, name="creer_lieu"),
     path("lieux/<int:pk>/", views.lieu, name="lieu"),

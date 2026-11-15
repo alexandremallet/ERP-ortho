@@ -51,13 +51,22 @@ class Groupe:
 
     @property
     def standard(self) -> list[Proposition]:
-        """Propositions affichées et acceptées par la présentation du socle."""
-        return [p for p in self.propositions if registre.est_standard(p.demande.competence)]
+        """Propositions affichées et acceptées par la présentation du socle (hors fiches à
+        relire, listées à part)."""
+        return [p for p in self.propositions if registre.est_standard(p.demande.competence)
+                and not registre.est_a_relire(p.demande.competence)]
+
+    @property
+    def relectures(self) -> list[Proposition]:
+        """Fiches à relire (décision D79) : affichées avec « Relire la fiche » et
+        « Ignorer », jamais acceptées d'un geste groupé."""
+        return [p for p in self.propositions if registre.est_a_relire(p.demande.competence)]
 
     @property
     def autres(self) -> int:
-        """Propositions qui se vérifient sur l'écran de l'application (« propre »)."""
-        return self.nombre - len(self.standard)
+        """Propositions qui se vérifient sur l'écran de l'application (« propre »), hors
+        fiches à relire (listées à part)."""
+        return self.nombre - len(self.standard) - len(self.relectures)
 
 
 # --- Comptes (requêtes légères) ------------------------------------------------------------
@@ -212,7 +221,8 @@ def codes_standard(objet_type: str, objet_id) -> list[str]:
     l'écran « À vérifier » n'accepte que celles-là)."""
     codes = (_ouvertes().filter(objet_type=objet_type, objet_id=objet_id)
              .values_list("demande__competence", flat=True).distinct())
-    return sorted(c for c in set(codes) if registre.est_standard(c))
+    return sorted(c for c in set(codes) if registre.est_standard(c)
+                  and not registre.est_a_relire(c))
 
 
 # --- File de l'assistant -------------------------------------------------------------------------

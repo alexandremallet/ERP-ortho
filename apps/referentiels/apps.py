@@ -73,3 +73,8 @@ class ReferentielsConfig(AppConfig):
         from .ia import COMPETENCE
 
         enregistrer(COMPETENCE)
+
+        # Fiches lues par l'assistant, créées seulement après relecture (décision D79).
+        from .fiches_proposees import COMPETENCE as COMPETENCE_FICHES
+
+        enregistrer(COMPETENCE_FICHES)

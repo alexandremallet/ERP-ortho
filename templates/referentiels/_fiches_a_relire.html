@@ -1,0 +1,25 @@
+{% comment %}
+  Fiches lues par l'assistant en attente de relecture (décision D79). Contexte :
+  propositions (fiches ouvertes), suite (adresse de retour après la relecture, facultative),
+  titre (facultatif). Rien n'est rendu sans fiche. Chaque fiche : « Relire la fiche ».
+{% endcomment %}
+{% if propositions %}
+  {% include "referentiels/_fiche_a_relire_style.html" %}
+  <section class="fiches-a-relire-bloc" id="fiches-a-relire" aria-labelledby="fiches-a-relire-titre">
+    <h3 id="fiches-a-relire-titre">{{ titre|default:"Fiches à relire" }} <span class="compteur">{{ propositions|length }}</span></h3>
+    <p class="aide">L'assistant a lu ces personnes, absentes du logiciel. Rien n'est créé avant votre relecture.</p>
+    <ul class="fiches-a-relire">
+      {% for p in propositions %}
+        <li class="fiche-a-relire">
+          <div class="fiche-a-relire-texte">
+            <strong>{{ p.libelle }} — {{ p.valeur_affichee }}</strong>
+            {% if p.explication %}<span class="fiche-a-relire-explication">{{ p.explication }}</span>{% endif %}
+          </div>
+          <div class="fiche-a-relire-actions">
+            <a class="bouton bouton-principal" href="{% url 'referentiels:fiche_a_relire' p.pk %}{% if suite %}?suite={{ suite|urlencode }}{% endif %}">Relire la fiche</a>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endif %}

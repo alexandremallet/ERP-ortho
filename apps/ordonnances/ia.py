@@ -13,6 +13,12 @@ l'utilisateur vérifie et accepte. Règles tenues ici :
 - ``accepter`` applique par les services des ordonnances (les mêmes que les cases de
   l'écran) et de l'édition des contacts. L'assistant ne lance JAMAIS le contrôle
   lui-même, ne modifie jamais le fichier de l'ordonnance et ne la déplace jamais ;
+- médecin absent du logiciel, ou plusieurs fiches possibles (décision D79) : ``apres``
+  dépose une fiche à relire (``apps.referentiels.fiches_proposees``), jamais une création
+  directe ; créée ou choisie, elle devient le prescripteur de l'ordonnance ;
+- zone ALD d'une ordonnance sans partie ni mention ALD (décision D80, qui prime sur la
+  règle 3 du brief §7) : reprise de la fiche du patient, sinon choix de l'utilisateur
+  (ALD, Hors ALD, Inconnu) — voir ``_propositions_zone`` ;
 - journal et journaux techniques : identifiants et noms de champ seulement, jamais le
   texte lu ni un nom.
 """
@@ -410,17 +416,8 @@ def _propositions_medecin(ordonnance: Ordonnance, donnees: dict) -> list:
                 explication=_tronque(f"lu : {lu} ({raison})", 300)))
             if rpps and not contact.rpps:
                 projets.append(_projet_rpps(contact, rpps))
-        elif len(trouves) > 1:
-            projets.append(_info("medecin", "À vérifier : prescripteur",
-                                 _tronque(f"Plusieurs fiches de médecin correspondent à {lu} : "
-                                          "choisissez la bonne dans la liste « Prescripteur ».",
-                                          480)))
-        elif nom:
-            projets.append(ProjetProposition(
-                champ=CHAMP_CREER_MEDECIN, libelle=LIBELLES["prescripteur"],
-                valeur={"nom": nom, "prenom": prenom, "rpps": rpps or ""},
-                valeur_affichee=_tronque(f"Créer la fiche du {lu} et la rattacher", 480),
-                explication="Aucune fiche de médecin ne correspond au nom lu."))
+        # Aucune fiche, ou plusieurs : décision D79, une fiche à relire (avec les
+        # homonymes) est déposée par `apres` — `interpreter` n'écrit jamais.
         return projets
     meme = _meme_medecin(actuel, nom, prenom, rpps)
     if meme is False:
@@ -430,6 +427,58 @@ def _propositions_medecin(ordonnance: Ordonnance, donnees: dict) -> list:
     elif meme and rpps and not actuel.rpps:
         projets.append(_projet_rpps(actuel, rpps))
     return projets
+
+
+ROLE_FICHE_MEDECIN = "prescripteur"
+EXPLICATION_FICHE_INCONNU = ("Médecin lu sur l'ordonnance, absent du logiciel : vérifiez sa "
+                             "fiche avant de la créer.")
+EXPLICATION_FICHE_PLUSIEURS = ("Plusieurs fiches de médecin portent ce nom : choisissez la "
+                               "bonne, ou créez la fiche si aucune ne convient.")
+
+
+def medecin_a_relire(ordonnance: Ordonnance, donnees: dict) -> tuple[dict, str] | None:
+    """Décision D79 : (valeurs lues, explication) quand le médecin lu n'a pas de fiche, ou
+    en a plusieurs possibles, et que l'ordonnance n'a pas encore de prescripteur ; None
+    sinon (fiche unique trouvée : proposée par `interpreter`). Lecture seule."""
+    if ordonnance.prescripteur_id is not None or donnees.get("lisible") is False:
+        return None
+    nom, prenom = separer_nom(donnees.get("medecin_nom"), donnees.get("medecin_prenom"),
+                              prenom_d_abord=True)
+    if not nom:
+        return None
+    rpps = lire_rpps(donnees.get("rpps"))
+    trouves, _ = medecins_correspondants(nom, prenom, rpps)
+    if len(trouves) == 1:
+        return None
+    valeurs = {"type": "medecin", "nom": nom, "prenom": prenom, "rpps": rpps or ""}
+    return valeurs, (EXPLICATION_FICHE_PLUSIEURS if trouves else EXPLICATION_FICHE_INCONNU)
+
+
+def apres(demande: DemandeIA) -> None:
+    """Après la lecture (contexte qui peut écrire) : la fiche du médecin inconnu est
+    déposée « à relire » (décision D79), rattachée ensuite à l'ordonnance (prescripteur), au
+    patient et à son établissement. Une fiche devenue inutile (médecin trouvé, prescripteur
+    choisi) est retirée."""
+    from apps.referentiels import fiches_proposees as fiches
+
+    ordonnance = demande.objet()
+    donnees = (demande.resultat or {}).get("donnees") if isinstance(demande.resultat, dict) \
+        else None
+    if not isinstance(ordonnance, Ordonnance) or not isinstance(donnees, dict):
+        return
+    ordonnance = Ordonnance.objects.select_related("patient").get(pk=ordonnance.pk)
+    trouve = medecin_a_relire(ordonnance, donnees)
+    if trouve is None:
+        fiches.retirer(ordonnance, ROLE_FICHE_MEDECIN)
+        return
+    valeurs, explication = trouve
+    patient = ordonnance.patient
+    fiches.proposer(
+        "contact", valeurs, objet=ordonnance,
+        cibles={"ordonnance": ordonnance.pk, "patient": patient.pk,
+                "lieu": patient.lieu_de_vie_id},
+        role=ROLE_FICHE_MEDECIN, libelle="Fiche à relire : médecin prescripteur",
+        explication=explication, origine=demande)
 
 
 def _projet_rpps(contact, rpps: str) -> ProjetProposition:
@@ -528,6 +577,51 @@ def _propositions_libelle(ordonnance: Ordonnance, texte: str) -> list:
     return projets
 
 
+# Zone ALD d'une ordonnance sans partie ALD ni mention ALD (décision D80, 15/11/2026) :
+# « Il doit vérifier dans la base si le patient est en ALD ; si concordance on met ALD ou
+# Hors ALD (jamais sans mention) ; si pas d'infos dans la base ni ordonnance, on demande à
+# l'utilisateur de choisir : ALD, hors ALD ou inconnu. » D80 PRIME sur la règle 3 du
+# contrôle des ordonnances du brief (§7 : « sinon hors ALD ») : on ne propose plus « Hors
+# ALD » d'office. `regles/ordonnances.py` n'est pas modifié : il reçoit la zone retenue.
+CHOIX_ZONE = (("ald", "ALD"), ("hors_ald", "Hors ALD"), ("inconnu", "Inconnu"))
+VALEUR_INCONNU = "inconnu"
+
+
+def _propositions_zone(ordonnance: Ordonnance, zone_lue) -> list:
+    from apps.referentiels.models import ALD
+
+    projets: list[ProjetProposition] = []
+    if zone_lue in ("ald", "hors_ald"):
+        zone = ZoneALD.ALD if zone_lue == "ald" else ZoneALD.HORS_ALD
+        raison = ("prescription dans la partie ALD (en haut) ou mention ALD."
+                  if zone_lue == "ald" else "prescription dans la partie basse, hors ALD.")
+        _proposer_case(projets, "zone_ald", zone.value, ordonnance.zone_ald,
+                       AFFICHAGE_ZONE[zone], raison,
+                       AFFICHAGE_ZONE.get(ordonnance.zone_ald, ""))
+        return projets
+    if zone_lue != "pas_de_zone":
+        return projets  # « incertain » : rien
+    ald_patient = ordonnance.patient.ald if ordonnance.patient_id else None
+    if ald_patient in (ALD.OUI, ALD.NON):
+        zone = ZoneALD.ALD if ald_patient == ALD.OUI else ZoneALD.HORS_ALD
+        raison = (f"ordonnance sans partie ALD ni mention ALD : d'après la fiche du patient "
+                  f"(ALD : {'oui' if ald_patient == ALD.OUI else 'non'}).")
+        _proposer_case(projets, "zone_ald", zone.value, ordonnance.zone_ald,
+                       "ALD" if zone == ZoneALD.ALD else "Hors ALD", raison,
+                       AFFICHAGE_ZONE.get(ordonnance.zone_ald, ""))
+        return projets
+    if ordonnance.zone_ald:
+        return projets  # déjà choisie : rien à demander
+    projets.append(ProjetProposition(
+        champ="zone_ald", libelle=LIBELLES["zone_ald"],
+        valeur={"choix": [list(c) for c in CHOIX_ZONE]},
+        valeur_affichee="À choisir : ALD, Hors ALD ou Inconnu",
+        explication=("L'ordonnance ne porte ni partie ALD ni mention ALD, et la fiche du "
+                     "patient ne dit pas s'il est en ALD. Choisissez. « Inconnu » : la "
+                     "question sera posée au médecin dans le courrier.")))
+    return projets
+
+
 def interpreter(demande: DemandeIA, reponse) -> list[ProjetProposition]:
     """Propositions pour ce qui diffère de ce qui est déjà saisi. N'écrit rien."""
     donnees = reponse.donnees if isinstance(reponse.donnees, dict) else None
@@ -570,16 +664,7 @@ def interpreter(demande: DemandeIA, reponse) -> list[ProjetProposition]:
     texte = _nettoyer(donnees.get("texte_prescription"))
     projets += _propositions_libelle(ordonnance, texte)
 
-    zone_lue = donnees.get("zone_ald")
-    zone = {"ald": ZoneALD.ALD, "hors_ald": ZoneALD.HORS_ALD,
-            "pas_de_zone": ZoneALD.HORS_ALD}.get(zone_lue)  # « incertain » : rien
-    if zone is not None:
-        raison = {"ald": "prescription dans la partie ALD (en haut) ou mention ALD.",
-                  "hors_ald": "prescription dans la partie basse, hors ALD.",
-                  "pas_de_zone": "ordonnance sans partie ALD ni mention ALD."}[zone_lue]
-        _proposer_case(projets, "zone_ald", zone.value, ordonnance.zone_ald,
-                       AFFICHAGE_ZONE[zone], raison,
-                       AFFICHAGE_ZONE.get(ordonnance.zone_ald, ""))
+    projets += _propositions_zone(ordonnance, donnees.get("zone_ald"))
 
     domicile = donnees.get("mention_a_domicile")
     if isinstance(domicile, bool):
@@ -627,7 +712,25 @@ def _zone(valeur) -> str:
         return ZoneALD.ALD
     if texte in ("hors_ald", "horsald"):
         return ZoneALD.HORS_ALD
+    if texte == VALEUR_INCONNU:
+        return _zone_inconnue()
     raise ValidationError("Répondez « Partie ALD » ou « Hors ALD ».")
+
+
+def _zone_inconnue() -> str:
+    """« Inconnu » (décision D80) : rien ne dit si le soin est en rapport avec une ALD.
+    # DÉCISION PROVISOIRE : la case reçoit « Hors ALD » — ce que porte l'ordonnance, sans
+    partie ni mention ALD — et la fiche du patient reste « ALD inconnue » : le contrôle pose
+    alors la question ALD au médecin dans le courrier (tableau de concordance du §7), comme
+    quand la précision manque. Le modèle Ordonnance n'a pas de valeur « inconnue » pour la
+    zone. Si le réglage « ALD inconnue sur la fiche : reprendre ce que dit l'ordonnance »
+    est actif, la question ne serait pas posée : « Inconnu » est alors refusé."""
+    from .models import ParametresOrdonnances
+
+    if ParametresOrdonnances.charger().ald_inconnue_suit_ordonnance:
+        raise ValidationError("Le réglage « ALD inconnue : reprendre ce que dit l'ordonnance » "
+                              "est actif : choisissez « ALD » ou « Hors ALD ».")
+    return ZoneALD.HORS_ALD
 
 
 def _medecin_actif(pk):
@@ -667,50 +770,6 @@ def _fixer_rpps(contact, rpps, utilisateur) -> None:
                source="assistant")
 
 
-def _valeurs_medecin(valeur) -> tuple[str, str, str]:
-    """(nom, prénom, RPPS) de la proposition, ou de la correction tapée par l'utilisateur
-    (« Prénom NOM 12345678901 »)."""
-    if isinstance(valeur, dict):
-        return (_nettoyer(valeur.get("nom")), _nettoyer(valeur.get("prenom")),
-                lire_rpps(str(valeur.get("rpps") or "")) or "")
-    texte = _nettoyer(valeur if isinstance(valeur, str) else "")
-    rpps = ""
-    trouve = re.search(r"\d[\d ]{9,}\d", texte)
-    if trouve and lire_rpps(trouve[0]):
-        rpps = lire_rpps(trouve[0])
-        texte = _nettoyer(texte.replace(trouve[0], " ").replace("RPPS", " ").strip("() "))
-    nom, prenom = separer_nom(texte, "", prenom_d_abord=True)
-    return nom, prenom, rpps
-
-
-def _creer_medecin(valeur, utilisateur):
-    """Fiche du médecin lu, créée par le formulaire de création rapide des contacts. Si
-    une fiche active correspond déjà (même RPPS, ou mêmes nom et prénom), elle est reprise
-    au lieu d'en créer une seconde."""
-    from apps.referentiels.forms import CreationContactForm, doublons_probables
-    from apps.referentiels.models import TypeContact
-
-    nom, prenom, rpps = _valeurs_medecin(valeur)
-    if not nom:
-        raise ValidationError("Indiquez au moins le nom du médecin (exemple : « Alexis "
-                              "EXEMPLE 10101234567 »).")
-    trouves, _ = medecins_correspondants(nom, prenom, rpps or None)
-    if len(trouves) == 1:
-        return trouves[0]
-    form = CreationContactForm(data={"nom": nom, "prenom": prenom,
-                                     "type": TypeContact.MEDECIN})
-    if not form.is_valid():
-        raise ValidationError([m for liste in form.errors.values() for m in liste])
-    form.instance.rpps = rpps  # déjà vérifié : 11 chiffres ou vide
-    doublons = [d for d in doublons_probables(form.instance) if d.archive_le is None]
-    if len(doublons) == 1 and not (rpps and doublons[0].rpps and doublons[0].rpps != rpps):
-        return doublons[0]
-    contact = form.save()
-    tracer("creation", contact, utilisateur=utilisateur, doublon_signale=bool(doublons),
-           source="assistant")
-    return contact
-
-
 def accepter(proposition: Proposition, utilisateur, valeur) -> None:
     """Applique une proposition acceptée par les services des ordonnances (les mêmes que
     les cases de l'écran : journal, invitation à recontrôler). Ne lance jamais le
@@ -740,8 +799,10 @@ def accepter(proposition: Proposition, utilisateur, valeur) -> None:
     elif champ == "prescripteur":
         services.enregistrer_case(ordonnance, champ, _medecin_actif(valeur), utilisateur)
     elif champ == CHAMP_CREER_MEDECIN:
-        contact = _creer_medecin(valeur, utilisateur)
-        services.enregistrer_case(ordonnance, "prescripteur", contact, utilisateur)
+        # Proposition d'avant la décision D79 (création directe) : plus jamais acceptée.
+        raise ValidationError("Cette proposition date d'avant la relecture des fiches : "
+                              "touchez « Relire avec l'assistant » pour obtenir la fiche à "
+                              "relire du médecin.")
     elif champ.startswith(PREFIXE_RPPS):
         contact = _medecin_actif(champ.removeprefix(PREFIXE_RPPS))
         _fixer_rpps(contact, valeur, utilisateur)
@@ -796,8 +857,11 @@ def exemple(demande: DemandeIA) -> dict:
 
 
 def propositions_acceptables(ordonnance: Ordonnance) -> list[Proposition]:
-    """Propositions ouvertes qui s'enregistrent (sans les informations à vérifier)."""
-    return [p for p in assistant.propositions_de(ordonnance) if not p.champ.startswith(INFO)]
+    """Propositions ouvertes de la lecture qui s'enregistrent d'un geste groupé : ni les
+    informations à vérifier, ni les valeurs à choisir (zone ALD, décision D80), ni les
+    fiches à relire (décision D79 : jamais créées sans relecture)."""
+    return [p for p in assistant.propositions_de(ordonnance, competences=CODE)
+            if not p.champ.startswith(INFO) and not p.choix]
 
 
 @dataclass(frozen=True)
@@ -810,7 +874,7 @@ class ResultatToutAccepter:
 def tout_accepter(ordonnance: Ordonnance, utilisateur) -> ResultatToutAccepter:
     """Accepte, une à une et dans l'ordre de l'écran, les propositions qui s'enregistrent.
     S'arrête à la première refusée (rend laquelle et pourquoi). Les informations à
-    vérifier restent affichées."""
+    vérifier, les valeurs à choisir et les fiches à relire restent affichées."""
     acceptees = 0
     for proposition in propositions_acceptables(ordonnance):
         try:
@@ -857,7 +921,8 @@ def url_ordonnance(ordonnance) -> str:
 COMPETENCE = Competence(
     code=CODE, libelle=LIBELLE, preparer=preparer, interpreter=interpreter,
     accepter=accepter, exemple=exemple, titre_objet=titre_ordonnance,
-    url_objet=url_ordonnance, presentation="propre",
+    url_objet=url_ordonnance, presentation="propre", apres=apres,
     description="Lit la photo de l'ordonnance et propose de remplir son contrôle : date, "
                 "signature, mention « à domicile », partie ALD, prescripteur. Vous "
-                "vérifiez à côté de l'image, puis vous lancez le contrôle.")
+                "vérifiez à côté de l'image, puis vous lancez le contrôle. Un médecin "
+                "absent du logiciel devient une fiche à relire.")

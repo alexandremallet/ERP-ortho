@@ -2,8 +2,48 @@
 Variables : p (proposition), id_bloc (cible des gestes), jeton (jeton signé du bloc).
 La correction avant acceptation prend la forme de la valeur proposée : date, oui/non, texte
 court ou long ; une valeur composée (liste, choix multiples) ne se corrige pas ici.
-Une information (p.information) ne se marque que « Vu ».{% endcomment %}
-{% if p.information %}
+Une information (p.information) ne se marque que « Vu ». Une fiche à relire (p.a_relire,
+décision D79) mène à son écran de relecture (suite_relecture : adresse de retour) ; une
+valeur à choisir (p.choix) donne un bouton par réponse, rien n'est pré-coché.{% endcomment %}
+{% if p.a_relire %}
+<li class="assistant-proposition assistant-a-relire" id="assistant-proposition-{{ p.pk }}">
+  <div class="assistant-proposition-texte">
+    <span class="assistant-libelle">{{ p.libelle }}</span>
+    {% if p.valeur_affichee %}<strong class="assistant-valeur">{{ p.valeur_affichee }}</strong>{% endif %}
+    {% if p.explication %}<span class="assistant-explication">{{ p.explication }}</span>{% endif %}
+    {% if p.erreurs %}<ul class="erreurs">{% for e in p.erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+  <div class="assistant-ligne-boutons">
+    {% if p.url_relecture %}<a class="bouton bouton-principal" href="{{ p.url_relecture }}{% if suite_relecture %}?suite={{ suite_relecture|urlencode }}{% endif %}">Relire la fiche</a>{% endif %}
+    <form hx-post="{% url 'assistant:ignorer' p.pk %}" hx-target="#{{ id_bloc }}" hx-swap="outerHTML">
+      <input type="hidden" name="jeton" value="{{ jeton }}">
+      <button type="submit" class="bouton">Ignorer</button>
+    </form>
+  </div>
+</li>
+{% elif p.choix %}
+<li class="assistant-proposition assistant-a-choisir" id="assistant-proposition-{{ p.pk }}">
+  <div class="assistant-proposition-texte">
+    <span class="assistant-libelle">{{ p.libelle }}</span>
+    {% if p.valeur_affichee %}<strong class="assistant-valeur">{{ p.valeur_affichee }}</strong>{% endif %}
+    {% if p.explication %}<span class="assistant-explication">{{ p.explication }}</span>{% endif %}
+    {% if p.erreurs %}<ul class="erreurs">{% for e in p.erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+  <div class="assistant-ligne-boutons" role="group" aria-label="{{ p.libelle }} : choisissez">
+    {% for code, libelle in p.choix %}
+      <form hx-post="{% url 'assistant:accepter' p.pk %}" hx-target="#{{ id_bloc }}" hx-swap="outerHTML">
+        <input type="hidden" name="jeton" value="{{ jeton }}">
+        <input type="hidden" name="valeur" value="{{ code }}">
+        <button type="submit" class="bouton bouton-principal">{{ libelle }}</button>
+      </form>
+    {% endfor %}
+    <form hx-post="{% url 'assistant:ignorer' p.pk %}" hx-target="#{{ id_bloc }}" hx-swap="outerHTML">
+      <input type="hidden" name="jeton" value="{{ jeton }}">
+      <button type="submit" class="bouton">Ignorer</button>
+    </form>
+  </div>
+</li>
+{% elif p.information %}
 <li class="assistant-proposition assistant-information" id="assistant-proposition-{{ p.pk }}">
   <div class="assistant-proposition-texte">
     <span class="assistant-libelle"><span class="assistant-signe" aria-hidden="true">!</span>{{ p.libelle }}</span>

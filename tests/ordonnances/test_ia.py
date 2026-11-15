@@ -14,12 +14,12 @@ from apps.assistant import services as assistant
 from apps.assistant.models import DemandeIA, ParametresIA, Proposition
 from apps.ordonnances import demandes, ia, services
 from apps.ordonnances.models import ModeLibelle, Ordonnance, ParametresOrdonnances, Verdict
-from apps.referentiels.models import Contact, TypeContact
+from apps.referentiels.models import ALD, Contact, Patient, TypeContact
 from apps.socle.models import Journal
 from connecteurs.ia import ImageIA, ReponseIA
 from tests.socle.conftest import connecte, utilisateur  # noqa: F401  (fixtures de session)
 
-from .conftest import IMAGE
+from .conftest import IMAGE, renseigner
 
 pytestmark = pytest.mark.django_db
 
@@ -278,7 +278,7 @@ def test_case_vide_proposee_sans_dire_autre_chose(ordonnance):
 
 
 @pytest.mark.parametrize("zone,attendu", [
-    ("ald", "ald"), ("hors_ald", "hors_ald"), ("pas_de_zone", "hors_ald"), ("incertain", None),
+    ("ald", "ald"), ("hors_ald", "hors_ald"), ("incertain", None),
 ])
 def test_zone_ald(ordonnance, zone, attendu):
     projets = interpreter(ordonnance, zone_ald=zone)
@@ -286,6 +286,76 @@ def test_zone_ald(ordonnance, zone, attendu):
         assert "zone_ald" not in projets
     else:
         assert projets["zone_ald"].valeur == attendu
+
+
+# Décision D80 : ordonnance sans partie ni mention ALD → fiche du patient, sinon choix.
+@pytest.mark.parametrize("ald,attendu,affiche", [
+    (ALD.OUI, "ald", "ALD"), (ALD.NON, "hors_ald", "Hors ALD"),
+])
+def test_sans_zone_la_fiche_du_patient_decide(ordonnance, patient, ald, attendu, affiche):
+    Patient.objects.filter(pk=patient.pk).update(ald=ald)
+    p = interpreter(ordonnance, zone_ald="pas_de_zone")["zone_ald"]
+    assert p.valeur == attendu and p.valeur_affichee == affiche
+    assert "d'après la fiche du patient" in p.explication
+
+
+def test_sans_zone_ni_information_l_utilisateur_choisit(allume, ordonnance, patient,
+                                                        utilisateur):  # noqa: F811
+    Patient.objects.filter(pk=patient.pk).update(ald=ALD.INCONNUE)
+    p = interpreter(ordonnance, zone_ald="pas_de_zone")["zone_ald"]
+    assert p.valeur == {"choix": [["ald", "ALD"], ["hors_ald", "Hors ALD"],
+                                  ["inconnu", "Inconnu"]]}
+    lire(ordonnance, zone_ald="pas_de_zone", signature_presente=True)
+    choix = ouvertes(ordonnance)["zone_ald"]
+    assert choix.choix == [("ald", "ALD"), ("hors_ald", "Hors ALD"), ("inconnu", "Inconnu")]
+    # Rien n'est pré-coché : ni « Tout accepter », ni « Accepter » sans réponse.
+    assert choix not in ia.propositions_acceptables(ordonnance)
+    ia.tout_accepter(ordonnance, utilisateur)
+    assert assistant.tout_accepter(ordonnance, utilisateur) == []
+    choix.refresh_from_db()
+    assert choix.ouverte and Ordonnance.objects.get(pk=ordonnance.pk).zone_ald == ""
+    with pytest.raises(ValidationError, match="Choisissez"):
+        assistant.accepter(choix, utilisateur)
+    # « Inconnu » : la question ALD reste ouverte pour le courrier au médecin.
+    assistant.accepter(choix, utilisateur, "inconnu")
+    choix.refresh_from_db()
+    assert choix.statut == "acceptee" and choix.valeur_retenue == "inconnu"
+    o = Ordonnance.objects.get(pk=ordonnance.pk)
+    assert o.zone_ald == "hors_ald"
+    renseigner(o, zone_ald="hors_ald")
+    assert services.controler(o).question_ald is True
+
+
+def test_choix_ald_par_l_ecran_trois_boutons(allume, connecte, ordonnance, patient):  # noqa: F811
+    Patient.objects.filter(pk=patient.pk).update(ald=ALD.INCONNUE)
+    lire(ordonnance, zone_ald="pas_de_zone")
+    page = connecte.get(reverse("ordonnances:fiche", args=[ordonnance.pk])).content.decode()
+    for libelle in (">ALD</button>", ">Hors ALD</button>", ">Inconnu</button>"):
+        assert libelle in page
+    choix = ouvertes(ordonnance)["zone_ald"]
+    reponse = connecte.post(reverse("assistant:accepter", args=[choix.pk]),
+                            {"valeur": "ald"}, **HX)
+    assert reponse.status_code == 200
+    assert Ordonnance.objects.get(pk=ordonnance.pk).zone_ald == "ald"
+
+
+def test_inconnu_refuse_si_l_ald_suit_l_ordonnance(allume, ordonnance, patient,
+                                                   utilisateur):  # noqa: F811
+    Patient.objects.filter(pk=patient.pk).update(ald=ALD.INCONNUE)
+    parametres = ParametresOrdonnances.charger()
+    parametres.ald_inconnue_suit_ordonnance = True
+    parametres.save()
+    lire(ordonnance, zone_ald="pas_de_zone")
+    choix = ouvertes(ordonnance)["zone_ald"]
+    with pytest.raises(ValidationError, match="choisissez « ALD » ou « Hors ALD »"):
+        assistant.accepter(choix, utilisateur, "inconnu")
+    assert Ordonnance.objects.get(pk=ordonnance.pk).zone_ald == ""
+
+
+def test_sans_zone_deja_choisie_rien_n_est_demande(ordonnance, patient):
+    Patient.objects.filter(pk=patient.pk).update(ald=ALD.INCONNUE)
+    services.enregistrer_case(ordonnance, "zone_ald", "ald")
+    assert "zone_ald" not in interpreter(ordonnance, zone_ald="pas_de_zone")
 
 
 def test_mention_a_domicile(ordonnance):
@@ -352,12 +422,32 @@ def test_medecin_trouve_par_nom_sans_accents_ni_majuscules(ordonnance):
     assert ia.CHAMP_CREER_MEDECIN not in projets
 
 
-def test_medecin_introuvable_creation_proposee_rpps_invalide_ignore(ordonnance):
+def test_medecin_introuvable_fiche_a_relire_rpps_invalide_ignore(allume, ordonnance):
+    # Décision D79 : plus de création directe ; une fiche à relire, déposée après lecture.
     projets = interpreter(ordonnance, medecin_nom="Alexis REGULFICTIF", rpps="1234")
-    p = projets[ia.CHAMP_CREER_MEDECIN]
-    assert p.valeur == {"nom": "REGULFICTIF", "prenom": "Alexis", "rpps": ""}
-    assert p.valeur_affichee == "Créer la fiche du Dr Alexis REGULFICTIF et la rattacher"
-    assert "RPPS" not in p.valeur_affichee
+    assert ia.CHAMP_CREER_MEDECIN not in projets and "prescripteur" not in projets
+    valeurs, explication = ia.medecin_a_relire(
+        ordonnance, lecture(medecin_nom="Alexis REGULFICTIF", rpps="1234"))
+    assert valeurs == {"type": "medecin", "nom": "REGULFICTIF", "prenom": "Alexis", "rpps": ""}
+    assert "absent du logiciel" in explication
+    lire(ordonnance, medecin_nom="Alexis REGULFICTIF", rpps="1234")
+    fiche = ouvertes(ordonnance)["fiche:contact:prescripteur"]
+    assert fiche.a_relire and fiche.valeur_affichee == "Dr Alexis REGULFICTIF"
+    assert fiche.valeur["cibles"] == {"ordonnance": ordonnance.pk,
+                                      "patient": ordonnance.patient_id,
+                                      "lieu": ordonnance.patient.lieu_de_vie_id}
+    assert not Contact.objects.filter(nom="REGULFICTIF").exists()
+
+
+def test_plusieurs_medecins_du_meme_nom_fiche_a_relire_avec_homonymes(allume, connecte,  # noqa: F811
+                                                                      ordonnance):
+    for prenom in ("Alexis", "Alexis"):
+        Contact.objects.create(type=TypeContact.MEDECIN, nom="Regulfictif", prenom=prenom)
+    lire(ordonnance, medecin_nom="Alexis REGULFICTIF")
+    fiche = ouvertes(ordonnance)["fiche:contact:prescripteur"]
+    assert "Plusieurs fiches" in fiche.explication
+    page = connecte.get(fiche.url_relecture).content.decode()
+    assert page.count('name="existant"') == 2
 
 
 def test_medecin_different_du_prescripteur_rattache(ordonnance, medecin):
@@ -428,8 +518,9 @@ def test_accepter_applique_chaque_case_par_le_service(allume, ordonnance, patien
         assert set(propositions) >= {"signature_presente", "mention_a_domicile", "zone_ald",
                                      "libelle_conforme", "patient_identifie",
                                      "prescripteur_identifie", "date_ordonnance", "indication"}
+        assert "fiche:contact:prescripteur" in propositions  # médecin inconnu : à relire
         for proposition in propositions.values():
-            if proposition.champ != ia.CHAMP_CREER_MEDECIN:
+            if not proposition.a_relire:
                 assistant.accepter(proposition, utilisateur)
     o = Ordonnance.objects.get(pk=ordonnance.pk)
     assert (o.signature_presente, o.mention_a_domicile, o.zone_ald, o.libelle_conforme,
@@ -450,24 +541,80 @@ def test_accepter_applique_chaque_case_par_le_service(allume, ordonnance, patien
     assert _empreinte(o) == avant == o.document.empreinte
 
 
-def test_accepter_cree_le_medecin_et_le_rattache(allume, ordonnance, utilisateur):  # noqa: F811
+def _relire_et_creer(connecte, fiche, **corrections):  # noqa: F811
+    valeurs = {**fiche.valeur["valeurs"], **corrections}
+    return connecte.post(reverse("referentiels:fiche_a_relire_creer", args=[fiche.pk]),
+                         {f"fiche-{nom}": v for nom, v in valeurs.items()})
+
+
+def test_relecture_cree_le_medecin_et_le_rattache(allume, connecte, ordonnance, patient):  # noqa: F811
+    traitant = patient.medecin_traitant
     lire(ordonnance, medecin_nom="Alexis REGULFICTIF", rpps="10101234567")
-    proposition = ouvertes(ordonnance)[ia.CHAMP_CREER_MEDECIN]
-    assistant.accepter(proposition, utilisateur)
+    fiche = ouvertes(ordonnance)["fiche:contact:prescripteur"]
+    # Aucune fiche avant la relecture, même par « Tout accepter et contrôler ».
+    connecte.post(reverse("ordonnances:tout_accepter_et_controler", args=[ordonnance.pk]))
+    assert not Contact.objects.filter(nom="REGULFICTIF").exists()
+    page = connecte.get(reverse("ordonnances:fiche", args=[ordonnance.pk])).content.decode()
+    assert "Relire la fiche" in page and fiche.url_relecture in page
+    reponse = _relire_et_creer(connecte, fiche)
+    assert reponse.status_code == 302
+    assert reponse["Location"] == reverse("ordonnances:fiche", args=[ordonnance.pk])
     contact = Contact.objects.get(nom="REGULFICTIF")
     assert (contact.type, contact.prenom, contact.rpps) == (TypeContact.MEDECIN, "Alexis",
                                                             "10101234567")
     assert Ordonnance.objects.get(pk=ordonnance.pk).prescripteur_id == contact.pk
+    patient.refresh_from_db()
+    assert patient.medecin_traitant == traitant          # déjà renseigné : inchangé
+    assert patient.prescripteur_habituel == contact      # vide : renseigné
+    assert contact.rattachements.filter(lieu=patient.lieu_de_vie).exists()
     trace = Journal.objects.get(action="creation", objet_type="referentiels.contact")
     assert trace.detail == {"doublon_signale": False, "source": "assistant"}
 
 
-def test_creation_corrigee_par_l_utilisateur(allume, ordonnance, utilisateur):  # noqa: F811
+def test_relecture_corrigee_par_l_utilisateur(allume, connecte, ordonnance):  # noqa: F811
     lire(ordonnance, medecin_nom="Alexis REGULFICTIF")
-    proposition = ouvertes(ordonnance)[ia.CHAMP_CREER_MEDECIN]
-    assistant.accepter(proposition, utilisateur, "Alexia REGULFICTIVE 10101234568")
+    fiche = ouvertes(ordonnance)["fiche:contact:prescripteur"]
+    _relire_et_creer(connecte, fiche, nom="REGULFICTIVE", prenom="Alexia",
+                     rpps="1010 123 4568")
     contact = Contact.objects.get(nom="REGULFICTIVE")
     assert (contact.prenom, contact.rpps) == ("Alexia", "10101234568")
+    assert Ordonnance.objects.get(pk=ordonnance.pk).prescripteur_id == contact.pk
+
+
+def test_relecture_c_est_ce_medecin(allume, connecte, ordonnance):  # noqa: F811
+    for _ in range(2):
+        Contact.objects.create(type=TypeContact.MEDECIN, nom="Regulfictif", prenom="Alexis")
+    lire(ordonnance, medecin_nom="Alexis REGULFICTIF")
+    fiche = ouvertes(ordonnance)["fiche:contact:prescripteur"]
+    choisi = Contact.objects.filter(nom="Regulfictif").order_by("pk").last()
+    avant = Contact.objects.count()
+    connecte.post(reverse("referentiels:fiche_a_relire_reprendre", args=[fiche.pk]),
+                  {"existant": choisi.pk})
+    assert Contact.objects.count() == avant
+    assert Ordonnance.objects.get(pk=ordonnance.pk).prescripteur_id == choisi.pk
+
+
+def test_relire_apres_avoir_choisi_le_prescripteur_retire_la_fiche(allume, ordonnance,
+                                                                   medecin):
+    lire(ordonnance, medecin_nom="Alexis REGULFICTIF")
+    fiche = ouvertes(ordonnance)["fiche:contact:prescripteur"]
+    services.enregistrer_case(ordonnance, "prescripteur", medecin)
+    lire(ordonnance, medecin_nom="Alexis REGULFICTIF")
+    fiche.refresh_from_db()
+    assert fiche.statut == "perimee"
+    assert "fiche:contact:prescripteur" not in ouvertes(ordonnance)
+
+
+def test_ancienne_proposition_de_creation_directe_refusee(allume, ordonnance,
+                                                          utilisateur):  # noqa: F811
+    demande = DemandeIA.objects.get(competence=ia.CODE)
+    vieille = Proposition.objects.create(
+        demande=demande, objet_type=ia.OBJET_TYPE, objet_id=ordonnance.pk,
+        champ=ia.CHAMP_CREER_MEDECIN, libelle="Prescripteur",
+        valeur={"nom": "REGULFICTIF", "prenom": "Alexis", "rpps": ""})
+    with pytest.raises(ValidationError, match="relecture des fiches"):
+        assistant.accepter(vieille, utilisateur)
+    assert not Contact.objects.filter(nom="REGULFICTIF").exists()
 
 
 def test_accepter_rattache_le_medecin_trouve_et_son_rpps(allume, ordonnance, medecin,

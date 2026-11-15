@@ -26,6 +26,7 @@ from connecteurs.ia import AdresseIARefusee, ErreurIA, verifier_adresse
 
 from . import a_verifier, registre, rendu, services
 from .models import (
+    CORRECTION_CHOIX,
     CORRECTION_COMPOSEE,
     CORRECTION_DATE,
     CORRECTION_OUI_NON,
@@ -239,6 +240,8 @@ def _valeur_postee(proposition: Proposition, brut: str | None):
     if not brut.strip():
         return None
     sorte = proposition.type_correction
+    if sorte == CORRECTION_CHOIX:
+        return brut.strip()  # contrôlé par services.accepter (un des codes proposés)
     if sorte == CORRECTION_COMPOSEE:
         raise ValidationError(MESSAGE_COMPOSEE)
     if sorte == CORRECTION_OUI_NON:

@@ -25,6 +25,7 @@ CORRECTION_TEXTE_LONG = "texte_long"
 CORRECTION_DATE = "date"
 CORRECTION_OUI_NON = "oui_non"
 CORRECTION_COMPOSEE = "composee"
+CORRECTION_CHOIX = "choix"  # valeur {"choix": [[code, libellé], …]} : un bouton par réponse
 LONGUEUR_TEXTE_COURT = 80
 RE_DATE_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -256,8 +257,10 @@ class Proposition(models.Model):
         """Champ proposé pour corriger la valeur avant de l'accepter :
         « composee » (liste, dictionnaire : pas de correction ici), « oui_non », « date »
         (texte AAAA-MM-JJ), « texte_long » (plus de 80 caractères ou plusieurs lignes),
-        sinon « texte »."""
+        sinon « texte ». Une valeur à choisir (voir `choix`) : « choix »."""
         valeur = self.valeur
+        if not self.information and self.choix:
+            return CORRECTION_CHOIX
         if self.information or isinstance(valeur, (list, dict)):
             return CORRECTION_COMPOSEE
         if isinstance(valeur, bool):
@@ -268,6 +271,45 @@ class Proposition(models.Model):
             if len(valeur) > LONGUEUR_TEXTE_COURT or "\n" in valeur:
                 return CORRECTION_TEXTE_LONG
         return CORRECTION_TEXTE
+
+    @property
+    def choix(self) -> list[tuple[str, str]]:
+        """Réponses à choisir [(code, libellé)] quand la valeur est
+        {"choix": [[code, libellé], …]} (rien n'est pré-coché) ; [] sinon."""
+        valeur = self.valeur
+        if not isinstance(valeur, dict) or not isinstance(valeur.get("choix"), list):
+            return []
+        reponses = []
+        for element in valeur["choix"]:
+            if (isinstance(element, (list, tuple)) and len(element) == 2
+                    and all(isinstance(x, str) and x for x in element)):
+                reponses.append((element[0], element[1]))
+        return reponses
+
+    @property
+    def a_relire(self) -> bool:
+        """Proposition qui se relit sur un écran propre (fiche lue par l'assistant…) : ni
+        « Accepter » générique, ni « Tout accepter » (voir `registre.Competence.relecture`)."""
+        from .registre import est_a_relire
+
+        return est_a_relire(self.demande.competence)
+
+    @property
+    def url_relecture(self) -> str:
+        """Adresse de l'écran de relecture (adresse de l'application seulement), ou « »."""
+        from .registre import competence_ou_none
+
+        trouvee = competence_ou_none(self.demande.competence)
+        if trouvee is None or trouvee.relecture is None:
+            return ""
+        try:
+            url = trouvee.relecture(self)
+        except Exception:  # jamais un écran cassé par une compétence
+            return ""
+        if not isinstance(url, str) or not url.startswith("/") or url.startswith("//") \
+                or "\\" in url:
+            return ""
+        return url
 
     @property
     def date_proposee(self):

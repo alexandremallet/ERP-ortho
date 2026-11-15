@@ -7,6 +7,6 @@ l'assistant puis lancer le contrôle. Mis à jour hors bande avec la liste de co
       {% csrf_token %}
       <button type="submit" class="bouton bouton-principal bouton-grand">Tout accepter et contrôler</button>
     </form>
-    <p class="aide">Enregistre {% if nb_acceptables == 1 %}la proposition{% else %}les {{ nb_acceptables }} propositions{% endif %} de l'assistant, puis lance le contrôle. Les informations « À vérifier » restent affichées.</p>
+    <p class="aide">Enregistre {% if nb_acceptables == 1 %}la proposition{% else %}les {{ nb_acceptables }} propositions{% endif %} de l'assistant, puis lance le contrôle. Les informations « À vérifier », les choix à faire et les fiches à relire restent affichés : ils demandent votre propre geste.</p>
   {% endif %}
 </div>

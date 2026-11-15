@@ -29,6 +29,15 @@ le tableau « Ce que l'assistant sait faire » de l'écran de réglages, tous fa
   et les fait accepter, comme la balise `{% propositions %}`) ou `"propre"` (l'application
   a sa propre présentation : l'écran n'affiche que le titre, le nombre et « Ouvrir »).
 - `description` : une phrase simple sur ce que fait la compétence.
+
+Propositions « à relire » (décision D79) :
+
+- `relecture(proposition) -> str` : adresse de l'écran où la proposition se relit (une
+  fiche lue par l'assistant, par exemple). Une compétence qui la donne est « à relire » :
+  ses propositions ne s'acceptent JAMAIS par un geste groupé (« Tout accepter »), ni par
+  le bouton « Accepter » générique ; seul l'écran de relecture les accepte, par
+  `services.accepter(…, relue=True)`. Les blocs et l'écran « À vérifier » affichent à leur
+  place un lien « Relire la fiche » et « Ignorer ».
 """
 from __future__ import annotations
 
@@ -50,6 +59,10 @@ class ErreurDefinitive(ErreurIA):
 
 @dataclass(frozen=True)
 class ProjetProposition:
+    """Une proposition à enregistrer. Valeur à CHOISIR par l'utilisateur (rien n'est
+    pré-coché) : `valeur={"choix": [[code, libellé], …]}` ; un bouton par réponse, la
+    valeur retenue est le code touché ; « Tout accepter » la laisse de côté."""
+
     champ: str
     libelle: str
     valeur: object
@@ -79,6 +92,8 @@ class Competence:
     url_objet: Callable | None = None
     presentation: str = "standard"
     description: str = ""
+    # Propositions à relire sur un écran propre (voir l'en-tête du module).
+    relecture: Callable | None = None
 
 
 PRESENTATION_STANDARD = "standard"
@@ -96,7 +111,7 @@ def enregistrer(competence: Competence) -> None:
         raise ImproperlyConfigured("Une compétence a besoin de `preparer` et `interpreter`.")
     if competence.presentation not in PRESENTATIONS:
         raise ImproperlyConfigured("`presentation` vaut « standard » ou « propre ».")
-    for nom in ("titre_objet", "url_objet"):
+    for nom in ("titre_objet", "url_objet", "relecture"):
         valeur = getattr(competence, nom)
         if valeur is not None and not callable(valeur):
             raise ImproperlyConfigured(f"`{nom}` doit être une fonction (ou None).")
@@ -126,3 +141,10 @@ def est_standard(code: str) -> bool:
     présentation du socle. Une compétence inconnue (plus déclarée) ne l'est pas."""
     trouvee = _competences.get(code)
     return trouvee is not None and trouvee.presentation == PRESENTATION_STANDARD
+
+
+def est_a_relire(code: str) -> bool:
+    """Vrai si les propositions de cette compétence se relisent sur un écran propre et ne
+    s'acceptent jamais d'un geste groupé (voir l'en-tête du module)."""
+    trouvee = _competences.get(code)
+    return trouvee is not None and trouvee.relecture is not None
