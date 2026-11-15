@@ -1,5 +1,21 @@
 # Journal de nuit
 
+<!-- début reveil-1511 -->
+## Au réveil — 15/11/2026
+
+- **Fait** : tes réponses du 15/11 sont appliquées. L'assistant est « masqué » : il relève la boîte mail (simulée pour l'instant), lit les messages, crée les demandes de bilan, la fiche de l'EHPAD et les tâches ; tu choisis le jour et la demi-journée ; le jour J, les bilans vides t'attendent dans « Ma journée ». Aussi : bilan avec cases d'envoi, toux directe / secondaire, signature, déplacement selon le lieu, notaire, sauvegarde en ZIP chiffré vers Google Drive, journaux gardés. 12 commits sur `nuit-2026-11-15`, rien n'est poussé.
+- **Tests** : cinq suites complètes dans la nuit, une par groupe de livraisons. Trois échecs réels, tous des tests à mettre à jour (un libellé, un nombre de lignes, un envoi fait « un dimanche »), corrigés. Reste un test d'écran capricieux (le minuteur de verrouillage) : il échoue parfois dans la suite complète et passe seul.
+- **Essai réel sur ton Gemma, données inventées** : un faux message vocal (texte de transcription simulé) a donné en moins de 3 minutes 3 demandes, la fiche « EHPAD du Grand Chêne » avec le numéro de l'appelant, et la tâche « Compléter la fiche ».
+- **Trois choses que je n'ai pas pu faire** : reprendre la mise en forme de `templates/IMPORTS` (le dossier est vide) ; transcrire un vrai message vocal (ton Gemma refuse le son) ; brancher le modèle payant (pas d'appel payant la nuit, installation refusée, et c'est une décision à prendre à deux).
+- **Sauvegarde** : le système m'a refusé l'installation d'une bibliothèque ; le ZIP chiffré est donc écrit avec ce qui était installé, et vérifié avec le vrai 7-Zip du poste.
+- **Démonstration** : `http://127.0.0.1:8791` sur ce poste, jeu fictif. L'accueil montre « Aujourd'hui : EHPAD du Grand Chêne, après-midi, 3 bilans » et deux messages à relire.
+- **Restant** : `docs/BRIEF.md` (révision 52) attend ton accord pour être commité ; Gmail à régler pour lire et envoyer pour de vrai ; paquet d'installation de la Surface à refaire ; anciens processus bloqués sur ce poste à fermer.
+- **Décisions provisoires** : rythme du notaire (10, 20, 30, 40 jours) ; « Inconnu » pour l'ALD noté « Hors ALD » sur l'ordonnance ; heures de l'assistant à l'heure pleine ; bornes de la boîte mail. Toutes sont dans les questions.
+- **Questions qui t'attendent** : 15 dans `QUESTIONS_MATIN.md`. Les plus utiles : 26 (dossier vide), 27 (transcription), 28 (modèle payant), 11 (Gmail).
+<!-- fin reveil-1511 -->
+
+---
+
 <!-- début plan-1511 -->
 ## Plan de la nuit du 15/11/2026 — tes réponses, et l'assistant « masqué »
 
@@ -51,6 +67,48 @@ tâches. Le bilan, lui, se remplit en cochant sur la tablette.
 
 **Règles tenues toute la nuit** : données inventées seulement ; aucun envoi réel ; aucun
 appel payant ; rien poussé ; un commit par tâche après la suite complète.
+
+### Déroulé du 15/11
+
+| Tâche | État | Vérification |
+| --- | --- | --- |
+| Réponses du 15/11 archivées, décisions D74 à D96, plan | Fait, commité | — |
+| Sauvegarde : ZIP chiffré par mot de passe (AES-256), dossier Google Drive, ordonnances et journaux compris | Fait, commité | suite complète : 1 échec (un libellé que j'avais changé), corrigé et relancé ; le vrai 7-Zip du poste ouvre, teste et extrait la sauvegarde, et la refuse avec un mauvais mot de passe |
+| Fiches lues par l'assistant : créées après relecture, avec les homonymes ; zone ALD prise dans la fiche du patient | Fait, commité | suite complète sur les trois livraisons empilées (celle-ci, relances, journaux) : 1 échec d'un test d'écran (trois tranches attendues, quatre maintenant), corrigé et relancé |
+| Relances et envois : notaire par e-mail puis courrier après 7 jours, cycle propre au notaire, annonce de visite pas le dimanche, tableau de bord depuis l'envoi, alerte « mots médicaux » retirée | Fait, commité | même suite complète |
+| Journaux : gardés sans limite, regroupés tous les 30 jours, écran Journal, rapport de problème sans aucun nom | Fait, commité | même suite complète |
+| Bilan : cases d'envoi sous le bilan, toux directe et secondaire séparées, image de la signature, dictée reléguée | Fait, commité | suite complète sur les deux livraisons empilées (celle-ci et les ordonnances) : 1 échec, le test du minuteur de verrouillage, sensible à la charge de la machine ; relancé seul deux fois, il passe |
+| Ordonnances : nouveau texte « je vais réaliser dans les prochains jours » ; déplacement selon le lieu (D90) ; Soins 2000 « ne pas télétransmettre » | Fait, commité | même suite complète |
+| Boîte mail relevée toutes les 2 heures (boîte simulée), message vocal, demandes sur le tableau de bord | Fait, commité | suite complète : 1 erreur passagère d'un test d'écran du bilan, qui repasse seul |
+| Jour de visite : demi-journée, e-mail de proposition, bilans vides le jour J, « Ma journée » sans bouton « Bilan fait » | Fait, commité | suite complète sur les trois dernières livraisons empilées : 1 échec, le test du minuteur (voir plus bas) ; tous les tests d'écran relancés ensemble passent |
+| Assistant : plage 18 h – 20 h, ce qu'il a lu archivé au lieu d'être effacé, aides « à la demande » masquées (aussi dans les demandes, les visites et le relevé) | Fait, commité | même suite complète |
+| Document du projet : section 17 « Décisions du 15 novembre » (révision 52) ; copie locale resynchronisée | Fait ; `docs/BRIEF.md` **non commité** (accord demandé par `CLAUDE.md`) | diff : sections 16 et 17 ajoutées en fin de document |
+| Démonstration relancée sur le code final (port 8791) | Fait | 13 écrans vus en 1440 × 960 et 960 × 1440 : aucun débordement, aucune erreur de page |
+
+**Essais réels du 15/11 (tout est fictif)**
+
+- Ton Gemma et l'audio : refus net (« le contenu doit être du texte ou une image »), sur les deux
+  façons d'envoyer un son, et il n'a pas de fonction de transcription. Fichier d'essai : une voix
+  de synthèse de Windows lisant un message inventé.
+- Message vocal → demandes, avec ton Gemma (18 h 59 – 19 h 12) : la transcription est simulée (un texte
+  inventé tient lieu de ce que dirait le message), le reste est réel. En moins de 3 minutes par
+  message : 3 demandes « patient à identifier » créées, fiche « EHPAD du Grand Chêne » créée avec le
+  numéro de l'appelant, tâche « Compléter la fiche », fiche à relire pour la personne qui appelait.
+  Un premier faux message nommait un EHPAD « … Fictifs » : comme tous les lieux du jeu de
+  démonstration portent ce mot, le logiciel a demandé de choisir entre trois fiches « au nom
+  proche » au lieu de créer — c'est la règle voulue, déclenchée ici par le jeu d'essai.
+- Non essayé sur le vrai modèle : la lecture d'une ordonnance scannée sur un « bilan vide ».
+- Sauvegarde : 200 Mo écrits en 4 secondes ; le vrai 7-Zip (version 22) l'ouvre avec le mot de
+  passe. Les noms de fichiers ne sont pas lisibles dans le fichier.
+
+**À savoir sur les tests** : nous sommes dimanche, et un test qui envoyait une annonce de visite
+« maintenant » échouait à cause de la nouvelle règle « pas le dimanche ». Il utilise désormais un
+lundi fixe.
+
+**Fragilité connue des tests** : `test_minuteur_verrouille_l_ecran_apres_inactivite` (un test d'écran)
+a échoué dans deux suites complètes sur cinq cette nuit, avec une erreur de base de données
+dans le serveur de test ; relancé seul ou avec tous les tests d'écran, il passe à chaque fois.
+À regarder : le serveur de test et le test partagent sans doute la même connexion à la base.
 <!-- fin plan-1511 -->
 
 ---

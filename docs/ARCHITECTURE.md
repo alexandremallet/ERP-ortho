@@ -219,6 +219,27 @@ donc borner ses réponses (`enum`), exiger une citation vérifiable de la source
 la réponse « rien ». Le serveur écrit de 1,5 à 7 mots par seconde : une lecture d'image
 prend environ trois minutes, d'où la file d'attente en arrière-plan.
 
+### Ajouts du 15/11/2026 (décisions D74 à D96)
+
+L'assistant est « masqué » (D74) : il travaille sur ce qui arrive et dépose le résultat ; les
+aides que l'utilisateur déclenche lui-même sont masquées tant que le réglage
+`ParametresIA.aides_a_la_demande` est éteint (balise `{% aides_a_la_demande as aides %}`).
+
+| Sujet | Où | Ce qu'il faut savoir |
+| --- | --- | --- |
+| Boîte de réception | `connecteurs/boite_reception.py`, `apps/assistant/boite.py` | `BoiteReceptionSimulee` lit des `.eml` dans `<données>/boite-reception-simulee/` ; `BoiteReceptionImap` est en lecture seule et n'est rendue par le registre que garde-fou coupé ET fournisseur déclaré (aucun aujourd'hui). Relève par `relever_si_du` (entretien, toutes les 2 heures), idempotente par identifiant de message. |
+| Transcription | `connecteurs/transcription.py` | Simulée seulement ; hors simulation `TranscriptionIndisponible` → tâche « Écouter le message vocal ». Le modèle local refuse l'audio (essai du 15/11). |
+| Demande reçue | `apps/actes/ia.py` (`actes.demande_recue`) | Lit établissement, téléphone, demandeur, nombre de bilans. Les demandes d'un message de la boîte sont créées sans geste (« patient à identifier »), reliées au message (`assistant.DemandeRecue`) et annulables. |
+| Fiches à relire | `apps/referentiels/fiches_proposees.py` | Genres `contact`, `patient`, `lieu`. Jamais créées par « Tout accepter » : relecture, homonymes, « C'est cette personne » (D79). |
+| Valeurs « à choisir » | `apps/assistant` | Une proposition `{"choix": [[code, libellé], …]}` affiche un bouton par réponse (zone ALD sans information, D80). |
+| Plage horaire | `apps/assistant/plage.py` | Hors de la plage (18 h – 20 h par défaut), le modèle n'est pas appelé : ni essai, ni erreur (D76). |
+| Conservation | `apps/assistant/services.py::alleger_demandes_anciennes` | Après 30 jours, ce que l'assistant a lu est écrit dans `journaux/archives/assistant-AAAA-MM.jsonl.zip`, puis retiré de la base (D78). |
+| Journaux | `apps/socle/journaux.py` | Fichier journalier `journaux/technique-AAAA-MM-JJ.log`, consolidation mensuelle, modèle `Incident`, rapport de problème sans nom ni contenu. |
+| Jour de visite | `apps/actes/jour_j.py`, `journee.py`, `lecture_bilan_vide.py` | `Visite.demi_journee` ; e-mail « Proposition de passage » ; bloc « Aujourd'hui » ; bilans vides ; `actes.lecture_bilan_vide` lit l'ordonnance scannée d'un bilan vide et dépose les fiches à relire ; plus de bouton « Bilan fait » (D88). |
+| Envoi du compte rendu | `apps/bilans/vues_envoi.py` | Cases par destinataire et par moyen sous le bilan ; un seul écran d'aperçu confirme tous les envois (D83). Formulaire en version 3 (toux directe / secondaire, D84). |
+| Déplacement | `regles/deplacement.py` | `choisir_acte_porteur(…, dotation_globale=…)`, `ChoixPorteur.attend_ordonnance` (D90). |
+| Sauvegarde | `apps/sauvegarde/zip_aes.py` | ZIP WinZip AE-2 ; entrée chiffrée `sauvegarde.zip` + `LISEZ-MOI.txt` en clair ; ancien format encore relu (D96). |
+
 ## Commandes
 
 ```

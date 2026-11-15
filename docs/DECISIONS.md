@@ -135,7 +135,7 @@ Réponses archivées dans `docs/archives/QUESTIONS_MATIN-2026-11-15-avec-reponse
 | D74 | L'assistant est **masqué** : l'utilisateur ne l'appelle pas. Il travaille seul sur ce qui arrive (boîte mail relevée toutes les 2 heures, ordonnance scannée) et dépose le résultat sur le tableau de bord : demandes, fiches à relire, tâches. | `apps/assistant`, `apps/socle/tableau_de_bord.py` |
 | D75 | Scénario cible : un message vocal reçu en MP3 par e-mail est transcrit ; les demandes de bilan sont créées (« 3 bilans à l'EHPAD X ») ; la fiche de l'établissement est créée avec le numéro de l'appelant et une tâche « compléter la fiche » ; l'utilisateur choisit le jour et la demi-journée ; un e-mail propose le rendez-vous et invite à envoyer les ordonnances ; le jour J, les bilans vides sont prêts, on en ajoute un vite ; l'ordonnance scannée crée le patient, l'acte et le médecin, après relecture. | `apps/assistant/boite.py`, `apps/actes` |
 | D76 | L'ordinateur de l'assistant est allumé de 18 h à 20 h : hors de cette plage, les demandes attendent sans alerte. | `ParametresIA` |
-| D77 | Si le modèle local est trop lent : passer à un modèle payant bon marché (type Haiku). Préparé, éteint ; l'activation attend une confirmation (les données quitteraient la maison). | `connecteurs/ia.py` |
+| D77 | Si le modèle local est trop lent : passer à un modèle payant bon marché (type Haiku). **Non branché** le 15/11 : question 28 posée (les données quitteraient la maison ; il faut une clé, une bibliothèque à installer et un essai payant). | — |
 | D78 | Les journaux sont gardés sans limite et regroupés tous les 30 jours ; un rapport se crée en cas de problème majeur ; les ordonnances font partie de la sauvegarde. | `apps/socle/journaux.py`, `apps/sauvegarde` |
 | D79 | Une fiche lue par l'assistant (contact, médecin, patient) n'est créée qu'après relecture par l'utilisateur, qui voit les homonymes déjà présents ; elle est ensuite rattachée à l'établissement et au patient. | `apps/referentiels/fiches_proposees.py` |
 | D80 | Ordonnance sans mention ALD : on prend la fiche du patient (ALD oui → « ALD », non → « Hors ALD »). Sans information nulle part, l'utilisateur choisit : ALD, hors ALD ou inconnu. Jamais « sans mention ». Prime sur la règle 3 du contrôle des ordonnances (brief §7). | `apps/ordonnances/ia.py` |
@@ -156,7 +156,7 @@ Réponses archivées dans `docs/archives/QUESTIONS_MATIN-2026-11-15-avec-reponse
 
 | N° | Décision | Où |
 | --- | --- | --- |
-| D88 | « Bilan fait » n'est pas un bouton : cela découle du bilan rempli dans le logiciel. La carte Vitale se note à tout moment. Le type de bilan se choisit à chaque ajout. | `apps/actes/journee.py` |
+| D88 | « Bilan fait » n'est pas un bouton : cela découle du bilan rempli dans le logiciel. La carte Vitale se note à tout moment. Le type de bilan se choisit à chaque ajout. | `apps/actes/journee.py`, `apps/actes/jour_j.py` |
 
 ### Ordonnances et déplacement
 
