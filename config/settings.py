@@ -64,6 +64,9 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Trace durable des erreurs non prévues (décision D78) : tôt, pour voir les 500 de tout
+    # ce qui suit.
+    "apps.socle.middleware.IncidentsMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -165,6 +168,7 @@ ENTRETIEN_FONCTIONS = [
     "apps.referentiels.coordonnees.verifier_tout",
     "apps.assistant.services.reprendre_demandes_interrompues",
     "apps.assistant.services.alleger_demandes_anciennes",
+    "apps.socle.journaux.consolider_journaux",
     # La sauvegarde reste la dernière (longue, hors transaction).
     "apps.sauvegarde.automatique.sauvegarder_si_due",
 ]
@@ -180,6 +184,16 @@ ASSISTANT_INTERVALLE_SECONDES = 2
 ASSISTANT_DELAIS_REPRISE_MINUTES = (1, 5, 15)
 
 # --- Journaux techniques : ni nom de patient ni contenu de document -------
+# Décision D78 du 15/11/2026 : « On garde des logs sans cesse, on les consolide juste tous
+# les 30 jours. » Voir apps/socle/journaux.py.
+# - console, et fichier JOURNAUX_DIR/technique-AAAA-MM-JJ.log (sans message d'exception) ;
+# - erreurs de l'entretien et du travailleur de l'assistant : aussi un « incident » en base.
+# DÉCISION PROVISOIRE : durées réglées ici (réglages techniques), pas dans les paramètres
+# du cabinet.
+JOURNAUX_CONSOLIDATION_JOURS = 30  # fichiers du jour regroupés par mois au-delà
+JOURNAUX_RAPPORT_INCIDENTS_JOURS = 30  # rapport de problème : incidents récents
+JOURNAUX_RAPPORT_JOURNAUX_JOURS = 7  # rapport de problème : journaux techniques
+JOURNAUX_RAPPORT_AUDIT_ENTREES = 500  # rapport de problème : dernières actions
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
@@ -188,6 +202,13 @@ LOGGING = {
     },
     "handlers": {
         "console": {"class": "logging.StreamHandler", "formatter": "technique"},
+        "fichier": {"class": "apps.socle.journaux.FichierJournalier",
+                    "dossier": str(JOURNAUX_DIR)},
+        "incidents": {"class": "apps.socle.journaux.GestionnaireIncidents", "level": "ERROR"},
     },
-    "root": {"handlers": ["console"], "level": "INFO"},
+    "loggers": {
+        "ortho.entretien": {"handlers": ["incidents"]},
+        "ortho.assistant.travailleur": {"handlers": ["incidents"]},
+    },
+    "root": {"handlers": ["console", "fichier"], "level": "INFO"},
 }

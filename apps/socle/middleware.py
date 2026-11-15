@@ -198,6 +198,56 @@ class VerrouillageMiddleware:
         return None
 
 
+# --- Incidents (décision D78 du 15/11/2026) -------------------------------------------
+
+
+class IncidentsMiddleware:
+    """Laisse une trace durable (modèle Incident) de chaque erreur non prévue d'une page :
+    exception d'une vue (process_exception), ou réponse 500 sans exception connue.
+
+    Ne masque jamais l'erreur d'origine (process_exception rend toujours None) et n'en
+    provoque jamais une autre (tout échec de l'enregistrement est avalé). Les refus prévus
+    (page introuvable, accès refusé, requête invalide) ne sont pas des incidents.
+    """
+
+    ATTRIBUT = "_ortho_incident_note"
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        reponse = self.get_response(request)
+        try:
+            if getattr(reponse, "status_code", 200) == 500 \
+                    and not getattr(request, self.ATTRIBUT, False):
+                self._noter(request, None)
+        except Exception:
+            pass
+        return reponse
+
+    def process_exception(self, request, exception):
+        try:
+            from django.core.exceptions import BadRequest, PermissionDenied, SuspiciousOperation
+            from django.http import Http404
+            from django.http.multipartparser import MultiPartParserError
+
+            if not isinstance(exception, (Http404, PermissionDenied, BadRequest,
+                                          SuspiciousOperation, MultiPartParserError)):
+                self._noter(request, exception)
+        except Exception:
+            pass
+        return None
+
+    def _noter(self, request, exception) -> None:
+        from .journaux import ORIGINE_PAGE, chemin_sur, noter_incident
+
+        setattr(request, self.ATTRIBUT, True)
+        correspondance = getattr(request, "resolver_match", None)
+        noter_incident(ORIGINE_PAGE, exception, chemin=chemin_sur(request.path),
+                       methode=request.method or "",
+                       vue=getattr(correspondance, "view_name", "") or "")
+
+
 # --- Mot de passe facultatif (décision de l'utilisatrice du 13/11/2026, Q10) -----------
 
 NOM_COMPTE_LOCAL = "cabinet"

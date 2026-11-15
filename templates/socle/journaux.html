@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block titre %}Journal{% endblock %}
+{% block contenu %}
+<style>
+  .journaux { display: grid; gap: var(--espace, 16px); min-width: 0; }
+  .journaux section { min-width: 0; }
+  .journaux-intro { color: var(--texte-doux); margin-top: 0; }
+  .journaux-defilement { overflow-x: auto; max-width: 100%; }
+  .journaux textarea { width: 100%; min-height: 6em; box-sizing: border-box; }
+  .journaux-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+  .journaux-compte { font-weight: 600; }
+  .journaux-incident { border-top: 1px solid var(--bord); padding: 12px 0; display: grid; gap: 6px; }
+  .journaux-incident:first-of-type { border-top: 0; }
+  .journaux-incident-tete { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+  .journaux-incident-non-vu .journaux-incident-quoi { font-weight: 600; }
+  .journaux-meta { color: var(--texte-doux); font-size: 0.9rem; overflow-wrap: anywhere; }
+  .journaux-pile, .journaux-lignes { font-family: Consolas, "Cascadia Mono", monospace; font-size: 0.85rem; overflow-wrap: anywhere; }
+  .journaux-pile { margin: 6px 0 0; padding: 8px; background: var(--champ-fond, transparent); border-radius: var(--rayon, 8px); white-space: pre-wrap; }
+  .journaux-lignes { list-style: none; margin: 10px 0 0; padding: 0; max-height: 60vh; overflow-y: auto; border: 1px solid var(--bord); border-radius: var(--rayon, 8px); }
+  .journaux-lignes li { padding: 4px 8px; border-bottom: 1px solid var(--bord); white-space: pre-wrap; }
+  .journaux-ligne-erreur { color: var(--erreur); background: var(--erreur-pale); }
+  .journaux-case { display: inline-flex; gap: 10px; align-items: center; min-height: 44px; }
+  .journaux .tableau td { overflow-wrap: anywhere; }
+  .journaux-nombre { white-space: nowrap; }
+</style>
+<div class="journaux">
+  <h1>Journal</h1>
+  <p class="journaux-intro">Ce que le logiciel a noté : les problèmes rencontrés, son activité technique et les actions importantes. Rien de personnel n'y figure : ni nom, ni contenu de document. Rien n'est effacé.</p>
+
+  <section class="groupe-champs" id="rapport">
+    <h2>Un problème ? Créer un rapport pour la personne qui dépanne</h2>
+    <form method="post" action="{% url 'socle:journal_rapport' %}">
+      {% csrf_token %}
+      <label class="libelle" for="description-probleme">Que s'est-il passé ?</label>
+      <textarea id="description-probleme" name="description" maxlength="5000"
+                placeholder="Exemple : en cliquant sur « Émettre la facture », la page a affiché une erreur."></textarea>
+      <p class="aide">Décrivez ce que vous faisiez et ce qui s'est passé. N'écrivez aucun nom de patient : ce rapport est fait pour être transmis. Il contient les problèmes enregistrés, l'activité technique des derniers jours et les versions des logiciels, sans aucune donnée personnelle.</p>
+      <div class="journaux-actions">
+        <button type="submit" class="bouton bouton-principal">Créer le rapport de problème</button>
+        <span class="aide">Le fichier se télécharge ; une copie est rangée dans le dossier des journaux (sous-dossier « rapports »).</span>
+      </div>
+    </form>
+  </section>
+
+  <section class="groupe-champs" id="incidents">
+    <h2>Problèmes enregistrés</h2>
+    <p class="aide">Une erreur inattendue du logiciel. Le détail technique sert à la personne qui dépanne. Marquez « Vu » ce que vous avez déjà signalé.</p>
+    {% if incidents %}
+      <div class="journaux-actions">
+        <span class="journaux-compte">{% if incidents_non_vus %}{{ incidents_non_vus }} non vu{{ incidents_non_vus|pluralize }}{% else %}Tout est vu.{% endif %}</span>
+        {% if incidents_non_vus %}
+          <form method="post" action="{% url 'socle:journal_incident_vu' %}">
+            {% csrf_token %}<input type="hidden" name="tous" value="1">
+            <button type="submit" class="bouton">Tout marquer « Vu »</button>
+          </form>
+        {% endif %}
+      </div>
+      {% for incident in incidents %}
+        <div class="journaux-incident{% if not incident.vu %} journaux-incident-non-vu{% endif %}">
+          <div class="journaux-incident-tete">
+            <span class="journaux-incident-quoi">{{ incident.horodatage|date:"d/m/Y à H:i" }} · {{ incident.get_origine_display }}{% if incident.chemin %} · {{ incident.chemin }}{% endif %}</span>
+            {% if incident.vu %}
+              <span class="journaux-meta">Vu{% if incident.vu_le %} le {{ incident.vu_le|date:"d/m/Y" }}{% endif %}</span>
+            {% else %}
+              <form method="post" action="{% url 'socle:journal_incident_vu' %}">
+                {% csrf_token %}<input type="hidden" name="incident" value="{{ incident.pk }}">
+                <button type="submit" class="bouton">Vu</button>
+              </form>
+            {% endif %}
+          </div>
+          <span class="journaux-meta">Erreur de type {{ incident.type_court|default:"inconnu" }}{% if incident.version %} · version {{ incident.version }}{% endif %}</span>
+          {% if incident.pile or incident.type_exception %}
+            <details>
+              <summary>Détail technique</summary>
+              <div class="journaux-pile">{% if incident.type_exception %}{{ incident.type_exception }}
+{% endif %}{% if incident.vue %}vue {{ incident.vue }}{% if incident.methode %} ({{ incident.methode }}){% endif %}
+{% endif %}{{ incident.pile }}</div>
+            </details>
+          {% endif %}
+        </div>
+      {% endfor %}
+    {% else %}
+      <p class="vide">Aucun problème enregistré.</p>
+    {% endif %}
+  </section>
+
+  <section class="groupe-champs" id="technique">
+    <h2>Activité technique d'aujourd'hui</h2>
+    <form method="get" action="#technique" class="journaux-actions">
+      {% if action %}<input type="hidden" name="action" value="{{ action }}">{% endif %}
+      <label class="journaux-case"><input type="checkbox" name="erreurs" value="1" data-soumission-auto {% if erreurs_seulement %}checked{% endif %}> Erreurs seulement</label>
+      <noscript><button type="submit" class="bouton">Afficher</button></noscript>
+    </form>
+    <p class="aide">Les {{ nombre_lignes }} dernières lignes du {{ jour|date:"d/m/Y" }}, la plus récente en haut.</p>
+    {% if lignes %}
+      <ol class="journaux-lignes">
+        {% for ligne, erreur in lignes %}<li{% if erreur %} class="journaux-ligne-erreur"{% endif %}>{{ ligne }}</li>{% endfor %}
+      </ol>
+    {% else %}
+      <p class="vide">{% if erreurs_seulement %}Aucune erreur aujourd'hui.{% else %}Aucune ligne aujourd'hui.{% endif %}</p>
+    {% endif %}
+  </section>
+
+  <section class="groupe-champs" id="audit">
+    <h2>Actions enregistrées</h2>
+    <p class="aide">Envois, factures, paiements, exports, changements de statut : qui, quand, sur quel élément (par son numéro).</p>
+    <form method="get" action="#audit" class="filtre">
+      {% if erreurs_seulement %}<input type="hidden" name="erreurs" value="1">{% endif %}
+      <label class="libelle" for="filtre-action">Action</label>
+      <select name="action" id="filtre-action" data-soumission-auto>
+        <option value="">Toutes les actions</option>
+        {% for a in actions %}<option value="{{ a }}" {% if a == action %}selected{% endif %}>{{ a }}</option>{% endfor %}
+      </select>
+      <noscript><button type="submit" class="bouton">Filtrer</button></noscript>
+    </form>
+    {% if page.object_list %}
+      <div class="journaux-defilement">
+        <table class="tableau">
+          <thead><tr><th>Date</th><th>Utilisateur</th><th>Action</th><th>Objet</th><th>Détail</th></tr></thead>
+          <tbody>
+          {% for e in page.object_list %}
+            <tr>
+              <td class="journaux-nombre">{{ e.horodatage|date:"d/m/Y H:i:s" }}</td>
+              <td>{{ e.utilisateur.get_username|default:"—" }}</td>
+              <td>{{ e.action }}</td>
+              <td>{% if e.objet_type %}{{ e.objet_type }} n° {{ e.objet_id }}{% else %}—{% endif %}</td>
+              <td class="detail-json">{% for k, v in e.detail.items %}{{ k }} : {{ v }}{% if not forloop.last %} · {% endif %}{% empty %}—{% endfor %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "socle/_pagination.html" %}
+    {% else %}
+      <p class="vide">Aucune entrée.</p>
+    {% endif %}
+  </section>
+
+  <section class="groupe-champs" id="fichiers">
+    <h2>Fichiers des journaux</h2>
+    <p class="aide">Un fichier par jour. Après {{ jours_consolidation }} jours, ils sont regroupés chaque mois dans une archive compressée : rien n'est effacé. Version du logiciel : {{ version }}.</p>
+    {% if fichiers %}
+      <div class="journaux-defilement">
+        <table class="tableau">
+          <thead><tr><th>Fichier</th><th>Sorte</th><th>Taille</th><th>Modifié le</th></tr></thead>
+          <tbody>
+          {% for f in fichiers %}
+            <tr><td>{{ f.nom }}</td><td>{{ f.categorie }}</td><td class="journaux-nombre">{{ f.taille_lisible }}</td><td class="journaux-nombre">{{ f.modifie|date:"d/m/Y H:i" }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="vide">Aucun fichier de journal pour l'instant.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

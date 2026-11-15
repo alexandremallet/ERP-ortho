@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import edition, views, vues_recherche
+from . import edition, views, vues_journaux, vues_recherche
 from .middleware import CHEMIN_SANTE
 
 app_name = "socle"
@@ -17,7 +17,11 @@ urlpatterns = [
     path("taches/ajouter/", views.ajouter_tache, name="ajouter_tache"),
     path("taches/<int:pk>/statut/", views.statut_tache, name="statut_tache"),
     path("parametres/", views.parametres, name="parametres"),
-    path("journal/", views.journal, name="journal"),
+    # Écran « Journal » (décision D78) : incidents, journal technique, audit, fichiers,
+    # rapport de problème. Remplace l'ancienne liste seule du journal d'audit.
+    path("journal/", vues_journaux.ecran, name="journal"),
+    path("journal/incidents/vu/", vues_journaux.incident_vu, name="journal_incident_vu"),
+    path("journal/rapport/", vues_journaux.rapport, name="journal_rapport"),
     path("comptes/", views.liste_comptes, name="comptes"),
     path("comptes/creer/", views.creer_compte, name="creer_compte"),
     path("comptes/<int:pk>/role/", views.role_compte, name="role_compte"),

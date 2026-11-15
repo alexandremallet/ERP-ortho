@@ -183,6 +183,48 @@ class Journal(models.Model):
         raise JournalImmuable("Le journal d'audit ne se supprime pas.")
 
 
+# --- Incidents (décision D78 du 15/11/2026) ------------------------------------------
+
+class Incident(models.Model):
+    """Erreur non prévue : réponse 500, exception de l'entretien ou du travailleur.
+
+    Rien de personnel : ni le message de l'exception ni la valeur des variables ; la pile
+    se réduit aux fichiers, numéros de ligne et noms de fonctions (apps.socle.journaux).
+    """
+
+    class Origine(models.TextChoices):
+        PAGE = "page", "Une page du logiciel"
+        ENTRETIEN = "entretien", "L'entretien automatique"
+        TRAVAILLEUR = "travailleur", "L'assistant, en arrière-plan"
+        AUTRE = "autre", "Autre"
+
+    horodatage = models.DateTimeField(default=horloge.maintenant, db_index=True)
+    origine = models.CharField(max_length=20, choices=Origine.choices, default=Origine.AUTRE)
+    # Chemin de la page sans paramètres de requête, ou fonction d'entretien en échec.
+    chemin = models.CharField(max_length=255, blank=True)
+    methode = models.CharField(max_length=10, blank=True)
+    vue = models.CharField(max_length=150, blank=True)
+    type_exception = models.CharField(max_length=200, blank=True)
+    pile = models.TextField(blank=True)
+    version = models.CharField("version du logiciel", max_length=80, blank=True)
+    vu = models.BooleanField(default=False, db_index=True)
+    vu_le = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "incident"
+        ordering = ["-horodatage", "-id"]
+
+    def __str__(self) -> str:
+        return f"{self.horodatage:%Y-%m-%d %H:%M} {self.origine} {self.type_exception}"
+
+    @property
+    def type_court(self) -> str:
+        return self.type_exception.rsplit(".", 1)[-1] if self.type_exception else ""
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Un incident ne se supprime pas : il se marque « vu ».")
+
+
 # --- Tâches ------------------------------------------------------------------------
 
 class Tache(models.Model):
