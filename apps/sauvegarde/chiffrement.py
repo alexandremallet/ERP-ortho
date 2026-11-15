@@ -1,5 +1,9 @@
 """Chiffrement en flux des sauvegardes (brief §10 : sauvegarde chiffrée).
 
+ANCIEN FORMAT, gardé pour relire les sauvegardes `.orthosav` faites avant le 15/11/2026 :
+depuis la décision D96, les sauvegardes sont des ZIP chiffrés AES-256 (voir `zip_aes`).
+Les exceptions ci-dessous servent aux deux formats.
+
 Format « ORTHOSAV » version 1, tous les entiers en gros-boutiste :
 
     en-tête (39 octets)     magic b"ORTHOSAV" | version (1) | log2(N) scrypt (1) | r (1)

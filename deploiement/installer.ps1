@@ -258,8 +258,8 @@ try {
     Info ("Vos données (base, documents) : " + $ch.Donnees)
     Info ("Pour ouvrir le logiciel : double-cliquez sur l'icône « " + $script:NomLogiciel + " » du bureau.")
     Info "Il s'ouvre aussi tout seul quand vous allumez l'ordinateur."
-    Info "Première chose à faire : la sauvegarde. Branchez une clé USB ou un disque externe, puis"
-    Info "dans le logiciel : menu Sauvegarde, choisissez le dossier, puis « Sauvegarder maintenant »."
+    Info "Première chose à faire : la sauvegarde. Dans le logiciel, menu Sauvegarde :"
+    Info "choisissez le dossier (Google Drive, par exemple) et le mot de passe, puis « Sauvegarder maintenant »."
     Info "Le mode d'emploi complet est dans le paquet : MODE-D-EMPLOI.txt."
     if ($script:Journal) { Info ("Compte rendu de l'installation : " + $script:Journal) }
 

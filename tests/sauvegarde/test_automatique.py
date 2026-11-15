@@ -36,10 +36,13 @@ def _configurer(dossier, destination, derniere=None):
 
 def test_cas_nominal(environnement, destination, coffre, phrase, maintenant, tmp_path):
     _configurer(environnement["dossier"], destination)
+    journaux = environnement["dossier"] / "journaux"
+    journaux.mkdir()
+    (journaux / "technique.log").write_bytes(b"journal fictif\n")
     resultat = automatique.sauvegarder_si_due(maintenant, coffre=coffre)
     assert resultat.faite and resultat.motif == "faite"
     (fichier,) = destination.iterdir()
-    assert fichier.suffix == ".orthosav" and fichier == resultat.fichier
+    assert fichier.suffix == ".zip" and fichier == resultat.fichier
 
     etat = service.lire_etat(environnement["dossier"])
     assert etat.derniere_reussie == maintenant
@@ -47,6 +50,8 @@ def test_cas_nominal(environnement, destination, coffre, phrase, maintenant, tmp
 
     rapport = service.restaurer(fichier=fichier, phrase=phrase, vers=tmp_path / "restauree")
     assert contenu_base(rapport.base) == PATIENTS_FICTIFS
+    assert rapport.nombre_journaux == 1  # journaux du dossier des données compris (D78)
+    assert (rapport.dossier / "journaux" / "technique.log").read_bytes() == b"journal fictif\n"
 
     entree = Journal.objects.get(action="sauvegarde")
     assert entree.detail["fichier"] == fichier.name and entree.detail["automatique"] is True

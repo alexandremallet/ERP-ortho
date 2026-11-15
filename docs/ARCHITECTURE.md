@@ -12,7 +12,7 @@ provisoirement pendant la nuit du 12/11/2026 ; rien n'y est irréversible.
 | Serveur | waitress, lié à `127.0.0.1` | WSGI pur Python, rien à installer sur Windows |
 | Fichiers statiques | whitenoise, HTMX embarqué dans `static/` | Aucun CDN : l'interface marche sans réseau |
 | Base | SQLite, mode WAL, hors dépôt | Sauvegarde par copie cohérente (API `backup` de SQLite) |
-| Chiffrement des sauvegardes | `cryptography` (AES-256-GCM, clé dérivée par scrypt) | Bibliothèque de référence, roues Windows |
+| Chiffrement des sauvegardes | ZIP chiffré AES-256 (norme WinZip AE-2), écrit avec `cryptography` ; ancien format `.orthosav` (AES-256-GCM, scrypt) encore relu | D96 : un logiciel courant (7-Zip) doit pouvoir l'ouvrir avec le mot de passe |
 | Secrets | `keyring` → gestionnaire d'identifiants de Windows | Brief §10 |
 | PDF | HTML + CSS imprimés par Edge (ou Chrome) sans interface | Brief §11 ; essai au lot 0 |
 | Tests | pytest + pytest-django, données fictives | Un scénario de bout en bout par lot |

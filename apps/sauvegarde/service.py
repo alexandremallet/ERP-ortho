@@ -1,11 +1,21 @@
-"""Sauvegarde quotidienne chiffrée et restauration (brief §10, §12 lot 0).
+"""Sauvegarde quotidienne chiffrée et restauration (brief §10, §12 lot 0, décisions D78, D96).
 
 Ce module ne dépend pas de Django : il reçoit des chemins et une horloge.
 
-Archive (zip, avant chiffrement) :
-    <nom de la base>        copie cohérente obtenue par l'API backup de SQLite
-    documents/...           arborescence des documents
-    manifeste.json          version, date, empreinte SHA-256 et taille de chaque fichier
+Fichier produit (D96) : `ortho-sauvegarde-AAAAMMJJ-HHMMSS.zip`, une archive ZIP chiffrée
+AES-256 (norme WinZip AE-2, voir `zip_aes`) que 7-Zip, WinZip, PeaZip… ouvrent avec le
+mot de passe. Elle contient deux entrées seulement, pour qu'aucun nom de fichier (les
+dossiers portent des noms de patients) ne soit lisible sans le mot de passe :
+
+    LISEZ-MOI.txt           en clair : comment l'ouvrir (aucune donnée)
+    sauvegarde.zip          chiffrée : un zip ordinaire qui contient
+        <nom de la base>        copie cohérente obtenue par l'API backup de SQLite
+        documents/...           arborescence des documents (ordonnances comprises, D78)
+        journaux/...            journaux du logiciel, s'ils existent (D78)
+        manifeste.json          version, date, empreinte SHA-256 et taille de chaque fichier
+
+Les sauvegardes de l'ancien format (`.orthosav`, voir `chiffrement`) restent restaurables :
+le format est reconnu à la lecture.
 """
 from __future__ import annotations
 
@@ -22,21 +32,22 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
-from .chiffrement import (
-    FichierCorrompu,
-    ParametresScrypt,
-    chiffrer_flux,
-    dechiffrer_fichier,
-    dechiffrer_flux,
-)
+from . import zip_aes
+from .chiffrement import MAGIC as MAGIC_ANCIEN_FORMAT
+from .chiffrement import FichierCorrompu, ParametresScrypt, dechiffrer_fichier
 
 journal = logging.getLogger(__name__)
 
-EXTENSION = ".orthosav"
+EXTENSION = ".zip"
+EXTENSION_ANCIEN_FORMAT = ".orthosav"
 PREFIXE_NOM = "ortho-sauvegarde-"
 NOM_MANIFESTE = "manifeste.json"
+NOM_INTERNE = "sauvegarde.zip"
+NOM_LISEZ_MOI = "LISEZ-MOI.txt"
 DOSSIER_DOCUMENTS = "documents"
-VERSION_MANIFESTE = 1
+DOSSIER_JOURNAUX = "journaux"
+VERSION_MANIFESTE = 2
+VERSIONS_MANIFESTE_LUES = (1, 2)  # 1 : sauvegardes d'avant le 15/11/2026, sans journaux
 NOM_ETAT = "sauvegarde_etat.json"
 _TAILLE_LECTURE = 1 << 20
 
@@ -61,6 +72,42 @@ class RapportRestauration:
     nombre_documents: int
     taille_totale: int
     integrite_base: str
+    nombre_journaux: int = 0
+    format: str = "zip"  # « zip » (ZIP chiffré AES-256) ou « ancien » (.orthosav)
+
+
+# --- Mode d'emploi en clair ----------------------------------------------------
+
+
+def texte_lisez_moi(maintenant: datetime) -> bytes:
+    """Mode d'emploi glissé en clair dans la sauvegarde : ni donnée de patient, ni
+    coordonnée du cabinet. Fins de ligne Windows et marque UTF-8 pour le Bloc-notes."""
+    texte = f"""Sauvegarde du logiciel de gestion orthophonique
+Faite le {maintenant:%d/%m/%Y à %H:%M}.
+
+Ce fichier est une archive ZIP chiffrée (AES-256). Son contenu ne se lit qu'avec le
+mot de passe choisi dans l'écran « Sauvegarde » du logiciel. Sans ce mot de passe,
+personne ne peut le lire.
+
+POUR L'OUVRIR SANS LE LOGICIEL
+1. Installez 7-Zip, gratuit (site 7-zip.org). PeaZip, WinZip ou Keka (sur Mac)
+   conviennent aussi. L'explorateur de Windows, lui, ne sait pas toujours ouvrir
+   ce genre de fichier chiffré.
+2. Clic droit sur le fichier ortho-sauvegarde-....zip, puis 7-Zip, puis
+   « Ouvrir l'archive ».
+3. Double-cliquez sur « {NOM_INTERNE} » : 7-Zip demande le mot de passe.
+4. Dans {NOM_INTERNE} se trouvent :
+   - ortho.sqlite3 : la base du logiciel (patients, actes, factures, paiements…) ;
+   - documents : les ordonnances scannées, les factures, les comptes rendus ;
+   - journaux : les journaux du logiciel, s'il y en avait ;
+   - {NOM_MANIFESTE} : la liste des fichiers avec leur empreinte, qui permet de
+     vérifier qu'aucun n'est abîmé.
+
+POUR LA REMETTRE DANS LE LOGICIEL
+Suivez la rubrique « Restaurer une sauvegarde » de l'écran Sauvegarde, ou le mode
+d'emploi d'installation. Le logiciel vérifie chaque fichier avant de le remettre.
+"""
+    return "\ufeff".encode("utf-8") + texte.replace("\n", "\r\n").encode("utf-8")
 
 
 # --- Sauvegarde ------------------------------------------------------------
@@ -74,38 +121,52 @@ def _copier_base(base: Path, copie: Path) -> None:
         cible.execute("PRAGMA journal_mode=DELETE")
 
 
-def _fichiers_documents(documents: Path) -> list[tuple[str, Path]]:
-    if not documents.is_dir():
+def _ecriture_en_cours(nom: str) -> bool:
+    """Fichier temporaire d'une écriture atomique en cours (« .nom.xxxx.partiel »)."""
+    return nom.startswith(".") and nom.endswith(".partiel")
+
+
+def _fichiers(dossier: Path | None, prefixe: str) -> list[tuple[str, Path]]:
+    if dossier is None or not dossier.is_dir():
         return []
     entrees = []
-    for racine, dossiers, fichiers in os.walk(documents):
+    for racine, dossiers, fichiers in os.walk(dossier):
         dossiers.sort()
         for nom in sorted(fichiers):
             chemin = Path(racine) / nom
-            if chemin.is_file() and not chemin.is_symlink():
-                relatif = chemin.relative_to(documents).as_posix()
-                entrees.append((f"{DOSSIER_DOCUMENTS}/{relatif}", chemin))
+            if chemin.is_file() and not chemin.is_symlink() and not _ecriture_en_cours(nom):
+                relatif = chemin.relative_to(dossier).as_posix()
+                entrees.append((f"{prefixe}/{relatif}", chemin))
     return entrees
 
 
 def _ajouter(archive: zipfile.ZipFile, nom: str, chemin: Path) -> dict:
-    info = zipfile.ZipInfo.from_file(chemin, nom)
-    info.compress_type = zipfile.ZIP_DEFLATED
-    taille = chemin.stat().st_size
-    empreinte = hashlib.sha256()
-    with open(chemin, "rb") as entree, archive.open(info, "w", force_zip64=taille > 1 << 30) as sortie:
-        while bloc := entree.read(_TAILLE_LECTURE):
-            empreinte.update(bloc)
-            sortie.write(bloc)
+    """Ajoute `chemin` sous `nom`. La taille notée est celle réellement lue : un journal
+    qui grandit pendant la sauvegarde reste cohérent avec son empreinte."""
+    with open(chemin, "rb") as entree:  # ouvert d'abord : rien n'est écrit s'il a disparu
+        info = zipfile.ZipInfo.from_file(chemin, nom)
+        info.compress_type = zipfile.ZIP_DEFLATED
+        empreinte, taille = hashlib.sha256(), 0
+        with archive.open(info, "w", force_zip64=info.file_size > 1 << 30) as sortie:
+            while bloc := entree.read(_TAILLE_LECTURE):
+                empreinte.update(bloc)
+                taille += len(bloc)
+                sortie.write(bloc)
     return {"chemin": nom, "taille": taille, "sha256": empreinte.hexdigest()}
 
 
 def _construire_archive(copie_base: Path, nom_base: str, documents: Path, zip_chemin: Path,
-                        maintenant: datetime) -> dict:
+                        maintenant: datetime, journaux: Path | None = None) -> dict:
     with zipfile.ZipFile(zip_chemin, "w", allowZip64=True) as archive:
         fichiers = [_ajouter(archive, nom_base, copie_base)]
-        for nom, chemin in _fichiers_documents(documents):
+        for nom, chemin in _fichiers(documents, DOSSIER_DOCUMENTS):
             fichiers.append(_ajouter(archive, nom, chemin))
+        for nom, chemin in _fichiers(journaux, DOSSIER_JOURNAUX):
+            try:
+                fichiers.append(_ajouter(archive, nom, chemin))
+            except FileNotFoundError:
+                # Un journal regroupé (D78) peut disparaître entre la liste et la copie.
+                journal.info("Journal disparu pendant la sauvegarde : ignoré.")
         manifeste = {
             "format": VERSION_MANIFESTE,
             "application": "OrthoGestion",
@@ -121,6 +182,33 @@ def nom_sauvegarde(maintenant: datetime) -> str:
     return f"{PREFIXE_NOM}{maintenant:%Y%m%d-%H%M%S}{EXTENSION}"
 
 
+def _chiffrer(entree, taille: int, sortie, phrase: str, maintenant: datetime,
+              forcer_zip64: bool) -> None:
+    """Écrit le ZIP chiffré : mode d'emploi en clair, puis le zip interne chiffré."""
+    zip_aes.ecrire_archive(
+        sortie,
+        claires=[zip_aes.EntreeClaire(NOM_LISEZ_MOI, texte_lisez_moi(maintenant))],
+        chiffrees=[zip_aes.EntreeChiffree(NOM_INTERNE, entree, taille)],
+        mot_de_passe=phrase, date=maintenant, forcer_zip64=forcer_zip64,
+    )
+
+
+def _dechiffrer(entree, sortie, phrase: str) -> None:
+    """Contrôle tout le ZIP chiffré et écrit le zip interne dans `sortie`."""
+    zip_aes.extraire(entree, NOM_INTERNE, sortie, phrase)
+
+
+def format_du_fichier(fichier: Path) -> str:
+    """« zip » (format actuel) ou « ancien » (.orthosav) ; `FichierCorrompu` sinon."""
+    with open(fichier, "rb") as entree:
+        debut = entree.read(len(MAGIC_ANCIEN_FORMAT))
+    if debut.startswith(zip_aes.DEBUT_ZIP):
+        return "zip"
+    if debut == MAGIC_ANCIEN_FORMAT:
+        return "ancien"
+    raise FichierCorrompu("Ce fichier n'est pas une sauvegarde du logiciel.")
+
+
 def sauvegarder(
     *,
     base: Path,
@@ -129,14 +217,22 @@ def sauvegarder(
     phrase: str,
     maintenant: datetime,
     parametres: ParametresScrypt | None = None,
+    journaux: Path | None = None,
+    _forcer_zip64: bool = False,
 ) -> Path:
-    """Produit `destination/ortho-sauvegarde-AAAAMMJJ-HHMMSS.orthosav` et la relit.
+    """Produit `destination/ortho-sauvegarde-AAAAMMJJ-HHMMSS.zip` et la relit.
 
     Le fichier n'apparaît sous son nom définitif qu'après une relecture de contrôle
-    réussie (déchiffrement complet et vérification de chaque empreinte). Aucune
-    ancienne sauvegarde n'est supprimée.
+    réussie (déchiffrement complet, contrôle d'intégrité et vérification de chaque
+    empreinte). Aucune ancienne sauvegarde n'est supprimée.
+
+    `parametres` (coût scrypt) ne servait qu'à l'ancien format : il est accepté et ignoré,
+    la norme WinZip imposant son propre calcul de clé. `journaux` : dossier des journaux,
+    ajouté s'il existe. `_forcer_zip64` : réservé aux tests.
     """
+    del parametres  # accepté pour compatibilité des appelants
     base, documents, destination = Path(base), Path(documents), Path(destination)
+    journaux = Path(journaux) if journaux is not None else None
     if not base.is_file():
         raise ErreurSauvegarde(f"Base introuvable : {base}")
     if not destination.is_dir():
@@ -155,14 +251,17 @@ def sauvegarder(
         copie_base = dossier_clair / base.name
         _copier_base(base, copie_base)
         zip_chemin = dossier_clair / "archive.zip"
-        _construire_archive(copie_base, base.name, documents, zip_chemin, maintenant)
+        _construire_archive(copie_base, base.name, documents, zip_chemin, maintenant,
+                            journaux=journaux)
+        copie_base.unlink()
 
         fd, nom_temporaire = tempfile.mkstemp(
             dir=destination, prefix=f".{final.name}.", suffix=".partiel"
         )
         temporaire = Path(nom_temporaire)
         with os.fdopen(fd, "wb") as sortie, open(zip_chemin, "rb") as entree:
-            chiffrer_flux(entree, sortie, phrase, parametres=parametres)
+            _chiffrer(entree, zip_chemin.stat().st_size, sortie, phrase, maintenant,
+                      _forcer_zip64)
             sortie.flush()
             os.fsync(sortie.fileno())
         zip_chemin.unlink()
@@ -172,7 +271,7 @@ def sauvegarder(
         # n'apparaisse jamais sous un nom définitif (os.replace ne change pas les octets).
         controle = dossier_clair / "controle.zip"
         with open(temporaire, "rb") as entree, open(controle, "wb") as sortie:
-            dechiffrer_flux(entree, sortie, phrase)
+            _dechiffrer(entree, sortie, phrase)
         try:
             with zipfile.ZipFile(controle) as archive:
                 _parcourir_archive(archive, extraire_vers=None)
@@ -214,7 +313,7 @@ def _lire_manifeste(archive: zipfile.ZipFile) -> dict:
         raise SauvegardeInvalide("Manifeste absent de l'archive.") from None
     except (ValueError, UnicodeDecodeError):
         raise SauvegardeInvalide("Manifeste illisible.") from None
-    if not isinstance(manifeste, dict) or manifeste.get("format") != VERSION_MANIFESTE:
+    if not isinstance(manifeste, dict) or manifeste.get("format") not in VERSIONS_MANIFESTE_LUES:
         raise SauvegardeInvalide("Version de manifeste non prise en charge.")
     fichiers = manifeste.get("fichiers")
     if not isinstance(fichiers, list) or not all(
@@ -294,6 +393,7 @@ def _dossier_vide_ou_absent(vers: Path) -> bool:
 def restaurer(*, fichier: Path, phrase: str, vers: Path) -> RapportRestauration:
     """Restaure une sauvegarde dans `vers`, qui doit être vide ou inexistant.
 
+    Le format (ZIP chiffré ou ancien `.orthosav`) est reconnu à la lecture.
     L'extraction se fait dans un dossier voisin, renommé en `vers` seulement si
     toutes les empreintes et l'intégrité de la base sont vérifiées.
     """
@@ -310,7 +410,12 @@ def restaurer(*, fichier: Path, phrase: str, vers: Path) -> RapportRestauration:
     preparation: Path | None = Path(tempfile.mkdtemp(dir=vers.parent, prefix=".ortho-restauration-"))
     try:
         zip_chemin = dossier_clair / "archive.zip"
-        dechiffrer_fichier(fichier, zip_chemin, phrase)
+        format_fichier = format_du_fichier(fichier)
+        if format_fichier == "zip":
+            with open(fichier, "rb") as entree, open(zip_chemin, "wb") as sortie:
+                _dechiffrer(entree, sortie, phrase)
+        else:
+            dechiffrer_fichier(fichier, zip_chemin, phrase)
         try:
             with zipfile.ZipFile(zip_chemin) as archive:
                 manifeste = _parcourir_archive(archive, extraire_vers=preparation)
@@ -333,14 +438,18 @@ def restaurer(*, fichier: Path, phrase: str, vers: Path) -> RapportRestauration:
         if preparation is not None:
             shutil.rmtree(preparation, ignore_errors=True)
 
-    documents = [f for f in manifeste["fichiers"] if f["chemin"] != manifeste["base"]]
+    def nombre(prefixe: str) -> int:
+        return sum(1 for f in manifeste["fichiers"] if f["chemin"].startswith(f"{prefixe}/"))
+
     return RapportRestauration(
         dossier=vers,
         base=vers / manifeste["base"],
         date_sauvegarde=str(manifeste.get("date", "")),
-        nombre_documents=len(documents),
+        nombre_documents=nombre(DOSSIER_DOCUMENTS),
         taille_totale=sum(f["taille"] for f in manifeste["fichiers"]),
         integrite_base=integrite,
+        nombre_journaux=nombre(DOSSIER_JOURNAUX),
+        format=format_fichier,
     )
 
 

@@ -148,14 +148,14 @@ def _etape_sauvegarde(detail: bool) -> Etape:
     elif etat.destination.is_dir():
         details.append("Dossier de destination : choisi, support présent.")
     else:
-        details.append("Dossier de destination : choisi, mais le support externe n'est pas "
-                       "branché.")
+        details.append("Dossier de destination : choisi, mais il n'est pas joignable "
+                       "pour l'instant.")
     if detail:
         phrase = _etat_phrase()
         details.append({
-            "enregistree": "Phrase secrète : enregistrée dans Windows.",
-            "absente": "Phrase secrète : pas encore enregistrée.",
-            "indisponible": "Phrase secrète : impossible à vérifier (gestionnaire "
+            "enregistree": "Mot de passe : enregistré dans Windows.",
+            "absente": "Mot de passe : pas encore enregistré.",
+            "indisponible": "Mot de passe : impossible à vérifier (gestionnaire "
                             "d'identifiants de Windows indisponible).",
         }[phrase])
     derniere = etat.derniere_reussie
@@ -171,8 +171,8 @@ def _etape_sauvegarde(detail: bool) -> Etape:
     if fait:
         resume = "La sauvegarde est réglée et a déjà fonctionné."
     elif etat.destination is None:
-        resume = "Choisissez le dossier de la clé USB ou du disque externe, puis la " \
-                 "phrase secrète."
+        resume = "Choisissez le dossier de la sauvegarde (Google Drive, par exemple), puis le " \
+                 "mot de passe."
     else:
         resume = "Le dossier est choisi ; il reste à réussir une première sauvegarde."
     return Etape(4, "sauvegarde", "La sauvegarde", fait, resume, details,

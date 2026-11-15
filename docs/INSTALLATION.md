@@ -133,14 +133,22 @@ après quelques secondes. Faites ensuite, dans cet ordre :
    vérifiez quelques montants (par exemple le bilan à 88,37 €), puis cliquez sur
    « Valider cette grille ». Tant qu'elle n'est pas validée, le logiciel affiche
    « non validée ».
-3. **Configurer la sauvegarde sur un support externe** (une clé USB ou un disque que
-   vous gardez avec vous) : menu **Sauvegarde**. Branchez le support, indiquez son
-   dossier puis « Enregistrer ce dossier ». Choisissez une **phrase secrète** (une
-   longue phrase qui sert de mot de passe pour chiffrer, c'est-à-dire rendre illisible
-   sans elle, la sauvegarde ; au moins douze caractères), puis « Enregistrer la
-   phrase ». **Notez-la sur papier et rangez-la en lieu sûr** : sans elle, la
-   sauvegarde ne peut pas être relue. Cliquez ensuite sur « Sauvegarder maintenant ». Le logiciel fait ensuite une sauvegarde chaque jour quand le support
-   est branché.
+3. **Configurer la sauvegarde** : menu **Sauvegarde**.
+   - **Le dossier** : si Google Drive est installé sur la Surface, l'écran propose un
+     bouton « Utiliser G:\Mon Drive\Sauvegardes OrthoGestion » : un clic suffit (le
+     dossier est créé dans votre Drive). Sinon, indiquez le chemin d'un dossier qui
+     existe déjà (un dossier de Google Drive, ou une clé USB) puis « Enregistrer ce
+     dossier ».
+   - **Le mot de passe** : choisissez-en un long et compliqué (au moins douze
+     caractères ; lettres sans accent, chiffres, espaces et signes du clavier comme
+     `! ? - _ # @`), puis « Enregistrer le mot de passe ». Il sert à chiffrer,
+     c'est-à-dire rendre illisible sans lui, chaque sauvegarde. **Notez-le sur papier et
+     rangez-le en lieu sûr** : sans lui, personne (pas même vous) ne peut relire une
+     sauvegarde. Le logiciel le garde dans le coffre de Windows pour la sauvegarde
+     automatique ; il n'est écrit dans aucun fichier.
+   - Cliquez ensuite sur « Sauvegarder maintenant ». Le logiciel fait ensuite une
+     sauvegarde chaque jour, tant que le dossier est accessible (Google Drive ouvert, ou
+     clé branchée). Aucune ancienne sauvegarde n'est effacée.
 4. **Régler la messagerie Gmail** : menu **Messagerie (réglage des e-mails)**. Gmail
    refuse votre mot de passe habituel pour un logiciel ; il faut un **mot de passe
    d'application** (un code de 16 lettres que Google fabrique pour un seul logiciel) :
@@ -167,8 +175,8 @@ après quelques secondes. Faites ensuite, dans cet ordre :
 - Fermer la fenêtre ne l'arrête pas complètement : il continue de tourner discrètement
   pour finir les envois en attente. C'est voulu. Il s'arrête quand vous éteignez la
   Surface.
-- Branchez le support de sauvegarde de temps en temps (idéalement chaque jour) : la
-  sauvegarde se fait d'elle-même. L'écran Sauvegarde indique la date de la dernière.
+- La sauvegarde se fait d'elle-même chaque jour si Google Drive est ouvert (ou si la
+  clé de sauvegarde est branchée). L'écran Sauvegarde indique la date de la dernière.
 
 ---
 
@@ -244,7 +252,50 @@ données de santé ne partent pas dans le nuage.
 | `journaux` | Les comptes rendus d'installation et de mise à jour. |
 | `application`, `environnement` | Le logiciel lui-même (remplacé à chaque mise à jour). |
 
-Les sauvegardes chiffrées sont sur votre support externe, dans le dossier choisi.
+Les sauvegardes chiffrées sont dans le dossier choisi à l'écran Sauvegarde (par exemple
+`G:\Mon Drive\Sauvegardes OrthoGestion`), une par jour, nommées
+`ortho-sauvegarde-AAAAMMJJ-HHMMSS.zip` (année, mois, jour, heure). Chacune contient la
+base, tous les documents (ordonnances scannées, factures, comptes rendus) et les
+journaux. Le fichier est chiffré avant d'être déposé : sans le mot de passe, personne ne
+peut le lire, même si quelqu'un accède à votre Google Drive.
+
+### Rouvrir une sauvegarde à la main, sans le logiciel
+
+Pour vérifier une sauvegarde ou récupérer un document, par exemple depuis un autre
+ordinateur :
+
+1. Installez **7-Zip**, gratuit (site `7-zip.org`). PeaZip, WinZip ou Keka (sur Mac)
+   conviennent aussi. L'explorateur de Windows ne sait pas toujours ouvrir ces fichiers
+   chiffrés.
+2. Clic droit sur le fichier `ortho-sauvegarde-….zip` → **7-Zip** → **Ouvrir
+   l'archive**. Deux éléments apparaissent : `LISEZ-MOI.txt` (ce mode d'emploi, lisible
+   par tous, sans aucune donnée) et `sauvegarde.zip`.
+3. Double-cliquez sur `sauvegarde.zip` : 7-Zip demande le **mot de passe**. Vous y
+   trouvez `ortho.sqlite3` (la base), le dossier `documents` (les ordonnances sont
+   rangées par établissement puis par patient), le dossier `journaux` et
+   `manifeste.json` (la liste des fichiers avec leur empreinte).
+
+Un mauvais mot de passe donne « Mot de passe incorrect » (« Wrong password ») et rien
+n'est extrait.
+
+### Remettre une sauvegarde dans le logiciel (restauration)
+
+La restauration n'écrase jamais des données : elle se fait dans un dossier vide, puis
+on indique au logiciel d'utiliser ce dossier.
+
+1. Fermez le logiciel.
+2. Copiez le fichier `ortho-sauvegarde-….zip` voulu sur la Surface (depuis Google Drive
+   ou la clé). Les anciennes sauvegardes en `.orthosav` se restaurent de la même façon.
+3. Ouvrez une fenêtre de commande dans le dossier du logiciel
+   (`%LOCALAPPDATA%\OrthoGestion\application`) et tapez :
+   `..\environnement\Scripts\python.exe manage.py restaurer "CHEMIN\ortho-sauvegarde-….zip" --vers "%LOCALAPPDATA%\OrthoGestion-restauree"`
+4. Saisissez le mot de passe quand il est demandé (rien ne s'affiche pendant la
+   frappe : c'est normal). Le logiciel vérifie l'intégrité du fichier, l'empreinte de
+   chaque document et la base, puis affiche « Restauration réussie et vérifiée » avec le
+   nombre de documents et de journaux remis. Au moindre écart, rien n'est restauré et
+   le message dit pourquoi (« Mot de passe incorrect », « fichier abîmé »…).
+5. Envoyez-moi une photo de ce message : je ferai pointer le logiciel vers le dossier
+   restauré (variable `ORTHO_DATA_DIR`). Vos données d'origine ne sont pas touchées.
 
 ---
 

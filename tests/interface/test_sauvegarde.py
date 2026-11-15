@@ -31,29 +31,29 @@ def test_ecran_de_sauvegarde_refus_et_phrase_jamais_reaffichee(page, url, tmp_pa
 
     # Phrase trop courte : refusée par le navigateur (minlength), et par le serveur qui ne
     # réaffiche jamais la saisie.
-    page.get_by_label("Nouvelle phrase secrète").fill("courte")
-    page.get_by_label("Confirmez la phrase").fill("courte")
-    champ = page.get_by_label("Nouvelle phrase secrète")
+    page.get_by_label("Nouveau mot de passe").fill("courte")
+    page.get_by_label("Confirmez le mot de passe").fill("courte")
+    champ = page.get_by_label("Nouveau mot de passe")
     if champ.evaluate("e => e.validationMessage"):
         adresse = page.url
-        page.get_by_role("button", name="Enregistrer la phrase").tap()
+        page.get_by_role("button", name="Enregistrer le mot de passe").tap()
         assert page.url == adresse  # formulaire bloqué par le navigateur
         page.locator("#phrase form").evaluate("f => { f.noValidate = true; }")
     with page.expect_navigation():
-        page.get_by_role("button", name="Enregistrer la phrase").tap()
-    expect(page.locator("#phrase ul.erreurs")).to_contain_text("trop courte")
+        page.get_by_role("button", name="Enregistrer le mot de passe").tap()
+    expect(page.locator("#phrase ul.erreurs")).to_contain_text("trop court")
     coffre = environnement_session["etat"]["coffre"]
     assert coffre.lire(NOM_PHRASE_SAUVEGARDE) is None
     assert "courte" not in page.locator("#phrase").evaluate(
         "s => Array.from(s.querySelectorAll('input')).map(i => i.value).join('|')")
 
     # Phrase valide : définie, jamais réaffichée.
-    page.get_by_label("Nouvelle phrase secrète").fill(PHRASE)
-    page.get_by_label("Confirmez la phrase").fill(PHRASE)
+    page.get_by_label("Nouveau mot de passe").fill(PHRASE)
+    page.get_by_label("Confirmez le mot de passe").fill(PHRASE)
     with page.expect_navigation():
-        page.get_by_role("button", name="Enregistrer la phrase").tap()
+        page.get_by_role("button", name="Enregistrer le mot de passe").tap()
     assert coffre.lire(NOM_PHRASE_SAUVEGARDE) == PHRASE
-    expect(page.locator("#phrase")).to_contain_text("définie")
+    expect(page.locator("#phrase")).to_contain_text("défini")
     assert PHRASE not in page.content()
     page.reload()
     assert PHRASE not in page.content()

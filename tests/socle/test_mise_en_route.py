@@ -91,14 +91,14 @@ def test_sauvegarde_faite_apres_une_premiere_reussite(donnees, tmp_path, coffre_
     sauvegarde = etat("sauvegarde", detail=True)
     assert not sauvegarde.fait
     assert any("pas encore choisi" in d for d in sauvegarde.details)
-    assert any("pas encore enregistrée" in d for d in sauvegarde.details)
+    assert any("pas encore enregistré" in d for d in sauvegarde.details)
     support = tmp_path / "cle-usb-fictive"
     support.mkdir()
     service.ecrire_etat(donnees, service.EtatSauvegarde(destination=support))
     coffre_fictif.ecrire(NOM_PHRASE_SAUVEGARDE, "phrase fictive de test")
     sauvegarde = etat("sauvegarde", detail=True)
     assert not sauvegarde.fait
-    assert any("enregistrée dans Windows" in d for d in sauvegarde.details)
+    assert any("enregistré dans Windows" in d for d in sauvegarde.details)
     service.ecrire_etat(donnees, service.EtatSauvegarde(
         destination=support, derniere_reussie=datetime(2026, 11, 13, 20, 0, tzinfo=tz.utc),
         dernier_fichier="ortho-sauvegarde-fictive.orthosav"))

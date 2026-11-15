@@ -111,7 +111,8 @@ def test_definir_phrase_remplace_la_phrase(environnement, destination, coffre_me
 
 
 @pytest.mark.parametrize(
-    "reponses", [["courte", "courte"], ["phrase fictive assez longue", "phrase differente !!"]]
+    "reponses", [["courte", "courte"], ["phrase fictive assez longue", "phrase differente !!"],
+                 ["mot de passe fictif accentué", "mot de passe fictif accentué"]]
 )
 def test_phrase_refusee(environnement, destination, coffre_memoire, monkeypatch, reponses):
     _saisies(monkeypatch, MODULE, reponses)
@@ -144,7 +145,7 @@ def test_restaurer_phrase_incorrecte_code_non_nul(environnement, destination, co
     with pytest.raises(CommandError) as erreur:
         _lancer("restaurer", str(fichier), "--vers", str(tmp_path / "r"))
     assert erreur.value.returncode != 0
-    assert "incorrecte" in str(erreur.value)
+    assert "incorrect" in str(erreur.value)
     assert not (tmp_path / "r").exists()
 
 

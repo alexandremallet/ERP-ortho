@@ -1,9 +1,10 @@
 """manage.py sauvegarder [--destination DOSSIER] [--definir-phrase] [--dry-run]
 
-Sauvegarde chiffrée de la base et des documents vers un support externe (brief §10).
-La phrase secrète est lue dans le gestionnaire d'identifiants de Windows ; si elle
-n'y est pas (ou avec --definir-phrase), elle est demandée au clavier sans écho,
-jamais en argument.
+Sauvegarde chiffrée de la base, des documents (ordonnances comprises) et des journaux
+vers le dossier choisi (un dossier Google Drive, une clé USB…) : une archive ZIP chiffrée
+AES-256 que 7-Zip ouvre avec le mot de passe (décision D96). Le mot de passe est lu dans
+le gestionnaire d'identifiants de Windows ; s'il n'y est pas (ou avec --definir-phrase),
+il est demandé au clavier sans écho, jamais en argument.
 """
 from __future__ import annotations
 
@@ -16,8 +17,9 @@ from django.utils import timezone
 
 from apps.sauvegarde.chiffrement import ErreurChiffrement
 from apps.sauvegarde.coffre import NOM_PHRASE_SAUVEGARDE, ErreurCoffre, coffre_par_defaut
-from apps.sauvegarde.disque import avertissement_disque
+from apps.sauvegarde.disque import avertissement_disque, est_dans_google_drive
 from apps.sauvegarde.service import (
+    DOSSIER_JOURNAUX,
     ErreurSauvegarde,
     EtatSauvegarde,
     ecrire_etat,
@@ -26,9 +28,16 @@ from apps.sauvegarde.service import (
     sauvegarde_due,
     sauvegarder,
 )
+from apps.sauvegarde.zip_aes import mot_de_passe_portable
 
-# DÉCISION PROVISOIRE : longueur minimale de la phrase secrète de sauvegarde.
+# DÉCISION PROVISOIRE : longueur minimale du mot de passe de sauvegarde.
 LONGUEUR_MIN_PHRASE = 12
+
+MESSAGE_CARACTERES = (
+    "Utilisez seulement des lettres sans accent, des chiffres, des espaces et les signes "
+    "du clavier (par exemple ! ? - _ # @) : certains logiciels lisent mal les lettres "
+    "accentuées, et la sauvegarde ne s'ouvrirait pas avec eux."
+)
 
 
 def chemins() -> tuple[Path, Path, Path]:
@@ -40,13 +49,20 @@ def chemins() -> tuple[Path, Path, Path]:
     )
 
 
+def journaux_de(dossier_donnees: Path) -> Path:
+    """Dossier des journaux du logiciel (D78) : sauvegardé s'il existe."""
+    return Path(dossier_donnees) / DOSSIER_JOURNAUX
+
+
 def demander_nouvelle_phrase() -> str:
-    phrase = getpass.getpass("Nouvelle phrase secrète de sauvegarde : ")
+    phrase = getpass.getpass("Nouveau mot de passe de la sauvegarde : ")
     if len(phrase) < LONGUEUR_MIN_PHRASE:
         raise CommandError(
-            f"Phrase trop courte : {LONGUEUR_MIN_PHRASE} caractères au moins.", returncode=2
+            f"Mot de passe trop court : {LONGUEUR_MIN_PHRASE} caractères au moins.", returncode=2
         )
-    if getpass.getpass("Confirmez la phrase : ") != phrase:
+    if not mot_de_passe_portable(phrase):
+        raise CommandError(MESSAGE_CARACTERES, returncode=2)
+    if getpass.getpass("Confirmez le mot de passe : ") != phrase:
         raise CommandError("Les deux saisies diffèrent : rien n'a été enregistré.", returncode=2)
     return phrase
 
@@ -58,15 +74,25 @@ def _meme_lecteur(a: Path, b: Path) -> bool:
         return False
 
 
+def alerte_meme_disque(destination: Path, dossier_donnees: Path) -> bool:
+    """Vrai si la sauvegarde resterait sur le disque des données sans en sortir.
+
+    Un dossier Google Drive est sur le disque du poste en mode « miroir », mais son
+    contenu part sur Google Drive : pas d'alerte dans ce cas.
+    """
+    return _meme_lecteur(destination, dossier_donnees) and not est_dans_google_drive(destination)
+
+
 class Command(BaseCommand):
-    help = "Sauvegarde chiffrée de la base et des documents vers un dossier externe."
+    help = ("Sauvegarde chiffrée (ZIP AES-256, mot de passe) de la base, des documents et "
+            "des journaux vers le dossier choisi.")
 
     def add_arguments(self, parser):
         parser.add_argument("--destination", help="Dossier de destination (mémorisé).")
         parser.add_argument(
             "--definir-phrase",
             action="store_true",
-            help="Saisir une nouvelle phrase secrète et l'enregistrer dans le coffre Windows.",
+            help="Saisir un nouveau mot de passe et l'enregistrer dans le coffre Windows.",
         )
         parser.add_argument(
             "--dry-run", action="store_true", help="Dire ce qui serait fait, sans rien écrire."
@@ -84,7 +110,8 @@ class Command(BaseCommand):
             )
         if not cible.is_dir():
             raise CommandError(
-                f"Dossier de destination introuvable : {cible}. Le support externe est-il branché ?",
+                f"Dossier de destination introuvable : {cible}. La clé ou le disque est-il "
+                "branché ? Google Drive est-il ouvert ?",
                 returncode=2,
             )
         if not base.is_file():
@@ -92,29 +119,31 @@ class Command(BaseCommand):
 
         coffre = coffre_par_defaut()
         maintenant = timezone.localtime()
-        if _meme_lecteur(cible, dossier_donnees):
+        if alerte_meme_disque(cible, dossier_donnees):
             self.stderr.write(
                 "Attention : la destination est sur le même disque que les données ; "
-                "choisissez un support externe."
+                "choisissez un dossier Google Drive ou un support externe."
             )
 
         if dry_run:
-            self._dry_run(base, documents, cible, coffre, etat, maintenant, definir_phrase,
-                          memoriser=bool(destination))
+            self._dry_run(base, documents, dossier_donnees, cible, coffre, etat, maintenant,
+                          definir_phrase, memoriser=bool(destination))
             return
 
         try:
             phrase = None if definir_phrase else coffre.lire(NOM_PHRASE_SAUVEGARDE)
             if phrase is None:
                 if not definir_phrase:
-                    self.stdout.write("Aucune phrase secrète dans le coffre : définissez-la.")
+                    self.stdout.write("Aucun mot de passe dans le coffre : définissez-le.")
                 else:
                     self.stdout.write(
-                        "Les sauvegardes existantes restent lisibles avec l'ancienne phrase seulement."
+                        "Les sauvegardes existantes restent lisibles avec l'ancien mot de "
+                        "passe seulement."
                     )
                 phrase = demander_nouvelle_phrase()
                 coffre.ecrire(NOM_PHRASE_SAUVEGARDE, phrase)
-                self.stdout.write("Phrase enregistrée dans le gestionnaire d'identifiants de Windows.")
+                self.stdout.write("Mot de passe enregistré dans le gestionnaire d'identifiants "
+                                  "de Windows.")
         except ErreurCoffre as erreur:
             raise CommandError(str(erreur), returncode=3) from None
 
@@ -125,9 +154,9 @@ class Command(BaseCommand):
         try:
             fichier = sauvegarder(
                 base=base, documents=documents, destination=cible, phrase=phrase,
-                maintenant=maintenant,
+                maintenant=maintenant, journaux=journaux_de(dossier_donnees),
             )
-        except (ErreurSauvegarde, ErreurChiffrement, OSError) as erreur:
+        except (ErreurSauvegarde, ErreurChiffrement, OSError, ValueError) as erreur:
             raise CommandError(f"Échec de la sauvegarde : {erreur}", returncode=1) from None
 
         ecrire_etat(
@@ -140,18 +169,21 @@ class Command(BaseCommand):
             )
         )
 
-    def _dry_run(self, base, documents, cible, coffre, etat, maintenant, definir_phrase, memoriser):
-        nb_documents = sum(1 for p in documents.rglob("*") if p.is_file()) if documents.is_dir() else 0
+    def _dry_run(self, base, documents, dossier_donnees, cible, coffre, etat, maintenant,
+                 definir_phrase, memoriser):
+        def compter(dossier: Path) -> int:
+            return sum(1 for p in dossier.rglob("*") if p.is_file()) if dossier.is_dir() else 0
+
         try:
             presente = coffre.lire(NOM_PHRASE_SAUVEGARDE) is not None
         except ErreurCoffre:
             presente = False
         if definir_phrase:
-            phrase = "une nouvelle phrase serait demandée et enregistrée dans le coffre"
+            phrase = "un nouveau mot de passe serait demandé et enregistré dans le coffre"
         elif presente:
-            phrase = "lue dans le coffre"
+            phrase = "lu dans le coffre"
         else:
-            phrase = "absente du coffre : elle serait demandée et enregistrée"
+            phrase = "absent du coffre : il serait demandé et enregistré"
         derniere = "aucune"
         if etat.derniere_reussie is not None:
             moment = etat.derniere_reussie
@@ -161,9 +193,10 @@ class Command(BaseCommand):
         lignes = [
             "Simulation (--dry-run) : rien ne sera écrit.",
             f"  Base : {base} ({base.stat().st_size} octets)",
-            f"  Documents : {nb_documents} fichier(s) dans {documents}",
-            f"  Fichier prévu : {cible / nom_sauvegarde(maintenant)}",
-            f"  Phrase secrète : {phrase}",
+            f"  Documents : {compter(documents)} fichier(s) dans {documents}",
+            f"  Journaux : {compter(journaux_de(dossier_donnees))} fichier(s)",
+            f"  Fichier prévu : {cible / nom_sauvegarde(maintenant)} (ZIP chiffré AES-256)",
+            f"  Mot de passe : {phrase}",
             f"  Dernière sauvegarde réussie : {derniere}"
             f" ({'due' if sauvegarde_due(etat.derniere_reussie, maintenant) else 'déjà faite aujourd’hui'})",
         ]

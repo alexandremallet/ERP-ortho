@@ -81,6 +81,57 @@ def etat_chiffrement_disque(
     return EtatChiffrement.INCONNU
 
 
+# --- Dossiers Google Drive (décision D96 : la sauvegarde part sur Google Drive) -------
+
+# Nom du dossier personnel de « Google Drive pour ordinateur », selon la langue.
+NOMS_MON_DRIVE = ("Mon Drive", "My Drive")
+# Parties de chemin qui signalent un dossier synchronisé par Google Drive.
+_PARTIES_GOOGLE_DRIVE = {nom.casefold() for nom in
+                         (*NOMS_MON_DRIVE, "Drive partagés", "Shared drives", "Google Drive")}
+_DISQUE_FIXE = 3  # GetDriveTypeW : DRIVE_FIXED (Google Drive monte son lecteur ainsi)
+
+
+def _lecteurs_fixes() -> list[str]:
+    """Racines des lecteurs fixes (« G:\\ ») ; jamais les lecteurs amovibles ni réseau,
+    pour ne réveiller ni un lecteur de cartes vide ni un partage distant."""
+    if not _est_windows():
+        return []
+    try:
+        import ctypes
+
+        type_lecteur = ctypes.windll.kernel32.GetDriveTypeW
+        return [racine for racine in os.listdrives() if type_lecteur(racine) == _DISQUE_FIXE]
+    except Exception:  # ancienne version de Python ou appel refusé : rien à proposer
+        return []
+
+
+def dossiers_google_drive(*, lecteurs: list[str] | None = None,
+                          dossier_personnel: Path | None = None) -> list[Path]:
+    """Dossiers « Mon Drive » / « My Drive » présents sur le poste.
+
+    Regarde seulement, à la racine de chaque lecteur fixe et dans le dossier personnel
+    de l'utilisateur (mode « dossier en miroir »), si l'un de ces deux noms existe :
+    rien d'autre n'est parcouru.
+    """
+    racines = [Path(r) for r in (lecteurs if lecteurs is not None else _lecteurs_fixes())]
+    racines.append(dossier_personnel if dossier_personnel is not None else Path.home())
+    trouves: list[Path] = []
+    for racine in racines:
+        for nom in NOMS_MON_DRIVE:
+            candidat = racine / nom
+            try:
+                if candidat.is_dir() and candidat not in trouves:
+                    trouves.append(candidat)
+            except OSError:
+                pass
+    return trouves
+
+
+def est_dans_google_drive(chemin: Path) -> bool:
+    """Vrai si le chemin passe par un dossier synchronisé par Google Drive."""
+    return any(partie.casefold() in _PARTIES_GOOGLE_DRIVE for partie in Path(chemin).parts)
+
+
 def avertissement_disque(
     chemin: Path, *, executer: Executer = _executer_powershell
 ) -> str | None:

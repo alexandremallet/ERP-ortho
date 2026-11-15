@@ -35,12 +35,14 @@ def sauvegarde_en_retard():
     if etat.destination is None:
         return Avertissement(
             "alerte",
-            "Aucune sauvegarde n'est configurée : branchez le support externe puis choisissez "
-            "le dossier de destination et la phrase secrète.",
+            "Aucune sauvegarde n'est configurée : choisissez le dossier de destination "
+            "(par exemple un dossier Google Drive) et le mot de passe.",
             url=url,
         )
     if service.sauvegarde_due(etat.derniere_reussie, horloge.maintenant()):
-        absent = "" if etat.destination.is_dir() else " Le support externe n'est pas branché."
+        absent = "" if etat.destination.is_dir() else (
+            " Le dossier de destination est introuvable : Google Drive est-il ouvert, ou la "
+            "clé est-elle branchée ?")
         if etat.derniere_reussie is None:
             return Avertissement("alerte", f"Aucune sauvegarde n'a encore réussi.{absent}", url=url)
         return Avertissement(

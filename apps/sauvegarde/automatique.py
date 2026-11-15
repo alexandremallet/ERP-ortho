@@ -2,8 +2,9 @@
 
 `sauvegarder_si_due` est appelée par l'entretien périodique (apps.socle.entretien) au
 démarrage puis à intervalle régulier : elle ne fait quelque chose que si la sauvegarde
-du jour reste à faire, qu'une destination est mémorisée ET présente (support externe
-branché) et que la phrase secrète est dans le gestionnaire d'identifiants. Sinon elle
+du jour reste à faire, qu'une destination est mémorisée ET présente (Google Drive
+ouvert, ou support externe branché) et que le mot de passe est dans le gestionnaire
+d'identifiants. Sinon elle
 dit pourquoi, sans rien écrire. Elle ne lève jamais d'exception vers le planificateur
 et ne crée jamais de dossier : un support absent n'est pas remplacé par le disque interne.
 
@@ -25,7 +26,7 @@ from apps.socle.journal import tracer
 
 from . import service
 from .coffre import NOM_PHRASE_SAUVEGARDE, Coffre, ErreurCoffre, coffre_par_defaut
-from .management.commands.sauvegarder import chemins
+from .management.commands.sauvegarder import chemins, journaux_de
 
 logger = logging.getLogger("ortho.sauvegarde")
 
@@ -40,9 +41,10 @@ MESSAGES = {
     FAITE: "Sauvegarde réussie et relue.",
     PAS_DUE: "La sauvegarde du jour est déjà faite.",
     SANS_DESTINATION: "Aucun dossier de destination n'est choisi.",
-    DESTINATION_ABSENTE: "Le dossier de destination est introuvable : le support externe "
-                         "est-il branché ?",
-    SANS_PHRASE: "La phrase secrète n'est pas définie dans le gestionnaire d'identifiants.",
+    DESTINATION_ABSENTE: "Le dossier de destination est introuvable : Google Drive est-il "
+                         "ouvert, ou la clé (le disque) est-elle branchée ?",
+    SANS_PHRASE: "Le mot de passe de la sauvegarde n'est pas défini dans le gestionnaire "
+                 "d'identifiants.",
     ECHEC: "La sauvegarde a échoué (voir le journal technique).",
 }
 
@@ -92,7 +94,8 @@ def _executer(maintenant: datetime, coffre: Coffre, *, forcer: bool, utilisateur
     try:
         fichier = service.sauvegarder(base=base, documents=documents,
                                       destination=etat.destination, phrase=phrase,
-                                      maintenant=maintenant)
+                                      maintenant=maintenant,
+                                      journaux=journaux_de(dossier_donnees))
     except Exception as erreur:
         # Ni message ni chemin : seulement le type d'erreur (brief §10).
         logger.error("sauvegarde en échec (%s)", type(erreur).__name__)

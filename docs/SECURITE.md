@@ -157,6 +157,9 @@ dans `views.document`, servir le type déduit de la signature des premiers octet
 `ordonnances.views._servir`) et `attachment` si elle n'est pas reconnue.
 
 ### R2 — Destination de sauvegarde réseau (moyen)
+**Décision D96 du 15/11/2026 :** l'utilisateur envoie la sauvegarde, chiffrée par son mot de
+passe, dans un dossier Google Drive. Le point reste vrai pour un chemin de partage réseau.
+
 `DestinationForm.clean_chemin` accepte `\\serveur\partage\…` (absolu sous Windows). Brief §10 :
 une sauvegarde externalisée est une activité d'hébergement ; la destination doit être un
 support que l'orthophoniste détient. De plus `chemin.is_dir()` sur un chemin UNC déclenche une
@@ -247,6 +250,10 @@ embarque un expat protégé contre l'expansion d'entités. Décision : installer
 (openpyxl l'utilise de lui-même) ou l'accepter.
 
 ### R14 — Restauration (information)
+**Depuis le 15/11/2026 (D96)** ce point ne concerne plus que la relecture des anciennes
+sauvegardes `.orthosav`. Le nouveau format (ZIP AES-256, norme WinZip) dérive sa clé par
+PBKDF2 à 1000 tours, imposé par la norme : seule la longueur du mot de passe protège.
+
 L'en-tête accepte `log2 N ≤ 20` et `r ≤ 16` : jusqu'à 2 Gio de mémoire pour scrypt sur un
 fichier forgé. L'archive étant authentifiée (AES-GCM, clé dérivée de la phrase), seul le
 détenteur de la phrase peut fabriquer une archive acceptée : la « bombe zip » n'est pas

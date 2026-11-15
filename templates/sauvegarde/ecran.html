@@ -2,9 +2,10 @@
 {% block titre %}Sauvegarde{% endblock %}
 {% block contenu %}
   <h1>Sauvegarde</h1>
-  <p class="aide">Chaque jour, au démarrage puis tant que l'application est ouverte, la base et
-    les documents sont copiés, chiffrés, sur le support externe choisi ci-dessous, puis relus.
-    Rien ne part sur Internet.</p>
+  <p class="aide">Chaque jour, au démarrage puis tant que l'application est ouverte, la base, les
+    documents (ordonnances comprises) et les journaux sont rassemblés dans un seul fichier, déposé
+    dans le dossier choisi ci-dessous (par exemple un dossier Google Drive), puis relus.</p>
+  <p class="aide">Le fichier est chiffré avant d'être déposé : sans le mot de passe, personne ne peut le lire.</p>
 
   <section class="groupe-champs" id="etat">
     <h2>Dernière sauvegarde</h2>
@@ -23,11 +24,25 @@
   <section class="groupe-champs" id="destination">
     <h2>Choisir le dossier de destination</h2>
     {% if destination %}
-      <p>Dossier mémorisé : <code>{{ destination }}</code> —
-        {% if destination_presente %}<strong>présent</strong>{% else %}<strong class="erreurs">absent : le support externe est-il branché ?</strong>{% endif %}</p>
-      {% if meme_disque %}<p class="erreurs">Ce dossier est sur le même disque que les données : choisissez un support externe.</p>{% endif %}
+      <p>Dossier mémorisé : <code>{{ destination }}</code>{% if destination_drive %} (Google Drive){% endif %} —
+        {% if destination_presente %}<strong>présent</strong>{% else %}<strong class="erreurs">introuvable : Google Drive est-il ouvert, ou la clé est-elle branchée ?</strong>{% endif %}</p>
+      {% if meme_disque %}<p class="erreurs">Ce dossier est sur le même disque que les données : choisissez un dossier Google Drive ou un support externe.</p>{% endif %}
     {% else %}
       <p class="erreurs">Aucun dossier choisi : aucune sauvegarde ne peut se faire.</p>
+    {% endif %}
+    {% if suggestions_drive %}
+      <div id="google-drive">
+        <p>Google Drive est installé sur ce poste. En un clic, les sauvegardes iront dans le dossier « Sauvegardes OrthoGestion » de votre Drive (créé s'il n'existe pas) :</p>
+        {% for s in suggestions_drive %}
+          <form method="post" action="{% url 'sauvegarde:google_drive' %}">
+            {% csrf_token %}
+            <input type="hidden" name="racine" value="{{ s.racine }}">
+            <button type="submit" class="bouton{% if not s.choisie %} bouton-principal{% endif %}"{% if s.choisie %} disabled{% endif %}>
+              {% if s.choisie %}Déjà choisi : {{ s.cible }}{% else %}Utiliser {{ s.cible }}{% endif %}</button>
+          </form>
+        {% endfor %}
+        <p class="aide">Ou indiquez un autre dossier ci-dessous.</p>
+      </div>
     {% endif %}
     <form method="post" action="{% url 'sauvegarde:destination' %}">
       {% csrf_token %}
@@ -37,29 +52,35 @@
   </section>
 
   <section class="groupe-champs" id="phrase">
-    <h2>Définir la phrase secrète</h2>
+    <h2>Choisir le mot de passe</h2>
     {% if etat_phrase == "definie" %}
-      <p>Phrase secrète : <strong>définie</strong>, rangée dans le gestionnaire d'identifiants de Windows.</p>
+      <p>Mot de passe : <strong>défini</strong>, rangé dans le gestionnaire d'identifiants de Windows.</p>
+    {% elif etat_phrase == "a_changer" %}
+      <p class="erreurs">Mot de passe : <strong>défini</strong>, mais il contient des lettres accentuées que certains logiciels lisent mal. Choisissez-en un nouveau ci-dessous.</p>
     {% elif etat_phrase == "indisponible" %}
-      <p class="erreurs">Le gestionnaire d'identifiants de Windows ne répond pas : impossible de savoir si la phrase est définie.</p>
+      <p class="erreurs">Le gestionnaire d'identifiants de Windows ne répond pas : impossible de savoir si le mot de passe est défini.</p>
     {% else %}
-      <p class="erreurs">Phrase secrète : <strong>non définie</strong>. Aucune sauvegarde ne peut se faire.</p>
+      <p class="erreurs">Mot de passe : <strong>non défini</strong>. Aucune sauvegarde ne peut se faire.</p>
     {% endif %}
-    <p class="champ champ-vide-important"><strong>Sans cette phrase, les sauvegardes sont illisibles : notez-la hors du poste.</strong></p>
+    <p class="champ champ-vide-important"><strong>Sans ce mot de passe, les sauvegardes sont illisibles : notez-le hors du poste.</strong></p>
     <form method="post" action="{% url 'sauvegarde:phrase' %}" autocomplete="off">
       {% csrf_token %}
       {% include "socle/_formulaire.html" with form=form_phrase %}
-      <button type="submit" class="bouton bouton-principal">Enregistrer la phrase</button>
+      <button type="submit" class="bouton bouton-principal">Enregistrer le mot de passe</button>
     </form>
   </section>
 
   <section class="groupe-champs" id="restauration">
     <h2>Restaurer une sauvegarde</h2>
+    <h3>Ouvrir une sauvegarde à la main, sans le logiciel</h3>
+    <p>Installez 7-Zip (gratuit), faites un clic droit sur le fichier <code>ortho-sauvegarde-….zip</code> puis 7-Zip › Ouvrir l'archive.</p>
+    <p>Double-cliquez sur <code>{{ nom_interne }}</code> et saisissez le mot de passe : la base, les documents et les ordonnances apparaissent.</p>
+    <h3>Remettre une sauvegarde dans le logiciel</h3>
     <ol>
-      <li>Branchez le support externe et repérez le fichier <code>ortho-sauvegarde-….orthosav</code> voulu.</li>
+      <li>Repérez le fichier <code>ortho-sauvegarde-….zip</code> voulu (les anciennes sauvegardes en <code>.orthosav</code> se restaurent de la même façon).</li>
       <li>Dans le dossier du logiciel, lancez : <code>.venv\Scripts\python.exe {{ commande_restauration }}</code>,
         avec un <code>DOSSIER</code> vide ou inexistant : la restauration n'écrase jamais des données.</li>
-      <li>Saisissez la phrase secrète quand elle est demandée. Chaque fichier est vérifié par son empreinte.</li>
+      <li>Saisissez le mot de passe quand il est demandé. Chaque fichier est vérifié par son empreinte.</li>
       <li>Faites pointer la variable <code>ORTHO_DATA_DIR</code> vers ce dossier, puis relancez l'application.</li>
     </ol>
   </section>

@@ -101,3 +101,43 @@ def test_avertissements():
     assert avertissement_disque(CHEMIN, executer=_sortie("1")) is None
     assert "n'est pas chiffré" in avertissement_disque(CHEMIN, executer=_sortie("2"))
     assert "Impossible de vérifier" in avertissement_disque(CHEMIN, executer=_sortie(""))
+
+
+# --- Dossiers Google Drive (D96) ----------------------------------------------
+
+
+def test_dossiers_google_drive_detectes_sans_rien_parcourir(tmp_path):
+    lecteur_g = tmp_path / "G"
+    (lecteur_g / "Mon Drive").mkdir(parents=True)
+    (lecteur_g / "Autres ordinateurs").mkdir()
+    lecteur_e = tmp_path / "E"
+    (lecteur_e / "Photos" / "Mon Drive").mkdir(parents=True)  # trop profond : ignoré
+    personnel = tmp_path / "utilisateur"
+    (personnel / "My Drive").mkdir(parents=True)
+    trouves = disque.dossiers_google_drive(lecteurs=[str(lecteur_g), str(lecteur_e)],
+                                           dossier_personnel=personnel)
+    assert trouves == [lecteur_g / "Mon Drive", personnel / "My Drive"]
+
+
+def test_aucun_google_drive(tmp_path):
+    assert disque.dossiers_google_drive(lecteurs=[str(tmp_path)], dossier_personnel=tmp_path) == []
+
+
+def test_lecteurs_fixes_seulement_hors_windows_vide(monkeypatch):
+    monkeypatch.setattr(disque, "_est_windows", lambda: False)
+    assert disque._lecteurs_fixes() == []
+
+
+@pytest.mark.parametrize(
+    ("chemin", "attendu"),
+    [
+        ("G:/Mon Drive/Sauvegardes", True),
+        ("C:/Users/x/My Drive", True),
+        ("G:/Drive partagés/Cabinet/Sauvegardes", True),
+        ("G:/Shared drives/Cabinet", True),
+        ("E:/Sauvegardes", False),
+        ("C:/Users/x/Documents/Drive", False),
+    ],
+)
+def test_est_dans_google_drive(chemin, attendu):
+    assert disque.est_dans_google_drive(Path(chemin)) is attendu
