@@ -247,7 +247,8 @@ def _ligne(corps: str, debut: str) -> str:
 def test_annonce_liste_chaque_patient_et_ses_pieces(visite_annoncee, bilan):
     visite, p = visite_annoncee
     objet, corps = dem.composer_annonce(visite)
-    assert "12/03/2026" in objet and visite.lieu.nom_affichage in objet
+    assert "jeudi 12 mars 2026" in objet and visite.lieu.nom_affichage in objet
+    assert objet.startswith("Proposition de passage")
     intitule = f"« {bilan.libelle} »"
 
     ligne_a = _ligne(corps, p["a"].reference)
@@ -274,13 +275,126 @@ def test_annonce_ne_demande_aucune_date_et_aucune_donnee_clinique(visite_annonce
     acte = dem.creer_acte(Demande.objects.get(patient=p["b"]))
     NoteSeance.objects.create(acte=acte, texte=NOTE_SECRETE)
     objet, corps = dem.composer_annonce(visite)
-    assert DATE_JJ_MM_AAAA.findall(corps) == ["12/03/2026"]  # seule la date de la visite
-    assert DATE_JJ_MM_AAAA.findall(objet) == ["12/03/2026"]
+    # Seule la date de la visite, en toutes lettres : aucune date en chiffres.
+    assert DATE_JJ_MM_AAAA.findall(corps) == [] and DATE_JJ_MM_AAAA.findall(objet) == []
+    assert corps.count("2026") == 1 and "le jeudi 12 mars 2026" in corps
     for interdit in (MOTIF_CLINIQUE, NOTE_SECRETE, "dater", "datée", "date de l'ordonnance",
                      "né(e)"):
         assert interdit not in corps and interdit not in objet
     for patient in p.values():
         assert f"{patient.date_naissance:%d/%m/%Y}" not in corps
+
+
+# --- Proposition de passage : jour et demi-journée (décision D75) ---------------------------------
+
+
+def _sans_nom(lieu, bilan, numero=1, total=1):
+    libre = "Patient à identifier" if total == 1 else f"Patient à identifier ({numero} sur {total})"
+    return _demande(nom_patient_libre=libre, lieu=lieu, nomenclature_prevue=bilan)
+
+
+@pytest.mark.parametrize(("moment", "attendu"), [
+    ("matin", "le jeudi 12 mars 2026, dans la matinée."),
+    ("apres_midi", "le jeudi 12 mars 2026, dans l'après-midi."),
+    (None, "le jeudi 12 mars 2026. Pouvez-vous"),
+])
+def test_proposition_jour_et_demi_journee(ehpad, creer_patient, bilan, moment, attendu):
+    visite = dem.planifier([_demande(patient=creer_patient(ehpad), nomenclature_prevue=bilan)],
+                           DATE_VISITE, ehpad, demi_journee=moment)
+    assert visite.demi_journee == (moment or "")
+    objet, corps = dem.composer_annonce(visite)
+    assert objet == ("Proposition de passage de l'orthophoniste le jeudi 12 mars 2026 – "
+                     f"{ehpad.nom_affichage}")
+    assert attendu in corps
+    assert "me confirmer que ce moment vous convient, ou m'en proposer un autre" in corps
+
+
+def test_demi_journee_n_est_pas_une_cle(ehpad, creer_patient, bilan):
+    """Deux passages le même jour au même lieu restent UNE visite ; le dernier moment
+    choisi l'emporte, un choix vide ne l'efface pas."""
+    d1 = _demande(patient=creer_patient(ehpad), nomenclature_prevue=bilan)
+    d2 = _demande(patient=creer_patient(ehpad), nomenclature_prevue=bilan)
+    d3 = _demande(patient=creer_patient(ehpad), nomenclature_prevue=bilan)
+    v1 = dem.planifier([d1], DATE_VISITE, ehpad, demi_journee="matin")
+    v2 = dem.planifier([d2], DATE_VISITE, ehpad, demi_journee="apres_midi")
+    v3 = dem.planifier([d3], DATE_VISITE, ehpad)
+    assert v1.pk == v2.pk == v3.pk and Visite.objects.count() == 1
+    assert Visite.objects.get().demi_journee == "apres_midi"
+    with pytest.raises(dem.DemandeInvalide):
+        dem.fixer_demi_journee(v1, "soir")
+    dem.fixer_demi_journee(v1, "")
+    assert Visite.objects.get().demi_journee == ""
+
+
+def test_proposition_patients_nommes_et_autres(ehpad, creer_patient, bilan):
+    nomme = creer_patient(ehpad)
+    demandes = [_demande(patient=nomme, nomenclature_prevue=bilan),
+                _demande(nom_patient_libre="FICTIVETTE Jeanne", lieu=ehpad,
+                         nomenclature_prevue=bilan)]
+    demandes += [_sans_nom(ehpad, bilan, n, 2) for n in (1, 2)]
+    visite = dem.planifier(demandes, DATE_VISITE, ehpad, demi_journee="matin")
+    corps = dem.composer_annonce(visite)[1]
+    assert _ligne(corps, nomme.reference)
+    assert _ligne(corps, "FICTIVETTE Jeanne")
+    autres = _ligne(corps, "Et 2 autres patients")
+    assert "merci de me donner les noms" in autres
+    assert "carte Vitale ou attestation de droits" in autres and f"« {bilan.libelle} »" in autres
+    assert "Patient à identifier" not in corps
+    # Invitation à envoyer les ordonnances en réponse, avant la venue.
+    assert "en réponse à ce message (photo ou PDF en pièce jointe)" in corps
+    assert "je les vérifierai avant ma venue" in corps
+
+
+def test_proposition_sans_patient_nomme(ehpad, bilan):
+    visite = dem.planifier([_sans_nom(ehpad, bilan, n, 3) for n in (1, 2, 3)], DATE_VISITE,
+                           ehpad)
+    corps = dem.composer_annonce(visite)[1]
+    lignes = [l for l in corps.splitlines() if l.startswith("- ")]
+    assert lignes == [lignes[0]] and lignes[0].startswith("- Et 3 autres patients")
+    un = dem.planifier([_sans_nom(ehpad, bilan)], DATE_VISITE + timedelta(days=1), ehpad)
+    corps = dem.composer_annonce(un)[1]
+    assert "- Et un autre patient, dont merci de me donner le nom :" in corps
+
+
+def test_proposition_dotation_globale_et_ordonnances_toutes_recues(creer_lieu, creer_patient,
+                                                                   bilan):
+    lieu = creer_lieu(mode=ModeFacturation.ETABLISSEMENT_MENSUEL, email="compta@exemple.invalid")
+    patient = creer_patient(lieu)
+    demande = _demande(patient=patient, nomenclature_prevue=bilan)
+    visite = dem.planifier([demande, _sans_nom(lieu, bilan)], DATE_VISITE, lieu,
+                           demi_journee="apres_midi")
+    corps = dem.composer_annonce(visite)[1]
+    assert "carte Vitale" not in corps and "réglera la facture" not in corps
+    assert "dans l'après-midi" in corps and "en réponse à ce message" in corps
+    # Toutes les ordonnances reçues : ni invitation, ni rappel « à domicile ».
+    seul = dem.planifier([_demande(patient=creer_patient(lieu), nomenclature_prevue=bilan)],
+                         DATE_VISITE + timedelta(days=2), lieu)
+    _controler(dem.importer_ordonnance(Demande.objects.get(visite=seul), IMAGE,
+                                       extension=".png"))
+    corps = dem.composer_annonce(seul)[1]
+    assert "en réponse à ce message" not in corps and "à domicile" not in corps
+
+
+def test_textes_par_defaut_de_la_migration():
+    """Migration 0005 : les anciens textes non modifiés prennent la nouvelle valeur ; un
+    texte modifié est gardé."""
+    import importlib
+
+    from django.apps import apps as registre
+
+    migration = importlib.import_module("apps.actes.migrations.0005_journee_bilans_vides")
+    from apps.actes.models import ANCIENS_DEFAUTS_ANNONCE, DEFAUTS_ANNONCE
+
+    assert migration.ANCIENS == ANCIENS_DEFAUTS_ANNONCE
+    assert migration.NOUVEAUX == {n: DEFAUTS_ANNONCE[n] for n in migration.NOUVEAUX}
+    parametres = ParametresDemandes.charger()
+    ParametresDemandes.objects.filter(pk=parametres.pk).update(
+        objet_annonce=ANCIENS_DEFAUTS_ANNONCE["objet_annonce"],
+        introduction_annonce="Bonjour, texte modifié à la main le {date_visite}.")
+    migration.textes_par_defaut(registre, None)
+    parametres.refresh_from_db()
+    assert parametres.objet_annonce == DEFAUTS_ANNONCE["objet_annonce"]
+    assert parametres.introduction_annonce == "Bonjour, texte modifié à la main le {date_visite}."
 
 
 def test_pas_de_rappel_a_domicile_si_aucune_ordonnance_a_etablir(ehpad, creer_patient, bilan):

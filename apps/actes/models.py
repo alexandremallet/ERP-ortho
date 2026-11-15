@@ -234,11 +234,24 @@ class TarifActe(SansSuppression):
 # --- Visite --------------------------------------------------------------------
 
 
+class DemiJournee(models.TextChoices):
+    """Moment de la visite (décision D75) : une information d'organisation, jamais une clé
+    (deux passages le même jour au même lieu restent une seule visite)."""
+
+    SANS = "", "Sans préciser"
+    MATIN = "matin", "Matin"
+    APRES_MIDI = "apres_midi", "Après-midi"
+
+
 class Visite(SansSuppression):
     """Une date et un lieu ; porte l'unique déplacement facturable (§7 Déplacement, règle 1)."""
 
     date = models.DateField()
     lieu = models.ForeignKey(Lieu, on_delete=models.PROTECT, related_name="visites")
+    demi_journee = models.CharField(
+        "demi-journée", max_length=10, choices=DemiJournee.choices, blank=True,
+        default=DemiJournee.SANS,
+    )
     # Calculés par services.recalculer_visite, jamais saisis.
     acte_porteur = models.ForeignKey(
         "Acte",
@@ -577,6 +590,11 @@ class CanalDemande(models.TextChoices):
     AUTRE = "autre", "Autre"
 
 
+# Nom noté sur une demande dont le patient n'est pas nommé (« bilan vide », décision D75) :
+# même texte que les demandes créées par la boîte de réception (apps.assistant.boite).
+NOM_A_IDENTIFIER = "Patient à identifier"
+
+
 class StatutDemande(models.TextChoices):
     A_PLANIFIER = "a_planifier", "À planifier"
     PLANIFIEE = "planifiee", "Planifiée"
@@ -588,14 +606,40 @@ class StatutDemande(models.TextChoices):
 # DÉCISION PROVISOIRE : rédigés en attendant les messages actuels (brief §14).
 # Aucune date n'est demandée pour l'ordonnance (brief §1) : la seule date citée est celle
 # de la visite. Aucune donnée clinique : nom du patient et intitulé de l'acte seulement.
-DEFAUTS_ANNONCE = {
+# Décision D75 (15/11/2026) : l'annonce devient une PROPOSITION de passage (jour et
+# demi-journée), à confirmer par l'établissement, qui est invité à envoyer les ordonnances
+# en réponse au message. « rédige un email je le modifierai après » : texte provisoire.
+ANCIENS_DEFAUTS_ANNONCE = {
+    # Textes par défaut avant le 15/11/2026 : remplacés par la migration 0005 seulement
+    # s'ils n'ont pas été modifiés.
     "objet_annonce": "Visite de l'orthophoniste le {date_visite} – {lieu}",
     "introduction_annonce": (
         "Bonjour,\n\n"
         "Je viendrai à {lieu} le {date_visite} pour réaliser les bilans orthophoniques "
         "demandés. Pour chaque patient ci-dessous, merci de préparer les pièces indiquées :"
     ),
+}
+DEFAUTS_ANNONCE = {
+    "objet_annonce": "Proposition de passage de l'orthophoniste le {jour_visite} – {lieu}",
+    "introduction_annonce": (
+        "Bonjour,\n\n"
+        "Pour les bilans orthophoniques que vous m'avez demandés, je vous propose de passer "
+        "à {lieu} le {jour_visite}{creneau}. Pouvez-vous me confirmer que ce moment vous "
+        "convient, ou m'en proposer un autre ?\n\n"
+        "Pour chaque patient, merci de préparer les pièces indiquées :"
+    ),
+    "creneau_matin": "dans la matinée",
+    "creneau_apres_midi": "dans l'après-midi",
     "ligne_patient": "- {patient} : {pieces}.",
+    "ligne_autre_un": "- Et un autre patient, dont merci de me donner le nom : {pieces}.",
+    "ligne_autres": (
+        "- Et {nombre} autres patients, dont merci de me donner les noms : {pieces}."
+    ),
+    "invitation_ordonnances": (
+        "Si vous avez déjà les ordonnances, vous pouvez me les envoyer dès maintenant en "
+        "réponse à ce message (photo ou PDF en pièce jointe) : je les vérifierai avant ma "
+        "venue, ce qui laisse le temps de faire corriger une ordonnance si besoin."
+    ),
     "piece_vitale": "carte Vitale ou attestation de droits",
     "piece_payeur": (
         "nom et coordonnées (adresse postale ou e-mail) de la personne qui réglera la facture"
@@ -615,9 +659,14 @@ DEFAUTS_ANNONCE = {
 
 # Champs variables admis par chaque texte (accolades) ; tout autre est refusé.
 VARIABLES_ANNONCE = {
-    "objet_annonce": frozenset({"date_visite", "lieu"}),
-    "introduction_annonce": frozenset({"date_visite", "lieu"}),
+    "objet_annonce": frozenset({"date_visite", "jour_visite", "creneau", "lieu"}),
+    "introduction_annonce": frozenset({"date_visite", "jour_visite", "creneau", "lieu"}),
+    "creneau_matin": frozenset(),
+    "creneau_apres_midi": frozenset(),
     "ligne_patient": frozenset({"patient", "pieces"}),
+    "ligne_autre_un": frozenset({"pieces"}),
+    "ligne_autres": frozenset({"nombre", "pieces"}),
+    "invitation_ordonnances": frozenset(),
     "piece_vitale": frozenset(),
     "piece_payeur": frozenset(),
     "piece_ordonnance": frozenset({"libelle"}),
@@ -631,6 +680,8 @@ VARIABLES_ANNONCE = {
 # Variables obligatoires : le message n'a pas de sens sans elles.
 VARIABLES_OBLIGATOIRES = {
     "ligne_patient": frozenset({"patient", "pieces"}),
+    "ligne_autre_un": frozenset({"pieces"}),
+    "ligne_autres": frozenset({"nombre", "pieces"}),
     "piece_ordonnance": frozenset({"libelle"}),
 }
 
@@ -670,11 +721,19 @@ class ParametresDemandes(SansSuppression):
     )
     motif_par_defaut = _texte_annonce("motif_par_defaut", "motif proposé à la saisie", 120)
     objet_annonce = _texte_annonce(
-        "objet_annonce", "objet de l'annonce ({date_visite}, {lieu})", 200)
+        "objet_annonce", "objet de l'annonce ({jour_visite}, {lieu})", 200)
     introduction_annonce = _texte_annonce(
-        "introduction_annonce", "introduction ({date_visite}, {lieu})")
+        "introduction_annonce", "introduction ({jour_visite}, {creneau}, {lieu})")
+    creneau_matin = _texte_annonce("creneau_matin", "moment : le matin", 120)
+    creneau_apres_midi = _texte_annonce("creneau_apres_midi", "moment : l'après-midi", 120)
     ligne_patient = _texte_annonce(
         "ligne_patient", "ligne d'un patient ({patient}, {pieces})", 200)
+    ligne_autre_un = _texte_annonce(
+        "ligne_autre_un", "ligne d'un patient pas encore nommé ({pieces})", 300)
+    ligne_autres = _texte_annonce(
+        "ligne_autres", "ligne des patients pas encore nommés ({nombre}, {pieces})", 300)
+    invitation_ordonnances = _texte_annonce(
+        "invitation_ordonnances", "invitation à envoyer les ordonnances en réponse")
     piece_vitale = _texte_annonce("piece_vitale", "pièce : carte Vitale ou attestation", 200)
     piece_payeur = _texte_annonce("piece_payeur", "pièce : coordonnées du payeur", 300)
     piece_ordonnance = _texte_annonce(
@@ -787,6 +846,18 @@ class Demande(SansSuppression):
     note = models.TextField(blank=True)
     note_annulation = models.TextField("motif de l'annulation", blank=True, editable=False)
     annulee_le = models.DateTimeField("annulée le", null=True, blank=True, editable=False)
+    # Décision D88 : la carte Vitale se note à tout moment, même avant que l'acte existe ;
+    # elle est reportée sur l'acte à sa création (``demandes.creer_acte``).
+    carte_vitale_lue = models.BooleanField(
+        "carte Vitale lue (notée avant le bilan)", default=False, editable=False)
+    # Décision D75 : « bilan vide » (patient à identifier) dont l'ordonnance est scannée le
+    # jour J. La photo est rangée telle quelle dans le dossier du lieu ; l'assistant la lit
+    # pour proposer la fiche du patient ; une fois le patient identifié, elle devient son
+    # ordonnance (``demandes.identifier_patient``).
+    photo_ordonnance = models.ForeignKey(
+        "documents.Document", on_delete=models.PROTECT, related_name="+", null=True,
+        blank=True, editable=False, verbose_name="ordonnance scannée (patient à identifier)",
+    )
 
     class Meta:
         verbose_name = "demande de bilan"
@@ -806,6 +877,16 @@ class Demande(SansSuppression):
     @property
     def ouverte(self) -> bool:
         return self.statut in (StatutDemande.A_PLANIFIER, StatutDemande.PLANIFIEE)
+
+    @property
+    def sans_nom(self) -> bool:
+        """Bilan demandé sans que le patient soit nommé (« 3 bilans à l'EHPAD X ») : le nom
+        noté commence par « Patient à identifier » (convention de la boîte de réception et
+        de « Ma journée »)."""
+        if self.patient_id is not None:
+            return False
+        nom = " ".join((self.nom_patient_libre or "").split()).casefold()
+        return not nom or nom.startswith(NOM_A_IDENTIFIER.casefold())
 
     def clean(self):
         super().clean()

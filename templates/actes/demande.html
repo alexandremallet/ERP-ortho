@@ -13,7 +13,13 @@
       <div><dt>Visite</dt><dd>{% if demande.visite %}<a href="{% url 'actes:visite' demande.visite_id %}">{{ demande.visite.date|date:"d/m/Y" }}</a>{% else %}—{% endif %}</dd></div>
       <div><dt>Acte</dt><dd>{% if demande.acte_id %}<a href="{% url 'actes:acte' demande.acte_id %}">ouvrir l'acte</a>{% else %}—{% endif %}</dd></div>
     </dl>
-    {% if url_patient %}<p class="acte-liens"><a class="bouton" href="{{ url_patient }}">Fiche du patient</a></p>{% endif %}
+    <p class="acte-liens">
+      {% if url_patient %}<a class="bouton" href="{{ url_patient }}">Fiche du patient</a>{% endif %}
+      {% if demande.visite and demande.statut == "planifiee" %}<a class="bouton" href="{% url 'actes:journee' demande.visite.date %}#carte-demande-{{ demande.pk }}">Ma journée du {{ demande.visite.date|date:"d/m/Y" }}</a>{% endif %}
+      {% load assistant %}{% message_d_origine demande %}
+    </p>
+    {% if demande.carte_vitale_lue and not demande.acte_id %}<p class="rappel">Carte Vitale notée comme lue : elle sera reportée sur l'acte quand le bilan commencera.</p>{% endif %}
+    {% if demande.photo_ordonnance_id and not demande.patient_id %}<p class="rappel">Ordonnance scannée le jour de la visite : elle ira dans le dossier du patient dès qu'il sera identifié.</p>{% endif %}
   </header>
   {% for t in taches %}<p class="rappel rappel-attention">Tâche ouverte : {{ t.libelle }}</p>{% endfor %}
   {% if demande.statut == "annulee" %}

@@ -1,10 +1,11 @@
+{% comment %}Patients déjà enregistrés à ajouter à la visite : chaque bouton envoie le formulaire
+   « + Ajouter un bilan » de la visite (type de bilan obligatoire, décision D88).{% endcomment %}
 <div class="journee-patients" id="journee-patients-{{ visite.pk }}">
   {% if du_lieu %}
     <p class="libelle">Patients de {{ visite.lieu }}</p>
     <ul class="journee-liste-patients">
       {% for p in du_lieu %}
-        <li><form method="post" action="{% url 'actes:journee_ajouter_patient' visite.pk %}">{% csrf_token %}
-          <button type="submit" name="patient" value="{{ p.pk }}" class="bouton bouton-patient">{{ p.reference }}</button></form></li>
+        <li><button type="submit" form="ajout-bilan-{{ visite.pk }}" name="patient" value="{{ p.pk }}" class="bouton bouton-patient">{{ p.reference }}</button></li>
       {% endfor %}
     </ul>
   {% endif %}
@@ -12,8 +13,7 @@
     <p class="libelle">Autres patients</p>
     <ul class="journee-liste-patients">
       {% for p in autres %}
-        <li><form method="post" action="{% url 'actes:journee_ajouter_patient' visite.pk %}">{% csrf_token %}
-          <button type="submit" name="patient" value="{{ p.pk }}" class="bouton bouton-patient">{{ p.reference }} <span class="discret">{{ p.lieu_de_vie|default:"sans lieu de vie" }}</span></button></form></li>
+        <li><button type="submit" form="ajout-bilan-{{ visite.pk }}" name="patient" value="{{ p.pk }}" class="bouton bouton-patient">{{ p.reference }} <span class="discret">{{ p.lieu_de_vie|default:"sans lieu de vie" }}</span></button></li>
       {% endfor %}
     </ul>
   {% endif %}

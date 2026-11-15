@@ -1,59 +1,113 @@
-{% comment %}Carte d'un patient dans « Ma journée ». Aucune donnée clinique : nom du patient,
-   pièces et réalisation seulement (ni motif, ni note, ni intitulé d'acte).{% endcomment %}
-{% if carte.acte and not carte.fige %}
-  {% url 'actes:journee_geste' carte.acte.pk 'carte-vitale' as action_vitale %}
-  {% url 'actes:journee_geste' carte.acte.pk 'attestation' as action_attestation %}
-  {% url 'actes:journee_geste' carte.acte.pk 'bilan-fait' as action_bilan %}
-{% elif carte.demande and not carte.a_identifier %}
-  {% url 'actes:journee_bilan_demande' carte.demande.pk as action_bilan %}
-{% endif %}
-<article class="journee-carte{% if carte.etat == 'ok' %} carte-ok{% elif carte.etat == 'erreur' %} carte-erreur{% endif %}{% if carte.fige %} carte-figee{% endif %}"
+{% comment %}Carte d'un bilan prévu dans « Ma journée » (décisions D75 et D88). Aucune donnée
+   clinique : nom du patient, pièces et état du bilan seulement (ni motif, ni note, ni
+   intitulé d'acte). « Bilan fait » n'est pas un bouton : l'état découle du compte rendu.{% endcomment %}
+<article class="journee-carte{% if carte.etat == 'ok' %} carte-ok{% elif carte.etat == 'erreur' %} carte-erreur{% endif %}{% if carte.fige %} carte-figee{% endif %}{% if carte.a_identifier %} carte-a-identifier{% endif %}"
          id="carte-{{ carte.cle }}" aria-labelledby="carte-{{ carte.cle }}-nom"
-         data-acte="{{ carte.acte.pk|default_if_none:'' }}" data-demande="{{ carte.demande.pk|default_if_none:'' }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+         data-acte="{{ carte.acte.pk|default_if_none:'' }}" data-demande="{{ carte.demande.pk|default_if_none:'' }}" data-etat-bilan="{{ carte.etat_bilan }}"{% if oob %} hx-swap-oob="true"{% endif %}>
   <header class="journee-carte-titre">
     <h3 class="journee-nom" id="carte-{{ carte.cle }}-nom">{{ carte.nom }}</h3>
     {% if carte.fige %}<span class="badge badge-fige">facturé</span>{% endif %}
     {% if carte.non_realise %}<span class="badge badge-attention">{{ carte.non_realise }}</span>{% endif %}
     {% if carte.a_identifier %}<span class="badge badge-attention">patient à identifier</span>{% endif %}
   </header>
+  {% if carte.nom_note %}<p class="discret journee-nom-note">Nom noté : {{ carte.nom_note }}</p>{% endif %}
   {% if carte.fige %}<p class="bandeau-fige">Déjà facturé : lecture seule. Pour corriger, annulez d'abord la facture, puis refaites-la.</p>{% endif %}
 
-  <div class="interrupteurs" role="group" aria-label="Gestes pour {{ carte.nom }}">
-    {% include "actes/_journee_interrupteur.html" with action=action_vitale coche=carte.vitale libelle="Carte Vitale lue" nom="vitale" aide=carte.aide_pieces petit=False %}
+  <div class="interrupteurs" role="group" aria-label="Bilan de {{ carte.nom }}">
+    {# 1. Carte Vitale : à tout moment, avant ou après le bilan (D88). #}
+    {% include "actes/_journee_interrupteur.html" with action=carte.url_vitale coche=carte.vitale libelle="Carte Vitale lue" nom="vitale" aide="" petit=False %}
 
+    {# 2. Ordonnance. #}
     {% if carte.sans_ordonnance %}
       <span class="interrupteur interrupteur-ordonnance est-sans-objet" aria-disabled="true">
         <span class="interrupteur-coche" aria-hidden="true"></span>
         <span class="interrupteur-libelle">Sans ordonnance (accès direct, enregistré avant)</span>
       </span>
-    {% elif carte.url_ordonnance %}
-      <a class="interrupteur interrupteur-ordonnance{% if carte.ordonnance %} est-coche{% endif %}" href="{{ carte.url_ordonnance }}"
-         data-coche="{% if carte.ordonnance %}oui{% else %}non{% endif %}">
+    {% elif carte.ordonnance %}
+      <a class="interrupteur interrupteur-ordonnance est-coche" href="{{ carte.url_ordonnance }}" data-coche="oui">
         <span class="interrupteur-coche" aria-hidden="true"></span>
-        <span class="interrupteur-libelle">Ordonnance photographiée
-          <span class="interrupteur-sous">{% if carte.ordonnance %}Toucher pour la voir{% else %}Toucher pour la photographier{% endif %}</span></span>
+        <span class="interrupteur-libelle">Ordonnance reçue
+          <span class="interrupteur-sous">{{ carte.etat_ordonnance }} · toucher pour la voir</span></span>
+      </a>
+    {% elif carte.photo %}
+      <a class="interrupteur interrupteur-ordonnance est-coche" href="{{ carte.url_ordonnance }}" data-coche="oui">
+        <span class="interrupteur-coche" aria-hidden="true"></span>
+        <span class="interrupteur-libelle">Ordonnance scannée
+          <span class="interrupteur-sous">Elle ira dans le dossier du patient dès qu'il sera identifié · toucher pour la refaire</span></span>
+      </a>
+    {% elif carte.url_ordonnance %}
+      <a class="interrupteur interrupteur-ordonnance" href="{{ carte.url_ordonnance }}" data-coche="non">
+        <span class="interrupteur-coche" aria-hidden="true"></span>
+        <span class="interrupteur-libelle">{% if carte.a_identifier %}Scanner l'ordonnance{% else %}Ordonnance{% endif %}
+          <span class="interrupteur-sous">{% if carte.a_identifier %}Photo ou fichier : l'assistant lira le nom du patient et du médecin{% else %}Pas encore reçue · toucher pour la photographier{% endif %}</span></span>
       </a>
     {% else %}
-      <span class="interrupteur interrupteur-ordonnance{% if carte.ordonnance %} est-coche{% endif %}" aria-disabled="true"
-            data-coche="{% if carte.ordonnance %}oui{% else %}non{% endif %}">
+      <span class="interrupteur interrupteur-ordonnance" aria-disabled="true" data-coche="non">
         <span class="interrupteur-coche" aria-hidden="true"></span>
-        <span class="interrupteur-libelle">Ordonnance photographiée</span>
+        <span class="interrupteur-libelle">Ordonnance</span>
       </span>
     {% endif %}
 
-    {% include "actes/_journee_interrupteur.html" with action=action_bilan coche=carte.bilan_fait libelle="Bilan fait" nom="bilan" aide="" petit=False %}
+    {# 3. Bilan : l'état découle du compte rendu (D88). #}
+    <div class="journee-bilan" id="carte-{{ carte.cle }}-bilan">
+      {% if carte.a_identifier %}
+        <a class="bouton bouton-principal bouton-grand journee-geste-principal" href="{{ carte.url_saisir }}">Saisir le patient</a>
+        <p class="aide">Nom, prénom et date de naissance : la fiche est retrouvée ou créée, puis le bilan s'ouvre.</p>
+        {% if carte.fiches %}
+          <ul class="journee-fiches">
+            {% for libelle, url in carte.fiches %}<li><a class="bouton" href="{{ url }}">Relire : {{ libelle }}</a></li>{% endfor %}
+          </ul>
+        {% elif carte.lecture_en_attente %}
+          <p class="aide">L'assistant lira l'ordonnance dès qu'il sera joignable et préparera la fiche du patient à relire.</p>
+        {% endif %}
+      {% elif not carte.acte %}
+        <form method="post" action="{{ carte.url_commencer }}" class="journee-commencer">
+          {% csrf_token %}
+          {% if carte.type_a_choisir %}
+            <label class="libelle" for="carte-{{ carte.cle }}-type">Type de bilan</label>
+            <select id="carte-{{ carte.cle }}-type" name="nomenclature" required>
+              <option value="">— Choisissez le type de bilan —</option>
+              {% for t in carte.types_bilan %}<option value="{{ t.pk }}">{{ t.libelle }}</option>{% endfor %}
+            </select>
+          {% endif %}
+          <button type="submit" class="bouton bouton-principal bouton-grand journee-geste-principal">Commencer le bilan</button>
+        </form>
+      {% else %}
+        <p class="journee-etat-bilan">Bilan : <strong>{{ carte.libelle_bilan }}</strong></p>
+        {% if carte.url_compte_rendu %}<a class="bouton bouton-principal bouton-grand journee-geste-principal" href="{{ carte.url_compte_rendu }}">{{ carte.libelle_compte_rendu }}</a>{% endif %}
+      {% endif %}
+    </div>
   </div>
 
   <div class="journee-secondaire">
-    {% include "actes/_journee_interrupteur.html" with action=action_attestation coche=carte.attestation libelle="Attestation de droits" nom="attestation" aide="" petit=True %}
+    {% if carte.acte %}
+      {% include "actes/_journee_interrupteur.html" with action=carte.url_attestation coche=carte.attestation libelle="Attestation de droits" nom="attestation" aide="" petit=True %}
+    {% endif %}
     <p class="journee-liens">
-      {% if carte.url_compte_rendu %}<a class="bouton" href="{{ carte.url_compte_rendu }}">Ouvrir le compte rendu</a>{% endif %}
       {% if carte.url_acte %}<a class="bouton" href="{{ carte.url_acte }}">Ouvrir l'acte</a>{% endif %}
       {% if carte.url_demande %}<a class="bouton" href="{{ carte.url_demande }}">Ouvrir la demande</a>{% endif %}
     </p>
+    {% if carte.url_realisation %}
+      {% if carte.annule %}
+        <form method="post" action="{{ carte.url_realisation }}" hx-post="{{ carte.url_realisation }}"
+              hx-target="#carte-{{ carte.cle }}" hx-swap="outerHTML" hx-sync="closest .journee-visite:queue all">
+          {% csrf_token %}<input type="hidden" name="valeur" value="1">
+          <button type="submit" class="bouton">Rétablir ce bilan</button>
+        </form>
+      {% else %}
+        <details class="journee-annuler">
+          <summary class="bouton">Annuler ce bilan (commencé par erreur)</summary>
+          <form method="post" action="{{ carte.url_realisation }}" hx-post="{{ carte.url_realisation }}"
+                hx-target="#carte-{{ carte.cle }}" hx-swap="outerHTML" hx-sync="closest .journee-visite:queue all">
+            {% csrf_token %}<input type="hidden" name="valeur" value="0">
+            <p class="aide">Le bilan est noté « annulé » : rien ne sera facturé. Il se rétablit d'un toucher.</p>
+            <button type="submit" class="bouton" style="border-color: var(--erreur); color: var(--erreur);">Oui, annuler ce bilan</button>
+          </form>
+        </details>
+      {% endif %}
+    {% endif %}
   </div>
 
   <p class="etat journee-etat" id="carte-{{ carte.cle }}-etat" aria-live="polite">{% if carte.etat == 'ok' %}Enregistré ✓{% elif carte.etat == 'erreur' %}Non enregistré{% endif %}</p>
-  {% if carte.message %}<p class="journee-message{% if carte.etat == 'erreur' %} erreurs{% endif %}" role="{% if carte.etat == 'erreur' %}alert{% else %}status{% endif %}">{{ carte.message }}</p>
-  {% elif carte.a_identifier %}<p class="journee-message">{{ message_a_identifier|default:"Patient à identifier : ouvrez la demande pour le choisir." }}</p>{% endif %}
+  {% if carte.message %}<p class="journee-message{% if carte.etat == 'erreur' %} erreurs{% endif %}" role="{% if carte.etat == 'erreur' %}alert{% else %}status{% endif %}">{{ carte.message }}</p>{% endif %}
 </article>

@@ -607,10 +607,15 @@ class PlanifierForm(forms.Form):
                            error_messages={"required": "Choisissez le jour de la visite."})
     demandes = forms.ModelMultipleChoiceField(
         queryset=None, error_messages={"required": "Cochez au moins une demande."})
+    # Décision D75 : matin ou après-midi, facultatif (information d'organisation).
+    demi_journee = forms.ChoiceField(label="Moment", required=False,
+                                     widget=forms.RadioSelect)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        from .models import Demande, StatutDemande
+        from .models import Demande, DemiJournee, StatutDemande
+
+        self.fields["demi_journee"].choices = DemiJournee.choices
 
         self.fields["demandes"].queryset = Demande.objects.filter(
             statut=StatutDemande.A_PLANIFIER)
@@ -621,6 +626,17 @@ class PlanifierForm(forms.Form):
         if lieu is not None and demandes and any(d.lieu_id != lieu.pk for d in demandes):
             self.add_error("demandes", "Ces demandes ne sont pas toutes de ce lieu.")
         return donnees
+
+
+class DemiJourneeForm(forms.Form):
+    demi_journee = forms.ChoiceField(label="Moment de la visite", required=False,
+                                     widget=forms.RadioSelect)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from .models import DemiJournee
+
+        self.fields["demi_journee"].choices = DemiJournee.choices
 
 
 class DeplacerDemandeForm(forms.Form):

@@ -1,0 +1,27 @@
+{% comment %}Styles des nouveautés de « Ma journée » (décisions D75 et D88). Gardés ici en
+   attendant d'être déplacés dans static/css/actes.css (hors du périmètre de ce lot).
+   Variables du thème (clair et sombre) seulement : aucune couleur en dur.{% endcomment %}
+<style>
+  .journee-carte.carte-a-identifier { border-style: dashed; }
+  .journee-nom-note { margin: -4px 0 8px; }
+  .journee-bilan { display: grid; gap: 8px; min-width: 0; }
+  .journee-bilan .aide { margin: 0; }
+  .journee-geste-principal { display: flex; align-items: center; justify-content: center;
+    width: 100%; min-height: 64px; font-size: 1.15rem; text-align: center; box-sizing: border-box; }
+  .journee-commencer { display: grid; gap: 8px; margin: 0; }
+  .journee-commencer select, .journee-ajout-form select { width: 100%; min-height: var(--cible);
+    font: inherit; max-width: 100%; }
+  .journee-etat-bilan { margin: 0; font-size: 1.05rem; }
+  .journee-fiches { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .journee-fiches .bouton { width: 100%; box-sizing: border-box; white-space: normal; }
+  .journee-ajout-form { display: grid; gap: 8px; margin-bottom: var(--espace); }
+  .journee-ajout-form .champ { margin: 0; }
+  .journee-ajout-recherche input[type="search"] { width: 100%; min-height: var(--cible);
+    box-sizing: border-box; }
+  .journee-annuler > summary { display: inline-flex; align-items: center; min-height: var(--cible);
+    list-style: none; cursor: pointer; }
+  .journee-annuler > summary::-webkit-details-marker { display: none; }
+  .journee-annuler form { margin-top: 8px; }
+  .journee-secondaire form { margin: 0; }
+  .choix-demi-journee { border: 0; padding: 0; margin: 0; min-width: 0; }
+</style>

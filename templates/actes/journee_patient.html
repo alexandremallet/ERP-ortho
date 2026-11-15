@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% load static %}
+{% comment %}« Saisir le patient » d'un bilan vide (décision D75), sans attendre l'assistant :
+   nom, prénom, date de naissance → patients déjà enregistrés qui pourraient être le même
+   (homonymes) → « C'est cette personne » ou « Créer la fiche » → le bilan s'ouvre.{% endcomment %}
+{% block titre %}Saisir le patient{% endblock %}
+{% block contenu %}
+  <link rel="stylesheet" href="{% static 'css/actes.css' %}">
+  {% include "actes/_journee_style.html" %}
+  <h1>Saisir le patient <span class="date-visite">— {{ carte.nom }}, {{ demande.visite.lieu }}</span></h1>
+  <p class="actions-ligne"><a class="bouton" href="{{ retour }}">← Retour à Ma journée</a></p>
+  {% if carte.nom_note %}<p class="rappel">Nom noté pour ce bilan : {{ carte.nom_note }}.</p>{% endif %}
+  {% if demande.photo_ordonnance_id %}<p class="aide">L'ordonnance scannée pour ce bilan ira dans le dossier du patient.</p>{% endif %}
+
+  <form method="post" action="{% url 'actes:journee_saisir' demande.pk %}" class="groupe-champs">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<ul class="erreurs">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    <div class="grille-champs">
+      {% for champ in form %}
+        <div class="champ">
+          <label class="libelle" for="{{ champ.id_for_label }}">{{ champ.label }}</label>
+          {{ champ }}
+          {% if champ.name == "date_naissance" %}<p class="aide">Facultative, mais elle aide à ne pas confondre deux patients du même nom.</p>{% endif %}
+          {% if champ.errors %}<ul class="erreurs">{% for e in champ.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+        </div>
+      {% endfor %}
+    </div>
+
+    {% if homonymes %}
+      {# Premier bouton du formulaire : « Entrée » dans un champ ne fait que chercher de nouveau. #}
+      <p><button type="submit" name="verifier" value="1" class="bouton">Chercher de nouveau (nom corrigé)</button></p>
+      <section class="homonymes" aria-labelledby="titre-homonymes">
+        <h2 id="titre-homonymes">Déjà dans le logiciel ?</h2>
+        <p class="aide">Ces patients portent le même nom. Si c'est l'un d'eux, touchez « C'est cette personne » : sa fiche est reprise, rien n'est créé en double.</p>
+        <ul class="journee-fiches">
+          {% for h in homonymes %}
+            <li class="carte-lien{% if h.certain %} homonyme-certain{% endif %}">
+              <p><strong>{{ h.titre }}</strong>{% if h.raison %} <span class="badge {% if h.certain %}badge-ok{% else %}badge-attention{% endif %}">{{ h.raison }}</span>{% endif %}</p>
+              {% if h.details %}<p class="discret">{{ h.details|join:" · " }}</p>{% endif %}
+              <button type="submit" name="reprendre" value="{{ h.objet.pk }}" class="bouton bouton-principal bouton-grand">C'est cette personne</button>
+            </li>
+          {% endfor %}
+        </ul>
+        <p><button type="submit" name="creer" value="1" class="bouton bouton-grand">Aucun de ceux-là : créer la fiche</button></p>
+      </section>
+    {% else %}
+      <p class="actions-ligne"><button type="submit" class="bouton bouton-principal bouton-grand">Continuer : ouvrir le bilan</button>
+        <span class="aide">Si un patient du même nom existe déjà, il vous sera proposé avant de créer la fiche.</span></p>
+    {% endif %}
+  </form>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% load static %}
+{% comment %}« Scanner l'ordonnance » d'un bilan de « Ma journée » (décision D75) : même capture
+   que l'écran des ordonnances (caméra ou fichier). Patient à identifier : la photo est
+   gardée sur la demande et lue par l'assistant dès qu'il est joignable.{% endcomment %}
+{% block titre %}Scanner l'ordonnance{% endblock %}
+{% block contenu %}
+  <link rel="stylesheet" href="{% static 'css/actes.css' %}">
+  <link rel="stylesheet" href="{% static 'css/ordonnances.css' %}">
+  <script src="{% static 'js/ordonnances.js' %}" defer></script>
+  {% include "actes/_journee_style.html" %}
+  <h1>Scanner l'ordonnance <span class="date-visite">— {% if carte %}{{ carte.nom }}{% else %}{{ demande.designation_patient }}{% endif %}{% if demande.lieu %}, {{ demande.lieu }}{% endif %}</span></h1>
+  <p class="actions-ligne"><a class="bouton" href="{{ retour }}">← Retour à Ma journée</a></p>
+  {% if demande.patient_id %}
+    <p class="aide">L'ordonnance est rangée telle quelle dans le dossier de {{ demande.patient.reference }}, puis vérifiée comme d'habitude.</p>
+  {% else %}
+    <p class="aide">Le patient de ce bilan n'est pas encore identifié. L'ordonnance est gardée telle quelle ; l'assistant lira le nom du patient et du médecin dès qu'il sera joignable et vous proposera leurs fiches à relire. Vous pouvez aussi saisir le patient tout de suite : l'ordonnance ira alors dans son dossier.</p>
+    {% if demande.photo_ordonnance_id %}<p class="rappel">Une ordonnance est déjà scannée pour ce bilan : une nouvelle photo la remplace (l'ancienne reste rangée).</p>{% endif %}
+  {% endif %}
+  <form method="post" enctype="multipart/form-data" action="{% url 'actes:journee_scanner' demande.pk %}" class="formulaire-capture">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<ul class="erreurs">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    {% include "ordonnances/_capture.html" %}
+    <p class="actions-ligne">
+      <button type="submit" class="bouton bouton-principal bouton-grand">Garder cette ordonnance</button>
+      {% if not demande.patient_id %}<a class="bouton bouton-grand" href="{% url 'actes:journee_saisir' demande.pk %}">Saisir le patient</a>{% endif %}
+    </p>
+  </form>
+{% endblock %}

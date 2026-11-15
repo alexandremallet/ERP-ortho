@@ -334,3 +334,41 @@ def test_accueil_facture_pas_encore_envoyee(connecte, creer_facture):
     assert "Pas encore envoyées" in bloc and "pas encore envoyée" in bloc
     assert "42,00 €" in bloc
     assert "depuis l&#x27;envoi" in bloc or "depuis l'envoi" in bloc
+
+
+# --- Bloc « Aujourd'hui » (décision D75) ---------------------------------------------------
+
+
+def _bilans_du_jour(lieu, nombre, jour=AUJOURD_HUI, moment=None):
+    from apps.actes import demandes as dem
+    from apps.actes.models import NOM_A_IDENTIFIER, CanalDemande
+
+    bilan, _ = Nomenclature.objects.get_or_create(
+        code="BILAN-FICTIF-TDB", defaults={"libelle": "Bilan fictif", "type": "bilan"})
+    demandes = [dem.creer_demande(date=jour - timedelta(days=3), canal=CanalDemande.REPONDEUR,
+                                  nom_patient_libre=f"{NOM_A_IDENTIFIER} ({n} sur {nombre})",
+                                  lieu=lieu, nomenclature_prevue=bilan)
+                for n in range(1, nombre + 1)]
+    return dem.planifier(demandes, jour, lieu, demi_journee=moment)
+
+
+def test_accueil_aujourdhui_absent_sans_visite_du_jour(connecte, lieu):
+    _bilans_du_jour(lieu, 2, jour=AUJOURD_HUI + timedelta(days=1))
+    page = connecte.get("/").content.decode()
+    assert 'id="aujourdhui"' not in page
+
+
+def test_accueil_aujourdhui_lieu_moment_bilans_et_lien(connecte, lieu):
+    visite = _bilans_du_jour(lieu, 3, moment="matin")
+    autre = Lieu.objects.create(nom_affichage="Domicile fictif du Tableau", nom_simple="Dom",
+                                type=TypeLieu.DOMICILE, km_aller_retour=D("12"))
+    _bilans_du_jour(autre, 1)
+    page = connecte.get("/").content.decode()
+    bloc = page.split('id="aujourdhui"', 1)[1].split("</section>", 1)[0]
+    assert "Aujourd&#x27;hui" in bloc or "Aujourd'hui" in bloc
+    assert "Résidence fictive du Tableau" in bloc and "Matin · 3 bilans" in bloc
+    assert "Domicile fictif du Tableau" in bloc and "1 bilan" in bloc
+    assert f'href="/actes/journee/2026-03-31/#visite-{visite.pk}"' in bloc
+    assert "Ouvrir Ma journée" in bloc
+    # En haut de l'accueil : avant le tableau de bord du mois.
+    assert page.index('id="aujourdhui"') < page.index('id="titre-tableau-de-bord"')

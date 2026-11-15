@@ -1,0 +1,11 @@
+{% comment %}Matin / Après-midi, deux gros boutons facultatifs (décision D75). Paramètres :
+   valeur (choix actuel, vide = sans préciser), id_prefixe (unique dans la page).
+   Information d'organisation : deux passages le même jour au même lieu restent une visite.{% endcomment %}
+<fieldset class="champ segments choix-demi-journee">
+  <legend class="libelle">Moment proposé à l'établissement <span class="discret">(facultatif)</span></legend>
+  <div>
+    <label for="{{ id_prefixe }}-matin" style="min-height: 56px; padding: 8px 24px; font-size: 1.1rem;"><input type="radio" id="{{ id_prefixe }}-matin" name="demi_journee" value="matin"{% if valeur == "matin" %} checked{% endif %}> Matin</label>
+    <label for="{{ id_prefixe }}-apres-midi" style="min-height: 56px; padding: 8px 24px; font-size: 1.1rem;"><input type="radio" id="{{ id_prefixe }}-apres-midi" name="demi_journee" value="apres_midi"{% if valeur == "apres_midi" %} checked{% endif %}> Après-midi</label>
+    <label for="{{ id_prefixe }}-sans" style="min-height: 56px; padding: 8px 18px;"><input type="radio" id="{{ id_prefixe }}-sans" name="demi_journee" value=""{% if not valeur %} checked{% endif %}> Sans préciser</label>
+  </div>
+</fieldset>

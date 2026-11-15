@@ -336,3 +336,24 @@ def test_acte_fige_case_non_modifiable(connecte, creer_acte, creer_patient, lieu
     assert _champ(connecte, acte, "deplacement_choisi", "on").status_code == 409
     with pytest.raises(ValidationError):
         _cocher(acte)
+
+
+def test_ecran_d90_deplacement_facture_au_retour_de_l_ordonnance(connecte, creer_acte,  # noqa: F811
+                                                                 creer_patient, lieu):
+    """D90 à l'écran : l'en-tête ne propose plus de cocher un autre patient ; le
+    déplacement sera facturé avec l'acte qui attend son ordonnance."""
+    attend = creer_acte(creer_patient(lieu), **EN_ATTENTE)
+    creer_acte(creer_patient(lieu))
+    page = connecte.get(reverse("actes:visite", args=[attend.visite_id])).content.decode()
+    entete = _entete(page)
+    assert "facturé avec cet acte au retour de l'ordonnance" in entete
+    assert "choisi automatiquement" not in entete and "cochez" not in entete
+    assert attend.patient.reference in entete
+    alertes = html_texte.unescape(re.search(r'<div class="visite-alertes".*?</div>', page,
+                                            re.S).group(0))
+    assert "le déplacement sera facturé avec cet acte au retour de l'ordonnance" in alertes
+    # Retour de l'ordonnance avec la mention : plus de message d'attente.
+    _conforme(attend, mention_a_domicile=True)
+    entete = _entete(connecte.get(reverse("actes:visite", args=[attend.visite_id]))
+                     .content.decode())
+    assert "au retour de l'ordonnance" not in entete

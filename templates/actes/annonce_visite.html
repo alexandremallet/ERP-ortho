@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block titre %}Annonce de la visite du {{ visite.date|date:"d/m/Y" }}{% endblock %}
+{% block titre %}Proposition de passage du {{ visite.date|date:"d/m/Y" }}{% endblock %}
 {% block contenu %}
   {% include "actes/_onglets.html" with actif="visites" %}
-  <h1>Annoncer la visite <span class="date-visite">— {{ visite.lieu }}, {{ visite.date|date:"l j F Y" }}</span></h1>
+  <h1>Proposer le passage <span class="date-visite">— {{ visite.lieu }}, {{ visite.date|date:"l j F Y" }}</span></h1>
   <p class="actions-ligne"><a class="bouton" href="{% url 'actes:visite' visite.pk %}">Retour à la visite</a>
-    <span class="aide">{{ nb_demandes }} demande{{ nb_demandes|pluralize }} de bilan. L'e-mail liste chaque patient et les pièces à préparer ; rien ne part sans votre confirmation.</span></p>
+    <span class="aide">{{ nb_demandes }} demande{{ nb_demandes|pluralize }} de bilan. L'e-mail propose le jour et le moment à l'établissement, qui confirme ou propose un autre moment ; il liste chaque patient et les pièces à préparer, et invite à envoyer les ordonnances en réponse. Rien ne part sans votre confirmation.</span></p>
 
   {% if envoi and apercu %}
     <section class="groupe-champs annonce-apercu" aria-labelledby="titre-apercu">
@@ -42,6 +42,15 @@
   {% endif %}
 
   {% if not envoi or envoi.statut != "a_confirmer" %}
+    <section class="groupe-champs" id="moment-visite">
+      <h2>Jour et moment proposés</h2>
+      <p>{{ visite.date|date:"l j F Y"|capfirst }}{% if visite.demi_journee %}, {{ visite.get_demi_journee_display|lower }}{% endif %}.</p>
+      <form method="post" action="{% url 'actes:demi_journee_visite' visite.pk %}" class="planifier">
+        {% csrf_token %}
+        {% include "actes/_choix_demi_journee.html" with valeur=visite.demi_journee id_prefixe="moment" %}
+        <button type="submit" class="bouton">Changer le moment</button>
+      </form>
+    </section>
     <section class="groupe-champs">
       <h2>{% if envoi %}Préparer une nouvelle annonce{% else %}1. Destinataire{% endif %}</h2>
       {% if nb_demandes == 0 %}

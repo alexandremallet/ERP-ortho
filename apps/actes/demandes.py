@@ -41,8 +41,10 @@ from apps.socle.models import Tache
 
 from . import services
 from .models import (
+    NOM_A_IDENTIFIER,
     Acte,
     Demande,
+    DemiJournee,
     Nomenclature,
     ParametresDemandes,
     StatutDemande,
@@ -338,7 +340,13 @@ def rattacher_ordonnance_d_office(ordonnance) -> Demande | None:
 
 
 def identifier_patient(demande: Demande, patient: Patient, utilisateur=None) -> Demande:
-    """Rattache le patient enfin identifié ; le lieu vide se déduit de son lieu de vie."""
+    """Rattache le patient enfin identifié ; le lieu vide se déduit de son lieu de vie.
+
+    Suite (décision D75, ``jour_j.apres_identification``) : fiches « patient » de la
+    demande retirées ; pour un bilan vide dont l'ordonnance a été scannée, la photo devient
+    l'ordonnance du patient, et l'acte et le compte rendu sont préparés."""
+    from . import jour_j
+
     with transaction.atomic():
         demande = Demande.objects.select_for_update().get(pk=demande.pk)
         if not demande.ouverte:
@@ -350,17 +358,21 @@ def identifier_patient(demande: Demande, patient: Patient, utilisateur=None) -> 
         demande.full_clean()
         demande.save(update_fields=["patient", "lieu", "modifie_le"])
         tracer("demande_patient", demande, utilisateur=utilisateur, patient=patient.pk)
-    return demande
+        jour_j.apres_identification(demande, utilisateur)
+    return Demande.objects.get(pk=demande.pk)
 
 
 # --- Planification : choisir un jour crée la visite ------------------------------------------
 
 
-def planifier(demandes, date_visite: date, lieu: Lieu, utilisateur=None) -> Visite:
+def planifier(demandes, date_visite: date, lieu: Lieu, utilisateur=None, *,
+              demi_journee: str | None = None) -> Visite:
     """Rattache les demandes à LA visite de ce lieu à cette date, créée si besoin.
 
     Aucune contrainte de planning ni contrôle de chevauchement (brief §3) : l'agenda
-    papier reste la référence.
+    papier reste la référence. ``demi_journee`` (« matin », « apres_midi ») : moment
+    proposé à l'établissement (décision D75) ; vide ou None : celui de la visite ne
+    change pas.
     """
     ids = sorted({d.pk for d in demandes})
     if not ids:
@@ -380,6 +392,8 @@ def planifier(demandes, date_visite: date, lieu: Lieu, utilisateur=None) -> Visi
         visite = services.visite_pour(date_visite, lieu)
         if not existait:
             tracer("visite_creee", visite, utilisateur=utilisateur, lieu=lieu.pk)
+        if demi_journee:
+            visite = fixer_demi_journee(visite, demi_journee, utilisateur)
         for demande in choisies:
             demande.statut = StatutDemande.PLANIFIEE
             demande.visite = visite
@@ -388,6 +402,24 @@ def planifier(demandes, date_visite: date, lieu: Lieu, utilisateur=None) -> Visi
                    de=StatutDemande.A_PLANIFIER, vers=StatutDemande.PLANIFIEE, visite=visite.pk)
             synchroniser_tache(demande, utilisateur=utilisateur)
     logger.info("demandes_planifiees visite=%s nombre=%s", visite.pk, len(ids))
+    return visite
+
+
+def fixer_demi_journee(visite: Visite, valeur: str, utilisateur=None) -> Visite:
+    """Moment de la visite (matin, après-midi, ou sans précision). Information
+    d'organisation : deux passages le même jour au même lieu restent UNE visite.
+    # DÉCISION PROVISOIRE : le dernier moment choisi pour une visite l'emporte."""
+    valeur = valeur or DemiJournee.SANS
+    if valeur not in DemiJournee.values:
+        raise DemandeInvalide("Choisissez le matin ou l'après-midi.")
+    with transaction.atomic():
+        visite = Visite.objects.select_for_update().get(pk=visite.pk)
+        if visite.demi_journee != valeur:
+            avant = visite.demi_journee
+            visite.demi_journee = valeur
+            visite.save(update_fields=["demi_journee", "modifie_le"])
+            tracer("visite_demi_journee", visite, utilisateur=utilisateur, de=avant,
+                   vers=valeur)
     return visite
 
 
@@ -420,8 +452,9 @@ def deplacer(demande: Demande, date_visite: date | None, utilisateur=None) -> De
 
 def creer_acte(demande: Demande, utilisateur=None) -> Acte:
     """Crée l'acte pré-rempli de la demande planifiée, à la date de sa visite, par
-    ``services.enregistrer_acte`` ; rattache l'ordonnance déjà reçue
-    (``apps.ordonnances.services.lier_acte``) ; la demande passe à « réalisée »."""
+    ``services.enregistrer_acte`` ; reporte la carte Vitale notée avant le bilan (D88) ;
+    rattache l'ordonnance déjà reçue (``apps.ordonnances.services.lier_acte``) ; la
+    demande passe à « réalisée »."""
     from apps.ordonnances import services as services_ordonnances
 
     from .forms import prescripteur_par_defaut
@@ -451,6 +484,8 @@ def creer_acte(demande: Demande, utilisateur=None) -> Acte:
             type=type_acte,
             nomenclature=nomenclature,
             prescripteur=prescripteur or prescripteur_par_defaut(demande.patient),
+            # Décision D88 : la carte Vitale notée avant le bilan est reportée sur l'acte.
+            carte_vitale=demande.carte_vitale_lue,
         ))
         tracer("acte_saisi", acte, utilisateur=utilisateur, visite=demande.visite_id,
                circuit=acte.circuit, demande=demande.pk)
@@ -557,29 +592,63 @@ def _libelle_ordonnance(intitule: str) -> str:
     return libelle_demande(intitule, ParametresOrdonnances.charger().vers_modele_courrier())
 
 
+MOIS_EN_LETTRES = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
+                   "septembre", "octobre", "novembre", "décembre")
+JOURS_EN_LETTRES = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+
+
+def jour_en_lettres(jour: date) -> str:
+    """« mardi 17 novembre 2026 », « mardi 1er décembre 2026 »."""
+    numero = "1er" if jour.day == 1 else str(jour.day)
+    return (f"{JOURS_EN_LETTRES[jour.weekday()]} {numero} "
+            f"{MOIS_EN_LETTRES[jour.month - 1]} {jour.year}")
+
+
+def texte_creneau(visite: Visite, p: ParametresDemandes | None = None) -> str:
+    """« , dans la matinée », « , dans l'après-midi », ou rien (moment non précisé)."""
+    p = p or parametres()
+    texte = {DemiJournee.MATIN: p.creneau_matin,
+             DemiJournee.APRES_MIDI: p.creneau_apres_midi}.get(visite.demi_journee, "")
+    texte = (texte or "").strip()
+    return f", {texte}" if texte else ""
+
+
 def composer_annonce(visite: Visite) -> tuple[str, str]:
-    """Objet et corps de l'e-mail d'annonce : un bloc par patient et ses pièces.
+    """Objet et corps de l'e-mail de proposition de passage (décision D75) : le jour et la
+    demi-journée proposés, à confirmer ; un bloc par patient nommé et ses pièces ; les
+    bilans demandés sans nom sont comptés (« Et 2 autres patients… ») ; l'invitation à
+    envoyer dès maintenant les ordonnances EN RÉPONSE au message, quand il en manque.
 
     Ni motif, ni note, ni date de naissance : nom du patient et intitulé de l'acte
     seulement. Aucune date n'est demandée pour l'ordonnance.
     # DÉCISION PROVISOIRE : dans un lieu en dotation globale (l'établissement paie,
     # circuits A et B), ni carte Vitale ni coordonnées du payeur ne sont demandées.
-    # DÉCISION PROVISOIRE : le rappel « à domicile » n'apparaît que si au moins une
-    # ordonnance reste à faire établir.
+    # DÉCISION PROVISOIRE : le rappel « à domicile » et l'invitation à envoyer les
+    # ordonnances n'apparaissent que si au moins une ordonnance reste à faire établir.
+    # DÉCISION PROVISOIRE : l'envoi des ordonnances se fait en réponse à l'e-mail (la
+    # boîte mail est relevée par le logiciel) ; un vrai lien de dépôt demanderait un
+    # service en ligne (question posée à l'utilisateur).
     """
     p = parametres()
     visite = Visite.objects.select_related("lieu").get(pk=visite.pk)
     lieu = visite.lieu
     dotation = lieu.en_dotation_globale
     date_visite = visite.date.strftime(FORMAT_DATE)
+    jour_visite = jour_en_lettres(visite.date)
+    creneau = texte_creneau(visite, p)
 
     blocs: dict[tuple, dict] = {}
+    sans_nom = {"nombre": 0, "objet": None, "ordonnances": [], "a_etablir": False}
     for demande in demandes_de_visite(visite):
-        cle = (("p", demande.patient_id) if demande.patient_id is not None
-               else ("l", (demande.nom_patient_libre or "").strip().lower(), demande.pk))
-        bloc = blocs.setdefault(cle, {"patient": demande.designation_patient,
-                                      "objet": demande.patient, "ordonnances": [],
-                                      "a_etablir": False})
+        if demande.sans_nom:
+            bloc = sans_nom
+            bloc["nombre"] += 1
+        else:
+            cle = (("p", demande.patient_id) if demande.patient_id is not None
+                   else ("l", (demande.nom_patient_libre or "").strip().lower(), demande.pk))
+            bloc = blocs.setdefault(cle, {"patient": demande.designation_patient,
+                                          "objet": demande.patient, "ordonnances": [],
+                                          "a_etablir": False})
         etat = etat_ordonnance(demande)
         if etat == EtatOrdonnanceDemande.ABSENTE:
             if demande.nomenclature_prevue is not None:
@@ -597,21 +666,30 @@ def composer_annonce(visite: Visite) -> tuple[str, str]:
             bloc["ordonnances"].append(texte)
         bloc["a_etablir"] = bloc["a_etablir"] or etat == EtatOrdonnanceDemande.ABSENTE
 
-    lignes = []
-    for bloc in blocs.values():
+    def pieces_de(bloc) -> str:
         pieces = []
         if not dotation:
             pieces.append(p.piece_vitale)
             if not _payeur_joignable(bloc["objet"]):
                 pieces.append(p.piece_payeur)
         pieces.extend(bloc["ordonnances"])
-        lignes.append(p.ligne_patient.format(patient=bloc["patient"],
-                                             pieces=SEPARATEUR_PIECES.join(pieces)))
+        return SEPARATEUR_PIECES.join(pieces)
 
-    objet = p.objet_annonce.format(date_visite=date_visite, lieu=lieu.nom_affichage)
-    parties = [p.introduction_annonce.format(date_visite=date_visite, lieu=lieu.nom_affichage),
-               "\n".join(lignes)]
-    if any(b["a_etablir"] for b in blocs.values()):
+    lignes = [p.ligne_patient.format(patient=bloc["patient"], pieces=pieces_de(bloc))
+              for bloc in blocs.values()]
+    if sans_nom["nombre"] == 1:
+        lignes.append(p.ligne_autre_un.format(pieces=pieces_de(sans_nom)))
+    elif sans_nom["nombre"] > 1:
+        lignes.append(p.ligne_autres.format(nombre=sans_nom["nombre"],
+                                            pieces=pieces_de(sans_nom)))
+
+    variables = {"date_visite": date_visite, "jour_visite": jour_visite, "creneau": creneau,
+                 "lieu": lieu.nom_affichage}
+    objet = p.objet_annonce.format(**variables)
+    parties = [p.introduction_annonce.format(**variables), "\n".join(lignes)]
+    a_etablir = sans_nom["a_etablir"] or any(b["a_etablir"] for b in blocs.values())
+    if a_etablir:
+        parties.append(p.invitation_ordonnances)
         parties.append(p.rappel_a_domicile)
     parties.append(p.formule_fin.format(signature=_signature()).rstrip())
     return objet, "\n\n".join(x.strip("\n") for x in parties if x.strip())

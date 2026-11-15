@@ -40,6 +40,10 @@ class ActesConfig(AppConfig):
         from . import ia
 
         ia.brancher()
+        # Décision D75 : ordonnance scannée d'un « bilan vide » le jour J.
+        from . import lecture_bilan_vide
+
+        lecture_bilan_vide.brancher()
         enregistrer_modele(
             Demande,
             champs=("motif", "nomenclature_prevue", "date", "canal", "note",
@@ -51,7 +55,9 @@ class ActesConfig(AppConfig):
         enregistrer_modele(
             ParametresDemandes,
             champs=("delai_attente_jours", "motif_par_defaut", "objet_annonce",
-                    "introduction_annonce", "ligne_patient", "piece_vitale", "piece_payeur",
+                    "introduction_annonce", "creneau_matin", "creneau_apres_midi",
+                    "ligne_patient", "ligne_autre_un", "ligne_autres",
+                    "invitation_ordonnances", "piece_vitale", "piece_payeur",
                     "piece_ordonnance", "piece_ordonnance_sans_intitule", "ordonnance_recue",
                     "ordonnance_a_controler", "ordonnance_non_conforme", "rappel_a_domicile",
                     "formule_fin", "acces_direct_propose"),

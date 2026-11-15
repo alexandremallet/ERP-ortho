@@ -5,7 +5,7 @@
   {% if onglet == "a_planifier" %}
     <h1>Bilans en attente, par lieu</h1>
     {% if a.disponible %}{% include "actes/_assistant_email.html" %}{% endif %}
-    <p class="aide">Les lieux dont la demande la plus ancienne attend depuis le plus longtemps viennent en premier. Cochez les demandes à traiter, choisissez un jour : la visite de ce lieu à cette date est créée (ou reprise si elle existe déjà). L'agenda papier reste la référence : aucun planning n'est imposé.</p>
+    <p class="aide">Les lieux dont la demande la plus ancienne attend depuis le plus longtemps viennent en premier. Cochez les demandes à traiter, choisissez un jour et, si vous voulez, le matin ou l'après-midi : la visite de ce lieu à cette date est créée (ou reprise si elle existe déjà), puis un e-mail propose ce passage à l'établissement. L'agenda papier reste la référence : aucun planning n'est imposé.</p>
     {% for g in groupes %}
       <section class="groupe-champs lieu-demandes{% if g.en_retard %} lieu-en-retard{% endif %}" id="lieu-{{ g.lieu.pk|default:'sans-lieu' }}">
         <header class="lieu-demandes-entete">
@@ -35,6 +35,7 @@
               <label class="libelle" for="{{ g.form_id }}-date">Jour de la visite</label>
               <input type="date" id="{{ g.form_id }}-date" name="date" required>
             </div>
+            {% include "actes/_choix_demi_journee.html" with valeur="" id_prefixe=g.form_id %}
             <button type="submit" class="bouton bouton-principal bouton-grand">Créer la visite ce jour-là</button>
             <a class="bouton" href="{% url 'actes:nouvelle_demande' %}?lieu={{ g.lieu.pk }}">+ Demande dans ce lieu</a>
           </div>

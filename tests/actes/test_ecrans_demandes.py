@@ -87,7 +87,7 @@ NOMS_URL_DEMANDES = {
     "demandes", "nouvelle_demande", "demande_patients", "planifier", "parametres_demandes",
     "demande", "demande_ordonnance", "demande_identifier", "deplacer_demande",
     "annuler_demande", "creer_acte_demande", "annonce_visite", "preparer_annonce",
-    "confirmer_annonce", "annuler_annonce",
+    "confirmer_annonce", "annuler_annonce", "demi_journee_visite",
 }
 
 
@@ -113,6 +113,7 @@ def test_les_ecrans_des_demandes_exigent_une_session(client, utilisateur, ehpad,
         ("post", reverse("actes:preparer_annonce", args=[visite.pk])),
         ("post", reverse("actes:confirmer_annonce", args=[visite.pk, envoi.pk])),
         ("post", reverse("actes:annuler_annonce", args=[visite.pk, envoi.pk])),
+        ("post", reverse("actes:demi_journee_visite", args=[visite.pk])),
         ("post", reverse("socle:edition", args=["actes", "demande", demande.pk, "motif"])),
     ]
     from tests.actes.test_journee import NOMS_URL_JOURNEE
@@ -122,7 +123,7 @@ def test_les_ecrans_des_demandes_exigent_une_session(client, utilisateur, ehpad,
     nouvelles = ({m.name for m in urls_actes.urlpatterns} - URL_ANTERIEURES - NOMS_URL_JOURNEE
                  - NOMS_URL_IA)
     verifiees = {u.rsplit("/actes/", 1)[-1] for _, u in adresses}
-    assert len(nouvelles) == 15 and len(verifiees) >= 15  # chaque nouvelle URL est vérifiée ici
+    assert len(nouvelles) == 16 and len(verifiees) >= 16  # chaque nouvelle URL est vérifiée ici
     for methode, url in adresses:
         reponse = getattr(client, methode)(url, {"note": "x", "date": "2026-03-20",
                                                  "motif": "x", "destinataire": "lieu"})
@@ -132,6 +133,8 @@ def test_les_ecrans_des_demandes_exigent_une_session(client, utilisateur, ehpad,
     envoi.refresh_from_db()
     assert demande.statut == StatutDemande.PLANIFIEE and demande.motif == ""
     assert envoi.statut == StatutEnvoi.A_CONFIRMER
+    visite.refresh_from_db()
+    assert visite.demi_journee == ""
 
 
 def test_aucune_url_de_suppression():

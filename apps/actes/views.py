@@ -162,11 +162,16 @@ def _alertes_visite(visite: Visite) -> list[Avertissement]:
             _url_ou_vide("referentiels:lieu", visite.lieu.pk),
         ))
     if visite.mention_a_domicile_a_demander:
-        alertes.append(Avertissement(
-            "attention",
-            "Mention « à domicile » à demander : aucune ordonnance de la visite ne la porte, "
-            "elle est exigée pour l'acte qui porte le déplacement.",
-        ))
+        if visite.lieu.en_dotation_globale:
+            texte = ("Mention « à domicile » à demander : aucune ordonnance de la visite ne "
+                     "la porte, elle est exigée pour l'acte qui porte le déplacement.")
+        else:
+            # Décision D90 : la mention est demandée au médecin de l'acte qui porte le
+            # déplacement ; celui-ci sera facturé avec cet acte au retour de l'ordonnance.
+            texte = ("Mention « à domicile » à demander : aucune ordonnance de la visite ne "
+                     "la porte. Elle est demandée pour l'acte qui porte le déplacement ; le "
+                     "déplacement sera facturé avec cet acte au retour de l'ordonnance.")
+        alertes.append(Avertissement("attention", texte))
     try:
         grille = GrilleTarifaire.objects.en_vigueur(visite.date)
     except AucuneGrilleEnVigueur:
@@ -199,6 +204,13 @@ def _contexte_visite(visite: Visite) -> dict:
         "visite": visite,
         "actes": actes,
         "porteur": porteur,
+        # Décision D90 : aucune ordonnance de la visite ne porte « à domicile » (hors
+        # dotation globale) ; le porteur attend son ordonnance et facturera le déplacement
+        # à son retour.
+        "porteur_attend_ordonnance": bool(
+            porteur is not None and not porteur.est_fige
+            and visite.mention_a_domicile_a_demander
+            and porteur.circuit == CircuitFacturation.E),
         "total": total_visite(visite),
         "deplacement_a_venir": deplacement_a_venir(visite),
         "alertes": _alertes_visite(visite),
@@ -883,17 +895,39 @@ def planifier(request):
         return redirect(reverse("actes:demandes"))
     d = form.cleaned_data
     try:
-        visite = dem.planifier(list(d["demandes"]), d["date"], d["lieu"], request.user)
+        visite = dem.planifier(list(d["demandes"]), d["date"], d["lieu"], request.user,
+                               demi_journee=d.get("demi_journee") or None)
     except dem.DemandeInvalide as erreur:
         messages.error(request, str(erreur))
         return redirect(reverse("actes:demandes"))
-    messages.success(request, f"Visite du {visite.date:%d/%m/%Y} à {visite.lieu} : "
+    moment = f" ({visite.get_demi_journee_display().lower()})" if visite.demi_journee else ""
+    messages.success(request, f"Visite du {visite.date:%d/%m/%Y}{moment} à {visite.lieu} : "
                               f"{len(d['demandes'])} demande(s) rattachée(s).")
     if dem.destinataires_annonce(visite):
-        messages.info(request, "Annoncez maintenant la visite : vérifiez l'e-mail, puis "
-                               "confirmez. Rien n'est parti.")
+        messages.info(request, "Proposez maintenant ce passage à l'établissement : "
+                               "vérifiez l'e-mail, puis confirmez. Rien n'est parti.")
         return redirect("actes:annonce_visite", pk=visite.pk)
     return redirect("actes:visite", pk=visite.pk)
+
+
+@require_POST
+def demi_journee_visite(request, pk):
+    """Moment de la visite (matin, après-midi, sans précision) ; retour à l'annonce."""
+    visite = get_object_or_404(Visite.objects.select_related("lieu"), pk=pk)
+    form = f.DemiJourneeForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Choisissez le matin ou l'après-midi.")
+    else:
+        try:
+            dem.fixer_demi_journee(visite, form.cleaned_data["demi_journee"], request.user)
+        except dem.DemandeInvalide as erreur:
+            messages.error(request, str(erreur))
+        else:
+            messages.success(request, "Moment de la visite enregistré.")
+    suite = request.POST.get("suite") or ""
+    if suite == "visite":
+        return redirect("actes:visite", pk=visite.pk)
+    return redirect("actes:annonce_visite", pk=visite.pk)
 
 
 @require_POST
@@ -1077,11 +1111,12 @@ GROUPES_PARAMETRES_DEMANDES = (
     ("Demandes", ("delai_attente_jours", "motif_par_defaut")),
     # Décision du 14/11/2026 : « pas d'accès direct » ; désactivé par défaut.
     ("Actes", ("acces_direct_propose",)),
-    ("E-mail d'annonce d'une visite", (
-        "objet_annonce", "introduction_annonce", "ligne_patient", "piece_vitale",
+    ("E-mail de proposition de passage (annonce d'une visite)", (
+        "objet_annonce", "introduction_annonce", "creneau_matin", "creneau_apres_midi",
+        "ligne_patient", "ligne_autre_un", "ligne_autres", "piece_vitale",
         "piece_payeur", "piece_ordonnance", "piece_ordonnance_sans_intitule",
         "ordonnance_recue", "ordonnance_a_controler", "ordonnance_non_conforme",
-        "rappel_a_domicile", "formule_fin")),
+        "invitation_ordonnances", "rappel_a_domicile", "formule_fin")),
 )
 CHAMPS_PARAMETRES_DEMANDES = tuple(c for _, champs in GROUPES_PARAMETRES_DEMANDES for c in champs)
 
