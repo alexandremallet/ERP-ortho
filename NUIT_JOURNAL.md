@@ -1,5 +1,60 @@
 # Journal de nuit
 
+<!-- début plan-1511 -->
+## Plan de la nuit du 15/11/2026 — tes réponses, et l'assistant « masqué »
+
+**État au départ** : brief inchangé (révision 51, toujours non commité : j'attends ton accord) ;
+3421 tests verts au dernier contrôle ; branche `nuit-2026-11-15` ouverte depuis
+`nuit-2026-11-14`. Tes réponses sont archivées dans
+`docs/archives/QUESTIONS_MATIN-2026-11-15-avec-reponses.md`.
+
+**Ce que tes réponses changent le plus** : l'assistant ne doit plus être « appelé ». Il
+travaille seul sur ce qui arrive (la boîte mail relevée toutes les 2 heures, une ordonnance
+scannée) et dépose le résultat sur le tableau de bord : demandes de bilan, fiches à relire,
+tâches. Le bilan, lui, se remplit en cochant sur la tablette.
+
+**Trois constats faits avant de coder**
+- Le dossier `templates/IMPORTS` est **vide**, sur ce poste comme sur Google Drive : je ne
+  peux pas reprendre de mise en forme ce soir (question posée).
+- Ton Gemma **ne sait pas écouter** : il refuse l'audio (essai avec un faux message, voix de
+  synthèse). La transcription d'un message vocal demande donc un autre moteur (question posée).
+  Je construis toute la chaîne avec un moteur simulé.
+- Le système m'a **refusé l'installation d'une bibliothèque** : la sauvegarde chiffrée sera
+  donc un fichier ZIP protégé par mot de passe (chiffrement AES-256), écrit avec ce qui est
+  déjà installé. Il s'ouvre avec 7-Zip, gratuit, sur n'importe quel ordinateur.
+
+**Lots, dans l'ordre**
+1. *Petites décisions* : annonce de visite pas le dimanche ; tableau de bord (âge depuis
+   l'envoi, factures non envoyées comptées) ; lettre au notaire (référence dans l'objet,
+   e-mail d'abord, courrier après 7 jours sans réponse, relances reprises de zéro plus vite,
+   nouvelle mise en demeure) ; alerte « mots médicaux » retirée.
+2. *Sauvegarde* : ZIP chiffré par mot de passe, vers un dossier Google Drive, ordonnances
+   comprises. *Journaux* : gardés sans limite, regroupés tous les 30 jours, écran « Journal »
+   et export d'un rapport en cas de problème.
+3. *Fiches à relire* : un contact, un médecin ou un patient lu par l'assistant n'est créé
+   qu'après ta relecture, avec la liste des homonymes ; puis rattaché à l'établissement et
+   au patient. Ordonnance sans mention ALD : on prend la fiche du patient, sinon on te
+   demande.
+4. *Ordonnances et déplacement* : nouveau texte du courrier quand le bilan n'est pas encore
+   fait ; règle du déplacement selon le lieu (dotation globale, EHPAD hors dotation,
+   domicile).
+5. *Bilan* : toux directe et toux secondaire séparées ; image de la signature ; bloc
+   « Envoyer le compte rendu » sous le bilan (cases grisées, ajout d'un contact sans
+   quitter, destinataire personnalisé) ; la dictée passe au second plan.
+6. *Boîte mail et message vocal* : relève toutes les 2 heures (simulée tant que Gmail n'est
+   pas branché), pièces jointes, transcription, demandes de bilan, fiche de l'EHPAD, tâches.
+7. *Jour de visite* : choix du jour et de la demi-journée, e-mail de proposition de
+   rendez-vous, bilans vides le jour J, ajout rapide, ordonnance scannée → patient, acte,
+   médecin créés après relecture. « Ma journée » : plus de bouton « Bilan fait ».
+8. *Assistant* : plage 18 h – 20 h, boutons « à la demande » relégués, modèle payant
+   préparé mais éteint (question posée : c'est une décision qui te revient).
+
+**Règles tenues toute la nuit** : données inventées seulement ; aucun envoi réel ; aucun
+appel payant ; rien poussé ; un commit par tâche après la suite complète.
+<!-- fin plan-1511 -->
+
+---
+
 ## Au réveil — 14/11/2026
 
 - **Fait** : l'assistant (ton modèle Gemma) est branché partout où il aide — ordonnance photographiée, compte rendu dicté, e-mail de demande, photo d'agenda, relevé bancaire, fiche contact, question dans la recherche, reformulation des messages — avec un écran unique **À vérifier**. Tes réponses du 14/11 sont appliquées (20 €, notaire, dimanche, pas d'accès direct). Les sept améliorations A à G sont livrées. 21 commits sur `nuit-2026-11-14`, rien n'est poussé.

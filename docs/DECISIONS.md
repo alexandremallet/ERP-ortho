@@ -123,3 +123,66 @@ Voir `QUESTIONS_MATIN.md` : correction d'une facture fausse (confirmation de D30
 facturé, accès direct, courrier au médecin pour un patient à domicile, reprise du tableur,
 rythme des rappels, message au notaire, étendue du « pas de dimanche », mise à jour du
 document du brief, installation sur la Surface.
+
+## 15/11/2026
+
+Réponses archivées dans `docs/archives/QUESTIONS_MATIN-2026-11-15-avec-reponses.md`.
+
+### Assistant
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D74 | L'assistant est **masqué** : l'utilisateur ne l'appelle pas. Il travaille seul sur ce qui arrive (boîte mail relevée toutes les 2 heures, ordonnance scannée) et dépose le résultat sur le tableau de bord : demandes, fiches à relire, tâches. | `apps/assistant`, `apps/socle/tableau_de_bord.py` |
+| D75 | Scénario cible : un message vocal reçu en MP3 par e-mail est transcrit ; les demandes de bilan sont créées (« 3 bilans à l'EHPAD X ») ; la fiche de l'établissement est créée avec le numéro de l'appelant et une tâche « compléter la fiche » ; l'utilisateur choisit le jour et la demi-journée ; un e-mail propose le rendez-vous et invite à envoyer les ordonnances ; le jour J, les bilans vides sont prêts, on en ajoute un vite ; l'ordonnance scannée crée le patient, l'acte et le médecin, après relecture. | `apps/assistant/boite.py`, `apps/actes` |
+| D76 | L'ordinateur de l'assistant est allumé de 18 h à 20 h : hors de cette plage, les demandes attendent sans alerte. | `ParametresIA` |
+| D77 | Si le modèle local est trop lent : passer à un modèle payant bon marché (type Haiku). Préparé, éteint ; l'activation attend une confirmation (les données quitteraient la maison). | `connecteurs/ia.py` |
+| D78 | Les journaux sont gardés sans limite et regroupés tous les 30 jours ; un rapport se crée en cas de problème majeur ; les ordonnances font partie de la sauvegarde. | `apps/socle/journaux.py`, `apps/sauvegarde` |
+| D79 | Une fiche lue par l'assistant (contact, médecin, patient) n'est créée qu'après relecture par l'utilisateur, qui voit les homonymes déjà présents ; elle est ensuite rattachée à l'établissement et au patient. | `apps/referentiels/fiches_proposees.py` |
+| D80 | Ordonnance sans mention ALD : on prend la fiche du patient (ALD oui → « ALD », non → « Hors ALD »). Sans information nulle part, l'utilisateur choisit : ALD, hors ALD ou inconnu. Jamais « sans mention ». Prime sur la règle 3 du contrôle des ordonnances (brief §7). | `apps/ordonnances/ia.py` |
+| D81 | Photo d'agenda : 25 lignes par photo, par demi-page si besoin. | `apps/actes/ia.py` |
+
+### Bilan
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D82 | Le bilan se remplit en cochant sur la tablette pendant la séance ; l'en-tête est pré-rempli et modifiable. La dictée n'est pas le mode normal. | `apps/bilans` |
+| D83 | Sous le bilan, des cases « envoyer le compte rendu » : médecin par e-mail, médecin par courrier, IDEC… Grisées sans coordonnées ; on ajoute la coordonnée sans quitter le bilan ; un destinataire « personnalisé » devient un contact du patient. | `apps/bilans` |
+| D84 | Toux directe et toux secondaire se cochent séparément, pour les solides et pour les liquides. | `apps/bilans` |
+| D85 | La phrase « Défaut de motricité bucco-faciale impactant… » reste telle quelle. | — |
+| D86 | L'image de la signature se dépose dans les paramètres et s'imprime sur chaque compte rendu ; elle reste dans le dossier des données. | `apps/bilans` |
+| D87 | La mise en forme du compte rendu suit les documents de `templates/IMPORTS` ; les améliorations sont proposées, pas appliquées. (Dossier vide le 15/11 : en attente.) | — |
+
+### Journée de visite
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D88 | « Bilan fait » n'est pas un bouton : cela découle du bilan rempli dans le logiciel. La carte Vitale se note à tout moment. Le type de bilan se choisit à chaque ajout. | `apps/actes/journee.py` |
+
+### Ordonnances et déplacement
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D89 | Courrier au médecin quand le bilan n'est pas encore fait : « Je vais réaliser à domicile dans les prochains jours les bilans orthophoniques ci-dessous. Pour qu'ils puissent être pris en charge, pourriez-vous établir une ordonnance de régularisation… » Le texte du bilan déjà fait ne change pas. | `apps/ordonnances` |
+| D90 | Mention « à domicile » absente de toutes les ordonnances d'une visite. Lieu en dotation globale : jamais demandée. EHPAD hors dotation globale : les autres actes sont facturés ; celui dont on demande l'ordonnance attend, et le déplacement est facturé avec lui au retour de l'ordonnance. Domicile : la demande est systématique ; la carte Vitale est lue, la télétransmission attend. **Remplace D10 dans ce cas précis.** | `regles/deplacement.py` |
+
+### Relances et envois
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D91 | Notaire : la déclaration de créance part d'abord par e-mail seul ; sans réponse sous 7 jours, par courrier (une page). Les relances reprennent de zéro pour le notaire, à un rythme rapide, avec une nouvelle mise en demeure même si la famille en avait reçu une. | `apps/relances` |
+| D92 | L'annonce d'une visite à un établissement ne part pas le dimanche : elle attend le lundi. | `apps/documents/envois.py` |
+| D93 | L'objet de la lettre au notaire porte la référence « NOM Prénom – n° de facture ». | `apps/relances` |
+| D94 | L'alerte « mots médicaux » de l'écran des messages est retirée. | `apps/documents` |
+| D95 | Tableau de bord : l'âge d'une facture se compte depuis son envoi ; une facture faite mais pas envoyée compte dans « En attente de paiement ». | `apps/socle/tableau_de_bord.py` |
+
+### Sauvegarde
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D96 | La sauvegarde est chiffrée par un mot de passe choisi par l'utilisateur, dans un format qu'un logiciel courant et indépendant sait ouvrir (ZIP chiffré AES-256, lisible par 7-Zip). Elle part dans un dossier Google Drive. | `apps/sauvegarde` |
+
+### Lus comme « a »
+
+Les réponses 18.1 et 21.2 portent le mot « aériennes » (sans doute une saisie
+automatique) : lues comme « a » — le texte de la lettre au notaire est gardé, et l'intitulé
+est jugé conforme quand le texte attendu s'y retrouve.
