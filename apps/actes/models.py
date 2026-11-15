@@ -254,7 +254,8 @@ class Visite(SansSuppression):
     )
     # Décision D10 : tous les actes réalisés attendent leur ordonnance (circuit E) ;
     # aucun ne porte le déplacement pour l'instant, il sera attribué dès qu'un acte sort
-    # de l'attente (au recalcul suivant).
+    # de l'attente (au recalcul suivant). Jamais vrai quand la mention « à domicile » est
+    # à demander : l'acte dont on la demande porte alors le déplacement (décision D90).
     deplacement_en_attente = models.BooleanField(
         "déplacement en attente (tous les actes attendent leur ordonnance)",
         default=False, editable=False,
@@ -263,7 +264,8 @@ class Visite(SansSuppression):
     # choix que ``acte_porteur`` sans tenir compte de l'attente (circuit E). Sert à la
     # règle « à domicile » du contrôle des ordonnances (§7, règle 4), qui ne doit pas
     # dépendre du circuit (sinon le contrôle et le choix du porteur se renverraient la
-    # balle). # DÉCISION PROVISOIRE (question posée à l'utilisateur, voir compte rendu).
+    # balle). Décision D90 : quand aucune ordonnance de la visite n'a la mention, c'est
+    # à cet acte qu'on la demande, et il porte le déplacement dès maintenant.
     acte_porteur_prevu = models.ForeignKey(
         "Acte",
         on_delete=models.PROTECT,

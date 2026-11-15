@@ -15,7 +15,7 @@ from apps.soins2000.forms import FiltreForm, RejetForm
 from apps.soins2000.models import SaisieSoins2000
 from apps.socle.models import Journal
 
-from .conftest import ADELI, DATE_ACTE, DATE_ORDONNANCE, RPPS
+from .conftest import ADELI, DATE_ACTE, DATE_ORDONNANCE, RPPS, renseigner
 
 pytestmark = pytest.mark.django_db
 
@@ -121,9 +121,13 @@ def test_sans_ordonnance_la_fiche_s_arrete_apres_l_etape_3(lieu, creer_patient, 
     assert acte.circuit == "E" and acte.carte_vitale
     etapes = fiche.etapes(acte)
     assert [e.numero for e in etapes] == [1, 2, 3]
-    assert etapes[-1].note == fiche.MENTION_BROUILLON
-    assert "acte en brouillon dans soins 2000, lié à la carte vitale" in etapes[-1].note.lower()
-    assert "les étapes 4 à 14 se feront à réception de l'ordonnance" in etapes[-1].note
+    note = etapes[-1].note
+    assert fiche.MENTION_BROUILLON in note
+    assert "acte en brouillon dans soins 2000, lié à la carte vitale" in note.lower()
+    assert "les étapes 4 à 14 se feront à réception de l'ordonnance" in note
+    # Décision D90 : carte lue, la facture attend, rien n'est télétransmis.
+    assert note.startswith(fiche.MENTION_NE_PAS_TELETRANSMETTRE)
+    assert "ne la télétransmettez pas" in note
 
 
 def test_ordonnance_non_conforme_s_arrete_aussi_apres_l_etape_3(lieu, creer_patient, creer_acte,
@@ -134,6 +138,49 @@ def test_ordonnance_non_conforme_s_arrete_aussi_apres_l_etape_3(lieu, creer_pati
     acte.refresh_from_db()
     assert acte.circuit == "E"
     assert [e.numero for e in fiche.etapes(acte)] == [1, 2, 3]
+
+
+def test_d90_domicile_sans_mention_carte_lue_ne_pas_teletransmettre(
+        creer_lieu, creer_patient, creer_acte, importer, medecin_complet):
+    """Décision D90, domicile : l'ordonnance n'a pas la mention « à domicile » ; elle est
+    demandée au médecin, l'acte attend en portant le déplacement. Carte Vitale lue : la
+    fiche dit de ne pas télétransmettre. Au retour de l'ordonnance, saisie complète avec
+    le déplacement."""
+    from apps.referentiels.models import TypeLieu
+    from apps.soins2000 import services as services_soins2000
+
+    domicile = creer_lieu(type=TypeLieu.DOMICILE)
+    patient = creer_patient(domicile)
+    acte = creer_acte(patient, prescripteur=medecin_complet)
+    initiale = importer(patient, actes=[acte], prescripteur=medecin_complet)
+    renseigner(initiale, mention_a_domicile=False)
+    services_ordonnances.controler(initiale)
+    acte = Acte.objects.get(pk=acte.pk)
+    assert acte.circuit == "E" and acte.porte_deplacement
+    assert acte.indemnite_forfaitaire + acte.indemnite_kilometrique == Decimal("12.38")
+
+    saisie = services_soins2000.synchroniser(acte)
+    assert saisie.statut == "carte_lue_sans_ordonnance"
+    assert fiche.ce_qui_manque(acte)[:2] == ["Ordonnance non conforme",
+                                             fiche.MANQUE_MENTION_A_DOMICILE]
+    etapes = fiche.etapes(acte)
+    assert [e.numero for e in etapes] == [1, 2, 3]
+    note = etapes[-1].note
+    assert fiche.MENTION_NE_PAS_TELETRANSMETTRE in note
+    assert fiche.MENTION_DEPLACEMENT_EN_ATTENTE in note
+
+    # L'ordonnance revient avec la mention : prêt à facturer, déplacement compris.
+    corrigee = importer(patient, actes=[acte], prescripteur=medecin_complet,
+                        remplace=initiale, date_ordonnance=date(2026, 3, 9))
+    renseigner(corrigee)
+    services_ordonnances.controler(corrigee)
+    acte = Acte.objects.get(pk=acte.pk)
+    assert acte.circuit == "D" and acte.porte_deplacement
+    assert services_soins2000.synchroniser(acte).statut == "pret_a_facturer"
+    etapes = {e.numero: e for e in fiche.etapes(acte)}
+    assert len(etapes) == 14
+    assert _valeurs(etapes[10])["Domicile et facturer déplacement"].texte == "oui"
+    assert fiche.MANQUE_MENTION_A_DOMICILE not in fiche.ce_qui_manque(acte)
 
 
 def test_carte_absente_consigne_scor_a_l_etape_14(lieu, creer_patient, creer_acte,

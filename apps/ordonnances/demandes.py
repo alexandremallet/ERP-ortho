@@ -525,11 +525,12 @@ def composer_avec_signalements(demande: DemandeMedecin, canal: str | None = None
     vu chez lui).
 
     Patients vus chez eux (lieu « domicile ») : personne n'a demandé ces bilans « à la
-    demande de » quelqu'un. # DÉCISION PROVISOIRE (question posée à l'utilisateur, option
-    b retenue en attendant) : si TOUS les patients du courrier sont chez eux,
-    l'introduction devient « J'ai réalisé à domicile les bilans… » (paramètres
-    ``introduction_domicile_*``) ; si le courrier mêle domiciles et établissements, seuls
-    les établissements sont cités après « À la demande de… ».
+    demande de » quelqu'un. Décision D89 : si TOUS les patients du courrier sont chez
+    eux, l'introduction devient « J'ai réalisé à domicile les bilans… » (bilan fait) ou
+    « Je vais réaliser à domicile dans les prochains jours les bilans… » (bilan pas encore
+    fait) — paramètres ``introduction_domicile_*``. # DÉCISION PROVISOIRE : si le courrier
+    mêle domiciles et établissements, seuls les établissements sont cités après « À la
+    demande de… ».
     """
     demande = _recharger(demande)
     parametres = ParametresOrdonnances.charger()

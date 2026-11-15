@@ -164,6 +164,45 @@ def test_lot5_aucune_date_imposee_a_la_nouvelle_ordonnance(modele_courrier, troi
     assert corps.count("datée") == corps.count(REGULARISATION)
 
 
+D89_A_VENIR = (
+    "Je vais réaliser {etablissement} dans les prochains jours les bilans orthophoniques "
+    "ci-dessous."
+)
+D89_REALISES = (
+    "J'ai réalisé {etablissement} les bilans orthophoniques ci-dessous. Ces actes ont "
+    "déjà été effectués, dans l'intérêt immédiat et unique de chaque patient."
+)
+
+
+def test_d89_bilan_pas_encore_fait_aucune_date_imposee(modele_courrier):
+    """Décision D89 (patients vus chez eux) : « Je vais réaliser à domicile dans les
+    prochains jours… ». La règle sans exception tient aussi pour ce texte : aucune date
+    imposée au médecin, rien ne dit que le bilan à venir est déjà fait."""
+    modele = replace(modele_courrier, introduction_actes_a_venir=D89_A_VENIR,
+                     introduction_actes_realises=D89_REALISES)
+    a_venir = point("ARNOUX Berthe", date_acte=None,
+                    non_conformites=(NC.MENTION_A_DOMICILE_ABSENTE, NC.SIGNATURE_ABSENTE))
+    corps = composer(modele, [a_venir], adeli_manquant=True,
+                     etablissements=("à domicile",)).corps
+    assert ("Je vais réaliser à domicile dans les prochains jours les bilans "
+            "orthophoniques ci-dessous.") in corps
+    assert modele.phrase_nouvelle_ordonnance in corps
+    assert "déjà" not in corps and "réalisé le" not in corps
+    assert "la mention « à domicile »" in ligne_de(corps, "ARNOUX Berthe")
+    fournies = {d.strftime("%d/%m/%Y") for d in (a_venir.date_naissance,
+                                                 a_venir.date_ordonnance_initiale)}
+    assert set(DATE_TEXTE.findall(corps)) <= fournies
+    for interdit in ("datée du 1", "datée du 0", "datée du 2", "datée du 3", "antidat",
+                     "datée d'avant", "antérieure à l'acte"):
+        assert interdit not in corps
+
+    # Courrier mêlant un bilan fait et un bilan à venir : chaque texte à sa place.
+    fait = point("BARRAL Odette")
+    corps = composer(modele, [fait, a_venir], etablissements=("à domicile",)).corps
+    assert corps.index("J'ai réalisé à domicile") < corps.index("Je vais réaliser à domicile")
+    assert corps.count(REGULARISATION) == 1 and corps.count("datée") == 1
+
+
 def test_lot5_mention_non_demandee_si_un_autre_acte_porte_le_deplacement(
     modele_courrier, parametres_controle
 ):

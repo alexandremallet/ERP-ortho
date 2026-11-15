@@ -68,8 +68,10 @@ class ActeDeVisite:
     """Acte d'une visite vu par la règle du porteur du déplacement.
 
     ``en_attente`` : l'acte est en circuit E (ordonnance absente ou non conforme, ALD à
-    préciser) ; il ne porte jamais le déplacement (décision Q6). ``choisi`` :
-    l'utilisatrice a coché « Facturer les IK/IF sur ce patient » sur cet acte.
+    préciser) ; il ne porte pas le déplacement (décision D10), sauf quand c'est à son
+    médecin qu'on demande la mention « à domicile » (décision D90, voir
+    ``choisir_acte_porteur``). ``choisi`` : l'utilisatrice a coché « Facturer les IK/IF
+    sur ce patient » sur cet acte (décision D11).
     """
 
     identifiant: Hashable
@@ -93,7 +95,10 @@ class ChoixPorteur:
     en attente (circuit E), le choix automatique s'est appliqué à sa place.
     ``choix_multiple`` : plusieurs actes réalisés sont cochés ; le premier saisi a été
     retenu. ``tous_en_attente`` : tous les actes réalisés sont en attente, aucun ne porte
-    le déplacement tant que l'un d'eux n'en sort pas.
+    le déplacement tant que l'un d'eux n'en sort pas. ``attend_ordonnance`` (décision
+    D90) : le porteur est en attente parce qu'on demande à son médecin la mention « à
+    domicile » ; le déplacement est porté par lui et sera facturé avec lui au retour de
+    l'ordonnance.
     """
 
     identifiant: Hashable | None
@@ -102,38 +107,70 @@ class ChoixPorteur:
     choix_refuse: bool = False
     choix_multiple: bool = False
     tous_en_attente: bool = False
+    attend_ordonnance: bool = False
 
 
-def choisir_acte_porteur(actes: Iterable[ActeDeVisite]) -> ChoixPorteur:
+def choisir_acte_porteur(
+    actes: Iterable[ActeDeVisite], *, dotation_globale: bool = False
+) -> ChoixPorteur:
     """Choisit l'unique acte porteur du déplacement d'une visite (date + lieu).
 
     §7 Déplacement, règles 1 et 2, et §7 contrôle des ordonnances, règle 4 : un seul
-    déplacement par visite ; seuls les actes réalisés peuvent le porter. Décision Q6 :
-    jamais un acte en attente (circuit E) ; l'acte coché « Facturer les IK/IF sur ce
-    patient » l'emporte ; sinon, parmi les actes réalisés qui ne sont pas en attente, de
-    préférence un acte dont l'ordonnance porte « à domicile », sinon le premier saisi.
+    déplacement par visite ; seuls les actes réalisés peuvent le porter.
 
-    ``mention_a_demander`` garde son sens : aucun acte réalisé de la visite (en attente
-    ou non) n'a la mention « à domicile ».
+    ``dotation_globale`` : le lieu facture l'établissement (circuits A et B).
+
+    Décision D90 (mention « à domicile » absente de toutes les ordonnances réalisées de
+    la visite) :
+    - lieu en dotation globale : la mention n'est jamais demandée
+      (``mention_a_demander`` faux) ; le choix ordinaire s'applique ;
+    - ailleurs (établissement hors dotation globale, domicile) : la mention est demandée
+      au médecin d'UN SEUL patient, celui de l'acte coché (D11), sinon du premier saisi.
+      Cet acte attend son ordonnance ET porte le déplacement, même en attente : les
+      autres actes sont facturés tout de suite, sans déplacement. Si l'ordonnance revient
+      avec la mention, il reste porteur (mention préférée) ; s'il bascule vers une
+      facture totale au payeur, le déplacement le suit. Remplace D10 dans ce cas précis.
+
+    Dans tous les autres cas, décisions D10 et D11 : l'acte coché « Facturer les IK/IF
+    sur ce patient » l'emporte s'il n'est pas en attente ; sinon, parmi les actes
+    réalisés qui ne sont pas en attente (circuit E), de préférence un acte dont
+    l'ordonnance porte « à domicile », sinon le premier saisi.
     """
+    if not isinstance(dotation_globale, bool):
+        raise TypeError("dotation_globale doit être un booléen")
     realises = sorted((a for a in actes if a.realise), key=lambda a: a.ordre)
     if not realises:
         return ChoixPorteur(identifiant=None, mention_a_demander=False)
-    mention_a_demander = not any(a.mention_a_domicile for a in realises)
+    aucune_mention = not any(a.mention_a_domicile for a in realises)
+    mention_a_demander = aucune_mention and not dotation_globale
 
     coches = [a for a in realises if a.choisi]
     choix_multiple = len(coches) > 1
     choix_refuse = False
     if coches:
         coche = coches[0]
-        if not coche.en_attente:
+        # D11 garde la priorité ; D90 : l'acte coché dont on demande la mention porte le
+        # déplacement même s'il attend son ordonnance.
+        if not coche.en_attente or mention_a_demander:
             return ChoixPorteur(
                 identifiant=coche.identifiant,
                 mention_a_demander=mention_a_demander,
                 manuel=True,
                 choix_multiple=choix_multiple,
+                attend_ordonnance=coche.en_attente,
             )
         choix_refuse = True
+
+    if mention_a_demander:
+        # D90 : la mention est demandée pour le premier acte saisi, qui porte le
+        # déplacement et le facturera au retour de son ordonnance.
+        porteur = realises[0]
+        return ChoixPorteur(
+            identifiant=porteur.identifiant,
+            mention_a_demander=True,
+            choix_multiple=choix_multiple,
+            attend_ordonnance=porteur.en_attente,
+        )
 
     eligibles = [a for a in realises if not a.en_attente]
     if not eligibles:

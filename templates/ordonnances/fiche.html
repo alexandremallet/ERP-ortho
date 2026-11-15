@@ -108,7 +108,7 @@
           <div class="acte-lie" id="acte-lie-{{ l.acte.pk }}">
             <p class="acte-lie-titre"><span class="acte-circuit">{% pastille_circuit l.acte.circuit %}</span>
               <a href="{% url 'actes:acte' l.acte.pk %}">{{ l.acte.date|date:"d/m/Y" }} · {{ l.acte.nomenclature.libelle }}</a>
-              {% if l.acte.porte_deplacement %}<span class="badge badge-deplacement">porte le déplacement</span>{% elif l.acte.visite.acte_porteur_prevu_id == l.acte.pk %}<span class="badge badge-deplacement" title="Le déplacement sera facturé sur cet acte dès que son ordonnance sera en règle.">portera le déplacement</span>{% endif %}
+              {% if l.acte.porte_deplacement and l.acte.circuit == "E" %}<span class="badge badge-deplacement" title="Le déplacement est rattaché à cet acte ; il sera facturé avec lui au retour de l'ordonnance.">porte le déplacement, facturé au retour de l'ordonnance</span>{% elif l.acte.porte_deplacement %}<span class="badge badge-deplacement">porte le déplacement</span>{% elif l.acte.visite.acte_porteur_prevu_id == l.acte.pk %}<span class="badge badge-deplacement" title="Le déplacement sera facturé sur cet acte dès que son ordonnance sera en règle.">portera le déplacement</span>{% endif %}
               {% if l.acte.est_fige %}<span class="badge badge-fige">facturé</span>{% endif %}</p>
             <p class="discret">{{ l.acte.visite.lieu }}</p>
             {% if l.controle %}

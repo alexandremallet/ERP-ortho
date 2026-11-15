@@ -89,8 +89,9 @@ class FaitsOrdonnance:
     ``date_acte`` : None si l'acte n'est pas encore réalisé (ordonnance reçue avant la
     visite, contrôlée aussitôt) ; la date relative n'est alors pas contrôlée.
     ``mention_a_domicile_exigee`` : vrai seulement pour l'acte qui porte le déplacement
-    quand aucun acte de la visite n'a la mention (§7 règle 4) ; calculé par l'appelant
-    avec ``regles.deplacement.choisir_acte_porteur``.
+    quand aucun acte de la visite n'a la mention (§7 règle 4), et jamais dans un lieu en
+    dotation globale (décision D90) ; calculé par l'appelant avec
+    ``regles.deplacement.choisir_acte_porteur``.
     """
 
     signature_presente: bool
@@ -173,7 +174,8 @@ def controler(faits: FaitsOrdonnance, parametres: ParametresControle) -> Resulta
     if not faits.libelle_conforme:
         trouvees.add(NonConformite.LIBELLE_ABSENT_OU_INEXACT)
 
-    # Règle 4 : « à domicile », seulement pour l'acte qui porte le déplacement.
+    # Règle 4 : « à domicile », seulement pour l'acte qui porte le déplacement (jamais en
+    # dotation globale, décision D90 : l'appelant ne l'exige pas).
     if faits.mention_a_domicile_exigee and not faits.mention_a_domicile:
         trouvees.add(NonConformite.MENTION_A_DOMICILE_ABSENTE)
 

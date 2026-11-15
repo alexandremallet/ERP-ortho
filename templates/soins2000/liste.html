@@ -8,6 +8,7 @@
     <p class="s2000-compteur" id="compteur-prets"><strong>{{ prets }}</strong> prêt{{ prets|pluralize }} à facturer</p>
   </div>
   <p class="aide">L'application prépare la saisie ; la lecture de la carte, la facturation et la télétransmission se font dans Soins 2000.</p>
+  <p class="aide" id="aide-attente">« Carte lue sans ordonnance » : la carte Vitale est lue et la facture se prépare dans Soins 2000, mais <strong>ne la télétransmettez pas</strong> avant le retour de l'ordonnance en règle.</p>
 
   <form method="get" class="filtre s2000-filtre">
     <label class="libelle" for="{{ filtre.statut.id_for_label }}">Statut</label>
@@ -30,7 +31,8 @@
             <tr data-acte="{{ l.acte.pk }}">
               <td><a class="lien-ligne" href="{% url 'soins2000:fiche' l.acte.pk %}">{{ l.acte.patient.reference }}</a></td>
               <td>{{ l.cotation }}</td>
-              <td><span class="s2000-statut s2000-statut-{{ l.saisie.statut }}">{{ l.saisie.get_statut_display }}</span></td>
+              <td><span class="s2000-statut s2000-statut-{{ l.saisie.statut }}">{{ l.saisie.get_statut_display }}</span>
+                {% if l.saisie.statut == "carte_lue_sans_ordonnance" %}<br><span class="s2000-ne-pas-teletransmettre">Ne pas télétransmettre : ordonnance attendue</span>{% endif %}</td>
               <td>
                 {% if l.manques %}<ul class="s2000-manques">{% for m in l.manques %}<li>{{ m }}</li>{% endfor %}</ul>
                 {% else %}<span class="s2000-complet">Rien</span>{% endif %}

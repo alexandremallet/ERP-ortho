@@ -89,11 +89,12 @@ def test_trois_patients_un_seul_courrier(lieu, creer_patient, creer_acte, creer_
     ordonnance_controlee(p_ald, actes=[a_ald], prescripteur=medecin, zone_ald="hors_ald",
                          mention_a_domicile=False)
     assert {_acte(a).circuit for a in (a_domicile, a_signature, a_ald)} == {"E"}
-    # Décision D10 : un acte en attente ne porte pas (encore) le déplacement ; c'est lui
-    # qui le portera dès que son attente sera levée.
+    # Décision D90 : aucune ordonnance n'a la mention ; l'acte dont on la demande porte
+    # le déplacement en attendant, il le facturera au retour de l'ordonnance.
     visite = _acte(a_domicile).visite
-    assert not _acte(a_domicile).porte_deplacement
-    assert visite.acte_porteur_prevu_id == a_domicile.pk
+    assert _acte(a_domicile).porte_deplacement
+    assert not _acte(a_signature).porte_deplacement and not _acte(a_ald).porte_deplacement
+    assert visite.acte_porteur_id == visite.acte_porteur_prevu_id == a_domicile.pk
     assert visite.mention_a_domicile_a_demander
 
     touchees = demandes.preparer_demandes()
@@ -519,7 +520,7 @@ def test_ordonnance_avant_visite_demandee_avec_l_acte_prevu(lieu, creer_patient,
     point = demande.points.get()
     assert point.acte is None and point.ordonnance_id == ordonnance.pk
     corps = demandes.composer(demande).corps
-    assert "je dois réaliser" in corps and "bilan à réaliser" in corps
+    assert "je vais réaliser dans les prochains jours" in corps and "bilan à réaliser" in corps
     assert "régularisation" not in corps
 
 

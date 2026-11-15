@@ -11,6 +11,9 @@
     Acte du {{ acte.date|date:"d/m/Y" }} · {{ acte.visite.lieu }} · {{ cotation }}
     {% if not saisie.dans_la_liste %}<span class="badge badge-attention">Hors de la liste du soir : l'acte ne passe plus par l'Assurance Maladie</span>{% endif %}
   </p>
+  {% if saisie.statut == "carte_lue_sans_ordonnance" %}
+    <p class="avertissement avertissement-attention" id="ne-pas-teletransmettre">{% if acte.carte_vitale %}Carte Vitale lue : la facture se prépare dans Soins 2000, mais <strong>ne la télétransmettez pas</strong>.{% else %}<strong>Ne télétransmettez pas</strong> cet acte.{% endif %} Attendez le retour de l'ordonnance en règle{% if acte.porte_deplacement %} ; le déplacement sera facturé avec cet acte à ce moment-là{% endif %}.</p>
+  {% endif %}
   {% if manques %}
     <section class="s2000-a-completer" aria-label="Ce qui manque">
       <h2>Ce qui manque</h2>

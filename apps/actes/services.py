@@ -212,12 +212,16 @@ def recalculer_visite(visite: Visite) -> tuple[str, ...]:
     # DÉCISION PROVISOIRE : rend un tuple de signalements (vide si rien à signaler)
     # plutôt que None, pour que le km inconnu remonte sans exception.
 
-    Ordre (décisions D10 et D11) : le circuit de chaque acte est calculé d'abord (il ne
-    dépend pas du déplacement) ; le porteur est ensuite choisi parmi les actes réalisés
-    qui ne sont pas en attente (circuit E), la case « Facturer le déplacement sur ce
-    patient » l'emportant ; les montants viennent en dernier. Si tous les actes réalisés
-    sont en attente, aucun ne porte le déplacement (``Visite.deplacement_en_attente``) ;
-    il revient dès qu'un acte sort de l'attente, au recalcul suivant.
+    Ordre (décisions D10, D11 et D90) : le circuit de chaque acte est calculé d'abord (il
+    ne dépend pas du déplacement) ; le porteur est ensuite choisi par
+    ``regles.deplacement.choisir_acte_porteur`` ; les montants viennent en dernier.
+    En général (D10), le porteur est choisi parmi les actes réalisés qui ne sont pas en
+    attente (circuit E), la case « Facturer le déplacement sur ce patient » l'emportant
+    (D11) ; si tous les actes réalisés sont en attente, aucun ne porte le déplacement
+    (``Visite.deplacement_en_attente``) ; il revient dès qu'un acte sort de l'attente.
+    Décision D90 (remplace D10 dans ce cas) : si aucune ordonnance de la visite ne porte
+    « à domicile » hors dotation globale, l'acte dont on demande la mention porte le
+    déplacement même en attente ; il le facturera au retour de son ordonnance.
     """
     signalements: list[str] = []
     with transaction.atomic():
@@ -267,10 +271,17 @@ def recalculer_visite(visite: Visite) -> tuple[str, ...]:
                 for a in candidats
             ]
 
-        choix = regles_deplacement.choisir_acte_porteur(faits_porteur(sans_attente=False))
+        # Décision D90 : en dotation globale, la mention « à domicile » n'est jamais
+        # demandée.
+        dotation_globale = regles_circuits.est_dotation_globale(
+            regles_circuits.ModeFacturationLieu(visite.lieu.mode_facturation))
+        choix = regles_deplacement.choisir_acte_porteur(
+            faits_porteur(sans_attente=False), dotation_globale=dotation_globale)
         # Porteur « prévu » : le même choix sans tenir compte de l'attente (règle 4 des
-        # ordonnances, voir ``Visite.acte_porteur_prevu``).
-        prevu = regles_deplacement.choisir_acte_porteur(faits_porteur(sans_attente=True))
+        # ordonnances, voir ``Visite.acte_porteur_prevu``). Avec D90, il est le porteur
+        # lui-même quand aucune ordonnance de la visite n'a la mention.
+        prevu = regles_deplacement.choisir_acte_porteur(
+            faits_porteur(sans_attente=True), dotation_globale=dotation_globale)
 
         # 3. Montants.
         for acte in actes:

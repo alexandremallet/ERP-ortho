@@ -42,8 +42,8 @@ DEFAUTS_COURRIER = {
         "rédigez ?"
     ),
     "introduction_actes_a_venir": (
-        "À la demande de {etablissement}, je dois réaliser les bilans orthophoniques "
-        "ci-dessous."
+        "À la demande de {etablissement}, je vais réaliser dans les prochains jours les "
+        "bilans orthophoniques ci-dessous."
     ),
     "phrase_nouvelle_ordonnance": (
         "Pour qu'ils puissent être pris en charge, pourriez-vous établir pour chaque "
@@ -96,17 +96,25 @@ CHAMPS_FORMULES = (
 # Introductions du courrier pour des bilans faits chez le patient (lieu « domicile ») :
 # personne ne les a demandés « à la demande de » quelqu'un. Les règles pures exigent le
 # champ {etablissement} dans l'introduction : il reçoit ``designation_domicile``.
-# DÉCISION PROVISOIRE (question posée à l'utilisateur, option b retenue en attendant).
+# Décision D89 : bilan déjà fait, « J'ai réalisé à domicile les bilans orthophoniques
+# ci-dessous… » (inchangé) ; bilan pas encore fait, « Je vais réaliser à domicile dans
+# les prochains jours les bilans orthophoniques ci-dessous… ».
 DEFAUTS_COURRIER_DOMICILE = {
     "introduction_domicile_realises": (
         "J'ai réalisé {etablissement} les bilans orthophoniques ci-dessous. Ces actes ont "
         "déjà été effectués, dans l'intérêt immédiat et unique de chaque patient."
     ),
     "introduction_domicile_a_venir": (
-        "Je dois réaliser {etablissement} les bilans orthophoniques ci-dessous."
+        "Je vais réaliser {etablissement} dans les prochains jours les bilans "
+        "orthophoniques ci-dessous."
     ),
     "designation_domicile": "à domicile",
 }
+# Ancienne valeur par défaut (avant D89) : une base restée sur elle passe à la nouvelle
+# (migration 0004) ; un texte modifié par l'utilisateur est gardé.
+ANCIENNE_INTRODUCTION_DOMICILE_A_VENIR = (
+    "Je dois réaliser {etablissement} les bilans orthophoniques ci-dessous."
+)
 
 # Moyens de contact d'un médecin (décision D22) : les quatre valeurs acceptées, dans
 # l'ordre par défaut — e-mail, Apicrypt, MSSanté, puis courrier.
@@ -309,10 +317,11 @@ class ParametresOrdonnances(SansSuppression):
         )
 
     def vers_modele_courrier_domicile(self) -> regles_demandes.ModeleCourrier:
-        """Même modèle, introductions sans « à la demande de » (patients chez eux).
+        """Même modèle, introductions sans « à la demande de » (patients chez eux,
+        textes de la décision D89).
 
         Les règles pures exigent {etablissement} dans l'introduction et un nom non vide :
-        ce nom est ``designation_domicile`` (« à domicile »). # DÉCISION PROVISOIRE
+        ce nom est ``designation_domicile`` (« à domicile »).
         """
         import dataclasses
 

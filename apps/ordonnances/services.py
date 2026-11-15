@@ -310,11 +310,11 @@ def _exiger_cases(ordonnance: Ordonnance) -> None:
 def mention_a_domicile_exigee(acte: Acte) -> bool:
     """La mention « à domicile » est à demander pour cet acte (§7 contrôle, règle 4).
 
-    Vrai seulement pour l'acte qui porte le déplacement de sa visite OU le portera dès
-    que son attente sera levée (``Visite.acte_porteur_prevu``, choisi sans tenir compte du
-    circuit E), quand aucun acte de la visite n'a la mention. Depuis la décision D10, un
-    acte en attente ne porte jamais le déplacement (``acte.porte_deplacement`` faux) :
-    lire ce champ-là ne demanderait jamais la mention pour un acte en attente.
+    Vrai seulement pour l'acte qui porte ou portera le déplacement de sa visite
+    (``Visite.acte_porteur_prevu``, choisi sans tenir compte du circuit E), quand aucun
+    acte de la visite n'a la mention, et jamais dans un lieu en dotation globale
+    (décision D90, ``Visite.mention_a_domicile_a_demander`` reste faux). Avec D90, cet acte
+    porte le déplacement même pendant qu'il attend la mention.
     """
     visite = acte.visite
     return bool(visite.acte_porteur_prevu_id == acte.pk

@@ -17,6 +17,7 @@
   border: 1px solid var(--bord); background: var(--surface); white-space: nowrap; }
 .s2000-statut-pret_a_facturer { background: var(--accent-pale, #e4efff); border-color: var(--accent); color: var(--accent); }
 .s2000-statut-carte_lue_sans_ordonnance { background: var(--attention-pale, #fff4df); border-color: var(--attention); color: var(--attention); }
+.s2000-ne-pas-teletransmettre { display: inline-block; margin-top: 4px; color: var(--attention); font-weight: 600; }
 .s2000-statut-facture { background: var(--surface-3, #eef1f4); }
 .s2000-statut-paye { background: var(--ok-pale, #e3f4e8); border-color: var(--ok); color: var(--ok); }
 .s2000-statut-rejete { background: var(--erreur-pale, #fde8e7); border-color: var(--erreur); color: var(--erreur); }

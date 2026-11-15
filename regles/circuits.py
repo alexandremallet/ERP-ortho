@@ -32,6 +32,11 @@ class ModeFacturationLieu(Enum):
     ETABLISSEMENT_MENSUEL = "etablissement_mensuel"
 
 
+def est_dotation_globale(mode: ModeFacturationLieu) -> bool:
+    """Le lieu facture l'établissement (circuits A et B) : dotation globale (§4, §7)."""
+    return ModeFacturationLieu(mode) is not ModeFacturationLieu.ASSURANCE_MALADIE
+
+
 class EtatBase(Enum):
     """État de la base de prise en charge de l'acte (§6.3, §6.4)."""
 

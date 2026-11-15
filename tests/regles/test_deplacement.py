@@ -192,12 +192,17 @@ def test_choisir_acte_porteur_accepte_un_generateur():
         ),
         pytest.param(
             [_acte(1, attente=True), _acte(2, attente=True)],
-            ChoixPorteur(None, True, tous_en_attente=True),
-            id="tous-en-attente-sans-mention",
+            ChoixPorteur(1, True, attend_ordonnance=True),
+            id="tous-en-attente-sans-mention-d90-premier-porte-en-attente",
         ),
         pytest.param(
             [_acte(1, attente=True, choisi=True), _acte(2, attente=True)],
-            ChoixPorteur(None, True, choix_refuse=True, tous_en_attente=True),
+            ChoixPorteur(1, True, manuel=True, attend_ordonnance=True),
+            id="tous-en-attente-sans-mention-d90-case-cochee-gardee",
+        ),
+        pytest.param(
+            [_acte(1, attente=True, choisi=True), _acte(2, attente=True, mention=True)],
+            ChoixPorteur(None, False, choix_refuse=True, tous_en_attente=True),
             id="tous-en-attente-case-cochee-refusee",
         ),
         pytest.param(
@@ -206,8 +211,8 @@ def test_choisir_acte_porteur_accepte_un_generateur():
             id="deux-cases-cochees-premiere-saisie-et-signalement",
         ),
         pytest.param(
-            [_acte(1, choisi=True, attente=True), _acte(2), _acte(3, choisi=True)],
-            ChoixPorteur(2, True, choix_refuse=True, choix_multiple=True),
+            [_acte(1, choisi=True, attente=True), _acte(2), _acte(3, choisi=True, mention=True)],
+            ChoixPorteur(3, False, choix_refuse=True, choix_multiple=True),
             id="deux-cases-premiere-en-attente-refusee",
         ),
         pytest.param(
@@ -283,3 +288,117 @@ def test_trois_bilans_meme_jour_meme_lieu(grille_2026, coefficient_bilan):
     assert total == Decimal("277.49")  # 3 × 88,37 + 2,50 + 9,88
     assert nombre_ifd == 1
     assert nombre_ik == 1
+
+
+# --- Décision D90 : aucune ordonnance de la visite ne porte « à domicile » ---------------
+#
+# Dans la visite, l'acte dont on demande la mention au médecin attend son ordonnance
+# (circuit E : l'ordonnance sans la mention est non conforme). Les faits ci-dessous sont
+# ceux que voit la règle une fois les ordonnances contrôlées.
+
+
+@pytest.mark.parametrize(
+    ("actes", "dotation", "attendu"),
+    [
+        # Lieu en dotation globale (circuits A et B) : jamais demandée, rien n'attend.
+        pytest.param([_acte(1)], True, ChoixPorteur(1, False), id="dotation-1-acte"),
+        pytest.param([_acte(1), _acte(2), _acte(3)], True, ChoixPorteur(1, False),
+                     id="dotation-3-actes"),
+        pytest.param([_acte(1), _acte(2, choisi=True), _acte(3)], True,
+                     ChoixPorteur(2, False, manuel=True), id="dotation-case-cochee"),
+        # Établissement hors dotation globale : la mention est demandée pour UN acte, qui
+        # attend et porte le déplacement ; les autres partent sans déplacement.
+        pytest.param([_acte(1, attente=True)], False,
+                     ChoixPorteur(1, True, attend_ordonnance=True), id="ehpad-1-acte"),
+        pytest.param([_acte(1, attente=True), _acte(2)], False,
+                     ChoixPorteur(1, True, attend_ordonnance=True), id="ehpad-2-actes"),
+        pytest.param([_acte(1, attente=True), _acte(2), _acte(3)], False,
+                     ChoixPorteur(1, True, attend_ordonnance=True), id="ehpad-3-actes"),
+        # Case D11 cochée : c'est à ce patient qu'on demande la mention, il porte.
+        pytest.param([_acte(1), _acte(2, attente=True, choisi=True), _acte(3)], False,
+                     ChoixPorteur(2, True, manuel=True, attend_ordonnance=True),
+                     id="ehpad-3-actes-case-cochee-en-attente"),
+        pytest.param([_acte(1, attente=True), _acte(2, choisi=True), _acte(3)], False,
+                     ChoixPorteur(2, True, manuel=True), id="ehpad-case-cochee-pas-en-attente"),
+        # Le premier saisi attend aussi pour une autre raison : rien ne change, il porte.
+        pytest.param([_acte(1, attente=True), _acte(2, attente=True), _acte(3)], False,
+                     ChoixPorteur(1, True, attend_ordonnance=True),
+                     id="ehpad-deux-en-attente-premier-porte"),
+        # Domicile individuel : la demande est systématique, l'acte attend et porte.
+        pytest.param([_acte(1, attente=True)], False,
+                     ChoixPorteur(1, True, attend_ordonnance=True), id="domicile"),
+        # Retour de l'ordonnance avec la mention : il porte, facturable tout de suite.
+        pytest.param([_acte(1, mention=True), _acte(2), _acte(3)], False,
+                     ChoixPorteur(1, False), id="retour-ordonnance-avec-mention"),
+        # Ordonnance jamais revenue, bascule vers une facture totale au payeur (circuit F,
+        # plus en attente) : le déplacement suit l'acte.
+        pytest.param([_acte(1), _acte(2), _acte(3)], False, ChoixPorteur(1, True),
+                     id="bascule-payeur-le-deplacement-suit"),
+        # Une seule ordonnance porte la mention : rien n'est demandé, elle porte (D10
+        # inchangée pour les autres cas : un acte en attente ne porte pas).
+        pytest.param([_acte(1, attente=True), _acte(2), _acte(3, mention=True)], False,
+                     ChoixPorteur(3, False), id="une-mention-rien-ne-change"),
+        pytest.param([_acte(1, attente=True, mention=True), _acte(2), _acte(3)], False,
+                     ChoixPorteur(2, False), id="mention-sur-acte-en-attente-autre-raison-d10"),
+    ],
+)
+def test_d90_choix_du_porteur(actes, dotation, attendu):
+    assert choisir_acte_porteur(actes, dotation_globale=dotation) == attendu
+
+
+def test_d90_ordre_de_saisie_pas_ordre_de_liste():
+    actes = [_acte("c", ordre=3), _acte("a", ordre=1, attente=True), _acte("b", ordre=2)]
+    assert choisir_acte_porteur(actes) == ChoixPorteur("a", True, attend_ordonnance=True)
+
+
+def test_d90_dotation_globale_doit_etre_un_booleen():
+    with pytest.raises(TypeError):
+        choisir_acte_porteur([_acte(1)], dotation_globale=1)
+
+
+def test_d90_montants_avant_et_apres_le_retour_de_l_ordonnance(grille_2026, coefficient_bilan):
+    """Trois bilans 33,99 le même jour, 30 km aller-retour, aucune mention « à domicile » :
+    avant le retour de l'ordonnance, deux actes sont facturables à 88,37 € chacun et le
+    troisième attend avec ses 12,38 € de déplacement ; une fois les trois facturés, le
+    total reste 277,49 € (un seul IFD, une seule IK)."""
+    deplacement = calculer_deplacement(
+        Decimal("30"),
+        type_indemnite_forfaitaire(coefficient_bilan, DATE_ACTE, grille_2026),
+        grille_2026,
+    )
+    assert deplacement.total == Decimal("12.38")
+    tarif = montant_acte(coefficient_bilan, grille_2026)
+    parts = parts_acte(tarif, grille_2026, ald_en_rapport=False)
+
+    def facturable(actes, circuits):
+        porteur = choisir_acte_porteur(actes)
+        lignes = {}
+        for acte in actes:
+            porte = acte.identifiant == porteur.identifiant
+            lignes[acte.identifiant] = (
+                repartir(circuits[acte.identifiant], parts,
+                         deplacement.total if porte else Decimal("0"), grille_2026).total,
+                deplacement.total if porte else Decimal("0"),
+            )
+        return porteur, lignes
+
+    # Avant : l'acte 1 attend la mention (E), les deux autres partent (D, hors ALD).
+    porteur, avant = facturable([_acte(1, attente=True), _acte(2), _acte(3)],
+                                {1: Circuit.E, 2: Circuit.D, 3: Circuit.D})
+    assert porteur.identifiant == 1 and porteur.attend_ordonnance
+    assert avant[2] == avant[3] == (Decimal("88.37"), Decimal("0"))
+    assert avant[1] == (Decimal("0"), Decimal("12.38"))  # rien de dû, déplacement porté
+
+    # Après : l'ordonnance revient avec la mention, l'acte 1 part avec le déplacement.
+    porteur, apres = facturable([_acte(1, mention=True), _acte(2), _acte(3)],
+                                {1: Circuit.D, 2: Circuit.D, 3: Circuit.D})
+    assert porteur == ChoixPorteur(1, False)
+    assert apres[1] == (Decimal("100.75"), Decimal("12.38"))
+    assert sum(du for du, _ in apres.values()) == Decimal("277.49")
+
+    # Bascule vers le payeur : la facture totale de l'acte 1 comprend le déplacement.
+    porteur, bascule = facturable([_acte(1), _acte(2), _acte(3)],
+                                  {1: Circuit.F, 2: Circuit.D, 3: Circuit.D})
+    assert porteur.identifiant == 1
+    assert bascule[1] == (Decimal("100.75"), Decimal("12.38"))
+    assert sum(du for du, _ in bascule.values()) == Decimal("277.49")

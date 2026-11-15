@@ -24,6 +24,7 @@ from apps.documents.stockage import DocumentAltere, ouvrir
 from apps.facturation.messages import date_fr, euros, nombre_fr
 from apps.ordonnances.services import ordonnance_courante
 from regles.circuits import MOTIF_ALD_A_PRECISER
+from regles.ordonnances import NonConformite
 
 logger = logging.getLogger("ortho.soins2000")
 
@@ -40,6 +41,17 @@ MENTION_BROUILLON = (
     "Acte en brouillon dans Soins 2000, lié à la carte Vitale ; les étapes 4 à 14 se "
     "feront à réception de l'ordonnance."
 )
+# Décision D90 (« je passe la carte Vitale mais je ne télétransmets pas de suite ») :
+# l'acte attend son ordonnance ; rien ne part vers l'Assurance Maladie avant son retour.
+MENTION_NE_PAS_TELETRANSMETTRE = (
+    "Carte Vitale lue : la facture se prépare dans Soins 2000, mais ne la télétransmettez "
+    "pas. Attendez le retour de l'ordonnance en règle."
+)
+MENTION_DEPLACEMENT_EN_ATTENTE = (
+    "Le déplacement (forfait et kilomètres) sera facturé avec cet acte, au retour de "
+    "l'ordonnance portant la mention « à domicile »."
+)
+MANQUE_MENTION_A_DOMICILE = "Mention « à domicile » demandée au médecin"
 MENTION_CODE_CPS = "Aucune : le code n'est jamais stocké"
 MENTION_IMAGE_NON_REDRESSEE = "image non redressée"
 MENTION_IMAGE_INVALIDE = "fichier introuvable ou modifié depuis son rangement"
@@ -181,6 +193,31 @@ def total_attendu(acte: Acte) -> Decimal:
     )
 
 
+def mention_a_domicile_demandee(acte: Acte, ordonnance=None) -> bool:
+    """Le dernier contrôle de l'ordonnance courante de l'acte lui trouve la mention « à
+    domicile » absente : elle est demandée au médecin (décision D90)."""
+    if ordonnance is None:
+        ordonnance = ordonnance_courante(acte)
+    if ordonnance is None:
+        return False
+    resultat = (ordonnance.controles or {}).get(str(acte.pk)) or {}
+    return NonConformite.MENTION_A_DOMICILE_ABSENTE.value in (
+        resultat.get("non_conformites") or ())
+
+
+def note_attente(acte: Acte) -> str:
+    """Note de l'étape 3 quand la saisie s'arrête là (annexe A, décision D90) : la carte
+    Vitale est lue, la facture attend dans Soins 2000 et ne se télétransmet pas avant le
+    retour de l'ordonnance ; le déplacement suit l'acte qui le porte."""
+    morceaux = []
+    if acte.carte_vitale:
+        morceaux.append(MENTION_NE_PAS_TELETRANSMETTRE)
+    morceaux.append(MENTION_BROUILLON)
+    if acte.porte_deplacement and acte.circuit == CircuitFacturation.E:
+        morceaux.append(MENTION_DEPLACEMENT_EN_ATTENTE)
+    return " ".join(morceaux)
+
+
 def cotation(acte: Acte) -> str:
     if acte.coefficient is None:
         return ""
@@ -209,6 +246,8 @@ def ce_qui_manque(acte: Acte) -> list[str]:
             manques.append("Ordonnance absente")
         elif acte.etat_ordonnance == EtatOrdonnance.NON_CONFORME:
             manques.append("Ordonnance non conforme")
+            if mention_a_domicile_demandee(acte, ordonnance):
+                manques.append(MANQUE_MENTION_A_DOMICILE)
         image = image_ordonnance(acte, ordonnance)
         if acte.etat_ordonnance != EtatOrdonnance.ABSENTE:
             if image is None:
@@ -337,15 +376,15 @@ def etapes(acte: Acte) -> list[Etape]:
     """Les étapes de l'annexe A pour cet acte, dans l'ordre des écrans de Soins 2000.
 
     Les quatorze si l'acte est en circuit C ou D ; sinon (ordonnance absente ou non
-    conforme, ALD à préciser) les trois premières, la troisième portant la mention
-    ``MENTION_BROUILLON``.
+    conforme, ALD à préciser) les trois premières, la troisième portant la note
+    ``note_attente`` (carte lue, ne pas télétransmettre, ``MENTION_BROUILLON``).
     """
     acte = _acte(acte)
     debut = _etapes_patient(acte)
     if not saisie_complete_possible(acte):
         troisieme = debut[-1]
         debut[-1] = Etape(troisieme.numero, troisieme.geste, troisieme.valeurs,
-                          note=MENTION_BROUILLON)
+                          note=note_attente(acte))
         return debut
     ordonnance = ordonnance_courante(acte) if sur_ordonnance(acte) else None
     return [*debut, *_etapes_prescription(acte, ordonnance), *_etapes_facturation(acte)]

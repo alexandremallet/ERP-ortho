@@ -1,7 +1,8 @@
 """Décisions de l'utilisateur du 13/11/2026 appliquées aux ordonnances (docs/DECISIONS.md) :
 
-- D10 (effet de bord) : la mention « à domicile » est demandée pour l'acte qui portera le
-  déplacement, même en attente ;
+- D10 et D90 : la mention « à domicile » est demandée pour l'acte qui porte le
+  déplacement, même en attente (D90 : il le porte en attendant) ; jamais en dotation
+  globale ;
 - D20 : une ordonnance corrigée datée après le bilan est acceptée par défaut ;
 - D21 : un acte ne part jamais vers l'Assurance Maladie tant que son ordonnance n'est pas
   conforme ;
@@ -88,15 +89,17 @@ def test_a_domicile_demandee_pour_l_acte_en_attente_qui_portera_le_deplacement(
     premier = creer_acte(p1)   # premier saisi : il portera le déplacement
     second = creer_acte(p2)
     # Les deux ordonnances sont sans signature et sans « à domicile » : les deux actes
-    # restent en attente (circuit E), aucun ne porte le déplacement (décision D10).
+    # restent en attente (circuit E). Décision D90 : le premier, dont on demande la
+    # mention, porte le déplacement en attendant ; le second ne le porte pas.
     _, r1 = ordonnance_controlee(p1, actes=[premier], signature_presente=False,
                                  mention_a_domicile=False)
     _, r2 = ordonnance_controlee(p2, actes=[second], signature_presente=False,
                                  mention_a_domicile=False)
     premier, second = _acte(premier), _acte(second)
     assert premier.circuit == second.circuit == "E"
-    assert not premier.porte_deplacement and not second.porte_deplacement
+    assert premier.porte_deplacement and not second.porte_deplacement
     assert premier.visite.acte_porteur_prevu_id == premier.pk
+    assert premier.visite.acte_porteur_id == premier.pk
     # La mention est demandée pour le premier (porteur prévu), pas pour le second.
     assert NonConformite.MENTION_A_DOMICILE_ABSENTE in r1.non_conformites
     assert NonConformite.MENTION_A_DOMICILE_ABSENTE not in r2.non_conformites
@@ -429,6 +432,97 @@ def test_courrier_mixte_cite_seulement_les_etablissements(
     corps = demandes.composer(demande).corps
     assert f"À la demande de {lieu.nom_affichage}," in corps
     assert domicile.nom_affichage not in corps
+
+
+D89_A_VENIR = ("Je vais réaliser à domicile dans les prochains jours les bilans "
+               "orthophoniques ci-dessous.")
+
+
+def test_d89_bilan_pas_encore_fait_a_domicile(creer_lieu, creer_patient, importer, medecin,
+                                              grille):
+    """Décision D89 : ordonnance reçue avant la visite, patient chez lui, bilan pas encore
+    fait. Le courrier annonce le bilan des prochains jours, sans dire qu'il est déjà fait
+    et sans imposer de date au médecin."""
+    from apps.actes.models import Nomenclature
+
+    patient = creer_patient(creer_lieu(type=TypeLieu.DOMICILE))
+    ordonnance = importer(patient, prescripteur=medecin)
+    ordonnance.nomenclature_prevue = Nomenclature.objects.get(code="BILAN_OMF_ORALITE")
+    renseigner(ordonnance, signature_presente=False)
+    services.controler(ordonnance)
+    (demande,) = demandes.preparer_demandes()
+    corps = demandes.composer(demande).corps
+    assert D89_A_VENIR in corps
+    assert "à la demande de" not in corps.lower()
+    assert "déjà" not in corps and "réalisé le" not in corps and "J'ai réalisé" not in corps
+    for interdit in ("datée du 0", "datée du 1", "datée du 2", "datée du 3", "antidat",
+                     "datée d'avant", "antérieure à l'acte"):
+        assert interdit not in corps
+    # Seules dates citées : la naissance et l'ordonnance actuelle.
+    import re
+
+    autorisees = {patient.date_naissance.strftime("%d/%m/%Y"),
+                  ordonnance.date_ordonnance.strftime("%d/%m/%Y")}
+    assert set(re.findall(r"\d{2}/\d{2}/\d{4}", corps)) <= autorisees
+
+
+def test_d89_texte_par_defaut_et_parametrable():
+    parametres = ParametresOrdonnances.charger()
+    assert parametres.introduction_domicile_a_venir == (
+        "Je vais réaliser {etablissement} dans les prochains jours les bilans "
+        "orthophoniques ci-dessous.")
+    parametres.introduction_domicile_a_venir = "Je passerai {etablissement} bientôt."
+    parametres.full_clean()
+
+
+MIGRATION_D89 = ("ordonnances", "0004_decision_d89")
+
+
+def _migration_d89():
+    return importlib.import_module("apps.ordonnances.migrations.0004_decision_d89")
+
+
+def _modeles_d89():
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+
+    return MigrationExecutor(connection).loader.project_state(MIGRATION_D89).apps
+
+
+def test_d89_migration_remplace_seulement_l_ancien_texte_par_defaut():
+    migration = _migration_d89()
+    ParametresOrdonnances.charger()
+    ParametresOrdonnances.objects.update(introduction_domicile_a_venir=migration.ANCIENNE)
+    migration.appliquer(_modeles_d89(), None)
+    assert ParametresOrdonnances.charger().introduction_domicile_a_venir == migration.NOUVELLE
+    assert migration.NOUVELLE.format(etablissement="à domicile") == D89_A_VENIR
+
+    # Un texte modifié par l'utilisateur est gardé.
+    ParametresOrdonnances.objects.update(introduction_domicile_a_venir="Texte à moi {etablissement}.")
+    migration.appliquer(_modeles_d89(), None)
+    assert ParametresOrdonnances.charger().introduction_domicile_a_venir == \
+        "Texte à moi {etablissement}."
+
+
+def test_d90_dotation_globale_mention_jamais_demandee(lieu, creer_patient, creer_acte, medecin,
+                                                      ordonnance_controlee):
+    from apps.referentiels.models import Lieu, ModeFacturation
+
+    Lieu.objects.filter(pk=lieu.pk).update(
+        mode_facturation=ModeFacturation.ETABLISSEMENT_PAR_PATIENT)
+    patients = [creer_patient(lieu) for _ in range(2)]
+    actes = [creer_acte(p, prescripteur=medecin) for p in patients]
+    resultats = [ordonnance_controlee(p, actes=[a], prescripteur=medecin,
+                                      mention_a_domicile=False)[1]
+                 for p, a in zip(patients, actes, strict=True)]
+    for resultat in resultats:
+        assert NonConformite.MENTION_A_DOMICILE_ABSENTE not in resultat.non_conformites
+        assert resultat.conforme
+    for acte in actes:
+        acte = _acte(acte)
+        assert acte.circuit == "A" and not services.mention_a_domicile_exigee(acte)
+    assert not _acte(actes[0]).visite.mention_a_domicile_a_demander
+    assert demandes.preparer_demandes() == []
 
 
 def test_textes_domicile_parametrables_et_controles():

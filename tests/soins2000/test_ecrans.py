@@ -129,6 +129,15 @@ def test_fiche_sans_ordonnance_s_arrete_a_l_etape_3(connecte, lieu, creer_patien
     assert "Ordonnance absente" in html
     # Pas encore prête : pas de bouton « Facturé dans Soins 2000 ».
     assert "Facturé dans Soins 2000</button>" not in html
+    # Décision D90 : carte lue, la facture attend, rien n'est télétransmis.
+    texte = _sans_balises(html)
+    assert 'id="ne-pas-teletransmettre"' in html
+    assert "Carte Vitale lue : la facture se prépare dans Soins 2000, mais ne la " \
+           "télétransmettez pas." in texte
+    assert "Attendez le retour de l'ordonnance en règle" in texte
+    liste = _sans_balises(_page(connecte, reverse("soins2000:liste")))
+    assert "Ne pas télétransmettre : ordonnance attendue" in liste
+    assert "ne la télétransmettez pas avant le retour de l'ordonnance en règle" in liste
 
 
 def test_aucune_donnee_clinique_sur_la_fiche(connecte, acte_ald_domicile):
