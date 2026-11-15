@@ -52,6 +52,19 @@
     </details>
   </section>
 
+  <section class="groupe-champs" id="assistant-boite">
+    <h2>Boîte de réception</h2>
+    <p>L'assistant travaille seul sur ce qui arrive : il relève la boîte mail du cabinet (sans rien effacer ni marquer comme lu), transcrit les messages vocaux, crée les demandes de bilan et les dépose sur l'accueil. Rien n'est jamais envoyé.</p>
+    {% for html in reglages_boite %}{{ html }}{% endfor %}
+    {% if parametres.releve_message %}<p class="aide">{{ parametres.releve_message }}</p>{% endif %}
+    <div class="assistant-ligne-boutons">
+      <form method="post" action="{% url 'assistant:boite_relever' %}">
+        {% csrf_token %}<button type="submit" class="bouton bouton-principal">Relever maintenant</button>
+      </form>
+      <a class="bouton" href="{% url 'assistant:boite' %}">Voir les messages relevés</a>
+    </div>
+  </section>
+
   <section class="groupe-champs" id="assistant-conservation">
     <h2>Conservation</h2>
     <p>Pour ne garder que le nécessaire, le logiciel efface les textes que l'assistant a lus et ses réponses brutes une fois le délai ci-dessous passé ; vos décisions restent.</p>

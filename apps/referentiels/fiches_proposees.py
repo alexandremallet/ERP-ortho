@@ -40,8 +40,12 @@ Interface (pour une nouvelle origine ou un nouveau genre de fiche)
 - Valeurs lues : noms des champs du formulaire du genre, en texte (dates AAAA-MM-JJ,
   liens par identifiant). Ce qui manque reste vide, à compléter à la relecture.
 - Cibles comprises (identifiants) : « lieu », « patient », « ordonnance », « demande »
-  (demande de bilan). Chaque genre ne prend que celles qui le concernent.
-- Nouveau genre (exemple : l'établissement lu dans un message vocal, décision D75) ::
+  (demande de bilan), « message » (message relevé dans la boîte de réception : une fois la
+  fiche relue, ``apps.assistant.boite.fiche_relue`` poursuit). Chaque genre ne prend que
+  celles qui le concernent.
+- Genres enregistrés : « contact », « patient », « lieu » (établissement lu dans un message
+  reçu, décision D75 ; bouton « C'est cet établissement »).
+- Nouveau genre (même forme que le genre « lieu » ci-dessous) ::
 
     fiches.enregistrer_genre(fiches.GenreFiche(
         code="lieu", libelle="établissement", modele=Lieu,
@@ -92,7 +96,9 @@ logger = logging.getLogger("ortho.referentiels.fiches")
 CODE = "referentiels.fiche_a_relire"
 LIBELLE = "Préparer une fiche à relire"
 PREFIXE_CHAMP = "fiche:"
-CIBLES = ("lieu", "patient", "ordonnance", "demande")
+# « message » : message relevé dans la boîte de réception (apps.assistant.boite, D75) ; une
+# fois la fiche relue, la boîte poursuit (demandes créées, demandeur posé sur chacune).
+CIBLES = ("lieu", "patient", "ordonnance", "demande", "message")
 GESTE_CREER = "creer"
 GESTE_REPRENDRE = "reprendre"
 HOMONYMES_MAX = 12
@@ -135,6 +141,9 @@ class GenreFiche:
     resume: Callable                 # (valeurs) -> str : une ligne lisible
     url: Callable                    # (objet) -> adresse de la fiche
     trouver: Callable | None = None  # (pk) -> objet actif ; défaut : modele.objects.actifs()
+    # Texte de l'écran de relecture : ce que l'assistant a lu (une personne par défaut). Le
+    # bouton « C'est cette personne » devient « C'est cet établissement » pour un lieu.
+    texte_lu: str = "cette personne, absente du logiciel"
 
     def existant(self, pk):
         try:
@@ -583,10 +592,129 @@ GENRE_PATIENT = GenreFiche(
     code="patient", libelle="patient", modele=Patient, formulaire=_formulaire_patient,
     homonymes=homonymes_patient, creer=creer_patient, rattacher=rattacher_patient,
     annonces=_annonces_patient, resume=_resume_patient,
-    url=lambda patient: reverse("referentiels:patient", args=[patient.pk]))
+    url=lambda patient: reverse("referentiels:patient", args=[patient.pk]),
+    texte_lu="ce patient, absent du logiciel")
+
+
+# --- Genre « lieu » (établissement lu dans un message reçu, décision D75) ------------------------
+
+# Mots trop généraux pour distinguer deux établissements (mêmes que apps.actes.ia).
+MOTS_GENERIQUES_LIEU = frozenset("""
+residence ehpad maison retraite de du des la le les l d et en a au aux foyer logement
+centre site etablissement ehpa usld accueil clinique
+""".split())
+
+
+class FicheLieuForm(_Tactile, forms.Form):
+    """Relecture d'un établissement lu par l'assistant : le minimum ; le reste de la fiche
+    (adresse, kilomètres, mode de facturation) se complète ensuite sur la fiche."""
+
+    nom = forms.CharField(label="Nom de l'établissement", max_length=200)
+    type = forms.ChoiceField(label="Type", choices=TypeLieu.choices, initial=TypeLieu.AUTRE)
+    telephone = forms.CharField(label="Téléphone", max_length=30, required=False)
+    email = forms.EmailField(label="E-mail", required=False)
+    ville = forms.CharField(label="Ville", max_length=120, required=False)
+
+    def clean_nom(self):
+        nom = " ".join((self.cleaned_data.get("nom") or "").split())
+        if not nom:
+            raise forms.ValidationError("Indiquez le nom de l'établissement.")
+        return nom
+
+
+def _formulaire_lieu(data=None, initial=None):
+    return FicheLieuForm(data=data, initial=initial, prefix="fiche")
+
+
+def mots_du_lieu(texte: str | None) -> set[str]:
+    return {m for m in cle(texte).split() if m not in MOTS_GENERIQUES_LIEU and len(m) > 1}
+
+
+def _details_lieu(lieu: Lieu) -> tuple[str, ...]:
+    details = [lieu.get_type_display()]
+    ville = " ".join(x for x in (lieu.code_postal, lieu.ville) if x and x != "00000")
+    if ville:
+        details.append(f"Ville : {ville}")
+    if lieu.telephone:
+        details.append(f"Téléphone : {lieu.telephone}")
+    if lieu.email:
+        details.append(f"E-mail : {lieu.email}")
+    return tuple(details)
+
+
+def homonymes_lieu(valeurs: dict) -> list[Homonyme]:
+    """Établissements actifs au nom proche : même nom sans accents ni casse (certain), mêmes
+    mots distinctifs (« Les Exemples » et « EHPAD Les Exemples »), ou un mot distinctif en
+    commun. Même téléphone : certain."""
+    nom = str(valeurs.get("nom") or "")
+    lus = mots_du_lieu(nom)
+    telephone = chiffres(valeurs.get("telephone"))
+    trouves = []
+    for lieu in Lieu.objects.actifs().exclude(type=TypeLieu.DOMICILE).order_by(
+            "nom_affichage", "pk")[:2000]:
+        siens = mots_du_lieu(lieu.nom_affichage) | mots_du_lieu(lieu.nom_simple)
+        meme_nom = bool(cle(nom)) and cle(nom) in (cle(lieu.nom_affichage), cle(lieu.nom_simple))
+        meme_telephone = len(telephone) == 10 and chiffres(lieu.telephone) == telephone
+        communs = lus & siens
+        if not (meme_nom or meme_telephone or communs):
+            continue
+        memes_mots = bool(lus) and lus == siens
+        if meme_nom:
+            raison = "même nom"
+        elif meme_telephone:
+            raison = "même téléphone"
+        elif memes_mots:
+            raison = "mêmes mots dans le nom"
+        else:
+            raison = "nom proche"
+        trouves.append(Homonyme(lieu, str(lieu), _details_lieu(lieu),
+                                certain=meme_nom or meme_telephone,
+                                proche=memes_mots, raison=raison))
+    return sorted(trouves, key=lambda h: (not h.certain, not h.proche, cle(str(h.objet)),
+                                          h.objet.pk))[:HOMONYMES_MAX]
+
+
+def creer_lieu(form: FicheLieuForm, utilisateur) -> Lieu:
+    donnees = form.cleaned_data
+    lieu = Lieu(nom_affichage=donnees["nom"], type=donnees["type"],
+                telephone=(donnees.get("telephone") or "").strip(),
+                email=(donnees.get("email") or "").strip(),
+                ville=(donnees.get("ville") or "").strip())
+    lieu.full_clean()
+    lieu.save()
+    tracer("creation", lieu, utilisateur=utilisateur, source="assistant")
+    return lieu
+
+
+def rattacher_lieu(lieu: Lieu, cibles: dict, utilisateur, cree: bool) -> list[str]:
+    """Rien à rattacher ici : la suite (demandes de bilan du message reçu) est faite par la
+    boîte de réception, appelée pour la cible « message » (voir ``accepter``)."""
+    return ["fiche créée : complétez l'adresse, les kilomètres et le mode de facturation"] \
+        if cree else []
+
+
+def _annonces_lieu(cibles: dict, valeurs: dict) -> list[str]:
+    if cibles.get("message"):
+        return ["Les demandes de bilan du message reçu seront créées pour cet établissement"]
+    return []
+
+
+def _resume_lieu(valeurs: dict) -> str:
+    nom = str(valeurs.get("nom") or "").strip()
+    telephone = str(valeurs.get("telephone") or "").strip()
+    return nom + (f" (tél. {telephone})" if telephone else "")
+
+
+GENRE_LIEU = GenreFiche(
+    code="lieu", libelle="établissement", modele=Lieu, formulaire=_formulaire_lieu,
+    homonymes=homonymes_lieu, creer=creer_lieu, rattacher=rattacher_lieu,
+    annonces=_annonces_lieu, resume=_resume_lieu,
+    url=lambda lieu: reverse("referentiels:lieu", args=[lieu.pk]),
+    texte_lu="cet établissement, que le logiciel ne reconnaît pas avec certitude")
 
 enregistrer_genre(GENRE_CONTACT)
 enregistrer_genre(GENRE_PATIENT)
+enregistrer_genre(GENRE_LIEU)
 
 
 # --- Dépôt d'une fiche à relire ---------------------------------------------------------------
@@ -758,6 +886,12 @@ def accepter(proposition: Proposition, utilisateur, valeur) -> None:
             raise ValidationError(MESSAGE_DISPARUE)
         cree = False
     faits = g.rattacher(objet, fiche.cibles, utilisateur, cree)
+    if fiche.cibles.get("message"):
+        # Fiche lue dans un message de la boîte de réception (D75) : la boîte poursuit
+        # (demandes créées pour l'établissement choisi, demandeur posé sur chacune).
+        from apps.assistant import boite
+
+        faits += boite.fiche_relue(fiche.cibles["message"], g.code, objet, utilisateur, cree)
     tracer("ia_fiche_relue", objet, utilisateur=utilisateur, genre=g.code, role=fiche.role,
            geste=valeur["geste"], proposition=proposition.pk, rattachements=len(faits))
     logger.info("fiche_a_relire relue proposition=%s geste=%s", proposition.pk, valeur["geste"])
@@ -788,12 +922,17 @@ def titre_objet(objet) -> str:
     if label == "actes.demande":
         return (f"Demande de bilan du {_jjmmaaaa(objet.date)} — "
                 f"{objet.designation_patient}")
+    if label == "assistant.messagerecu":
+        from django.utils import timezone
+
+        return f"Message reçu le {_jjmmaaaa(timezone.localtime(objet.recu_le).date())}"
     return f"Fiche à relire — {objet}"
 
 
 ADRESSES_OBJET = {
     "ordonnances.ordonnance": "ordonnances:fiche",
     "actes.demande": "actes:demande",
+    "assistant.messagerecu": "assistant:message",
     "referentiels.patient": "referentiels:patient",
     "referentiels.contact": "referentiels:contact",
     "referentiels.lieu": "referentiels:lieu",

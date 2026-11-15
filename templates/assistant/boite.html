@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% comment %}
+  Boîte de réception relevée par l'assistant (décisions D74, D75). Contexte : parametres
+  (ParametresIA), page (messages), a_classer (messages avec des pièces à classer),
+  releve_due, etat_assistant.
+{% endcomment %}
+{% block titre %}Boîte de réception{% endblock %}
+{% block contenu %}
+  {% include "assistant/_boite_style.html" %}
+  <h1>Boîte de réception</h1>
+  <p class="aide">Le logiciel relève la boîte mail du cabinet sans rien effacer ni marquer comme lu. Chaque message n'est enregistré qu'une fois. Les demandes de bilan qu'il contient sont créées toutes seules et apparaissent sur l'accueil ; rien n'est jamais envoyé.</p>
+
+  <section class="boite-bloc" aria-labelledby="boite-releve-titre">
+    <h2 id="boite-releve-titre">Relève</h2>
+    <p>
+      {% if parametres.releve_active %}Relève automatique : toutes les {{ parametres.releve_intervalle_minutes }} minutes, tant que le logiciel est ouvert.
+      {% else %}La relève automatique est coupée : allumez-la dans l'écran <a href="{% url 'assistant:ecran' %}#assistant-boite">Assistant</a>.{% endif %}
+    </p>
+    {% if parametres.releve_message %}<p class="aide">{{ parametres.releve_message }}</p>
+    {% elif not parametres.derniere_releve_le %}<p class="aide">La boîte n'a encore jamais été relevée.</p>{% endif %}
+    {% if not etat_assistant.actif %}<p class="aide">L'assistant est éteint : les messages relevés attendent sa lecture (vous pouvez aussi les traiter à la main).</p>{% endif %}
+    <form method="post" action="{% url 'assistant:boite_relever' %}">
+      {% csrf_token %}
+      <button type="submit" class="bouton bouton-principal bouton-grand">Relever maintenant</button>
+    </form>
+  </section>
+
+  {% if a_classer %}
+    <section class="boite-bloc" aria-labelledby="boite-pieces-titre">
+      <h2 id="boite-pieces-titre">Pièces reçues à classer</h2>
+      <p class="aide">Images ou PDF reçus avec un message : dites de quelle demande c'est l'ordonnance.</p>
+      <ul class="boite-liste">
+        {% for m in a_classer %}
+          <li class="boite-ligne">
+            <div class="boite-ligne-texte"><strong>{{ m.expediteur_nom|default:m.expediteur_adresse|default:"Expéditeur inconnu" }}</strong> — {{ m.recu_le|date:"d/m/Y H:i" }}</div>
+            <div class="boite-actions"><a class="bouton" href="{% url 'assistant:message' m.pk %}">Classer</a></div>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  <section aria-labelledby="boite-messages-titre">
+    <h2 id="boite-messages-titre">Messages relevés</h2>
+    {% if page.object_list %}
+      <ul class="boite-liste">
+        {% for m in page.object_list %}
+          <li class="boite-ligne">
+            <div class="boite-ligne-texte">
+              <strong>{{ m.expediteur_nom|default:m.expediteur_adresse|default:"Expéditeur inconnu" }}</strong>
+              — {{ m.recu_le|date:"d/m/Y H:i" }} — {{ m.get_genre_display }}
+              <span class="boite-etat boite-etat-{{ m.etat }}">{{ m.get_etat_display }}</span>
+              {% if m.objet %}<span class="boite-detail">Objet : {{ m.objet }}</span>{% endif %}
+              {% if m.resume %}<span class="boite-detail">{{ m.resume }}</span>{% endif %}
+            </div>
+            <div class="boite-actions"><a class="bouton" href="{% url 'assistant:message' m.pk %}">Ouvrir</a></div>
+          </li>
+        {% endfor %}
+      </ul>
+      {% if page.has_other_pages %}
+        <nav class="boite-actions" aria-label="Pages">
+          {% if page.has_previous %}<a class="bouton" href="?page={{ page.previous_page_number }}">Plus récents</a>{% endif %}
+          <span>Page {{ page.number }} sur {{ page.paginator.num_pages }}</span>
+          {% if page.has_next %}<a class="bouton" href="?page={{ page.next_page_number }}">Plus anciens</a>{% endif %}
+        </nav>
+      {% endif %}
+    {% else %}
+      <p class="vide">Aucun message relevé pour le moment.</p>
+    {% endif %}
+  </section>
+{% endblock %}

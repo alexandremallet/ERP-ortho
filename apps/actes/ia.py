@@ -49,6 +49,7 @@ logger = logging.getLogger("ortho.actes")
 
 CODE_EMAIL = "actes.demande_email"
 CODE_AGENDA = "actes.agenda_photo"
+CODE_RECUE = "actes.demande_recue"
 CODES = (CODE_EMAIL, CODE_AGENDA)
 
 LONGUEUR_EMAIL_MAX = 6000
@@ -717,6 +718,279 @@ def demander_email(texte: str, utilisateur):
                               utilisateur=utilisateur, cle=f"{CODE_EMAIL}:{empreinte}")
 
 
+# --- Compétence « message reçu → demandes » (décisions D74, D75 du 15/11/2026) ----------------
+# Un message relevé dans la boîte de réception (e-mail, ou message vocal transcrit) : le
+# modèle lit l'établissement, le numéro à rappeler, la personne qui demande, les patients
+# nommés et le NOMBRE de bilans quand les patients ne sont pas nommés (« trois bilans de
+# déglutition »). Le code garde seulement ce qui est écrit dans le message (citation mot
+# pour mot, noms, numéro, nombre), puis ``apps.assistant.boite`` crée les demandes sans
+# geste (décision de l'utilisateur : l'assistant est masqué). Rien n'est jamais envoyé.
+
+SYSTEME_RECUE = (
+    "Tu lis un message reçu par une orthophoniste : un e-mail, ou un message vocal transcrit. "
+    "Réponds en JSON selon le schéma. Recopie seulement ce qui est dit ; si une information "
+    "manque : null. N'invente rien, ne déduis rien. demande_de_bilan : oui seulement si le "
+    "message demande un ou des bilans orthophoniques. citation : la phrase qui demande le "
+    "bilan, recopiée mot pour mot. etablissement : le nom tel que dit (EHPAD, résidence…), ou "
+    "« domicile ». telephone : le numéro à rappeler tel que dit. demandeur et fonction : la "
+    "personne qui demande. patients : chaque personne NOMMÉE pour qui un bilan est demandé. "
+    "nombre_bilans : le nombre de bilans demandés s'il est dit, même sans les noms. motif : "
+    "quelques mots du message. S'il n'y a aucune demande de bilan : demande_de_bilan non, "
+    "liste vide."
+)
+
+SCHEMA_RECUE = {
+    "type": "object",
+    "properties": {
+        "demande_de_bilan": {"type": "string", "enum": ["oui", "non"]},
+        "citation": {"type": ["string", "null"], "maxLength": 300},
+        "demandeur": {"type": ["string", "null"], "maxLength": 120},
+        "fonction": {"type": ["string", "null"], "maxLength": 80},
+        "etablissement": {"type": ["string", "null"], "maxLength": 160},
+        "telephone": {"type": ["string", "null"], "maxLength": 40},
+        "patients": SCHEMA_EMAIL["properties"]["patients"],
+        "nombre_bilans": {"type": ["integer", "null"],
+                          "enum": [None, *range(0, PATIENTS_MAX + 1)]},
+        "motif": {"type": ["string", "null"], "maxLength": 120},
+    },
+    "required": ["demande_de_bilan", "citation", "demandeur", "fonction", "etablissement",
+                 "telephone", "patients", "nombre_bilans", "motif"],
+    "additionalProperties": False,
+}
+JETONS_RECUE = 450
+LONGUEUR_MESSAGE_MAX = LONGUEUR_EMAIL_MAX
+MOTS_CITATION_MIN = 3
+
+NOMBRES_EN_LETTRES = {
+    "un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7,
+    "huit": 8, "neuf": 9, "dix": 10, "onze": 11, "douze": 12,
+}
+RE_TELEPHONE = re.compile(r"(?<!\d)(?:\+33\s?(?:\(0\)\s?)?|0)[1-9](?:[\s.\-]?\d{2}){4}(?!\d)")
+
+
+def citation_dans(citation: str | None, texte: str | None) -> bool:
+    """Vrai si la citation (au moins trois mots) figure MOT POUR MOT dans le texte (sans
+    accents, casse ni ponctuation)."""
+    mots = cle(citation).split()
+    if len(mots) < MOTS_CITATION_MIN:
+        return False
+    return f" {' '.join(mots)} " in f" {cle(texte)} "
+
+
+def nombre_dans(nombre, texte: str | None) -> bool:
+    """Vrai si le nombre est écrit dans le texte, en chiffres ou en lettres."""
+    if not isinstance(nombre, int) or isinstance(nombre, bool) or nombre < 1:
+        return False
+    mots = set(cle(texte).split())
+    return str(nombre) in mots or any(mot in mots for mot, valeur in NOMBRES_EN_LETTRES.items()
+                                      if valeur == nombre)
+
+
+def formater_telephone(chiffres_: str) -> str:
+    return " ".join(chiffres_[i:i + 2] for i in range(0, 10, 2))
+
+
+def _chiffres_telephone(texte: str) -> str:
+    valeur = re.sub(r"\D", "", texte or "")
+    if valeur.startswith("330") and len(valeur) == 12:  # +33 (0)1 23…
+        valeur = valeur[3:]
+    if valeur.startswith("33") and len(valeur) == 11:
+        valeur = "0" + valeur[2:]
+    return valeur if len(valeur) == 10 and valeur.startswith("0") else ""
+
+
+def telephones_du_texte(texte: str | None) -> list[str]:
+    """Numéros de téléphone français écrits dans le texte (10 chiffres), dans l'ordre."""
+    trouves = []
+    for correspondance in RE_TELEPHONE.finditer(texte or ""):
+        numero = _chiffres_telephone(correspondance.group(0))
+        if numero and numero not in trouves:
+            trouves.append(numero)
+    return trouves
+
+
+def telephone_lu(valeur: str | None, texte: str | None) -> str:
+    """Le numéro rendu par le modèle s'il est écrit dans le texte ; sinon le premier numéro
+    écrit dans le texte ; sinon « ». Toujours sous la forme « 01 23 45 67 89 »."""
+    ecrits = telephones_du_texte(texte)
+    lu = _chiffres_telephone(valeur or "")
+    if lu and lu in ecrits:
+        return formater_telephone(lu)
+    return formater_telephone(ecrits[0]) if ecrits else ""
+
+
+def type_lieu_lu(etablissement: str | None, texte: str | None) -> str:
+    """« ehpad » si le message le dit (dans le nom lu ou le texte), sinon « autre »."""
+    if "ehpad" in cle(etablissement).split() or "ehpad" in cle(texte).split():
+        return TypeLieu.EHPAD
+    return TypeLieu.AUTRE
+
+
+def lire_message_recu(donnees, texte: str) -> dict:
+    """Ce que le modèle a lu, gardé seulement s'il est écrit dans le message (fonction pure,
+    sans base). Rend un dictionnaire enregistrable :
+
+    ``demande`` (bool), ``citation``, ``etablissement``, ``domicile``, ``type_lieu``,
+    ``telephone``, ``demandeur_lu``, ``demandeur_nom``, ``demandeur_prenom``, ``fonction``,
+    ``demandeur_type``, ``patients`` ([{nom, prenom, naissance}]), ``nombre`` (nombre lu et
+    vérifié, ou None), ``nombre_total`` (demandes à créer, 12 au plus), ``motif``.
+
+    Garde-fous : une demande n'est retenue que si la citation figure mot pour mot dans le
+    message ou si un patient y est nommé ; un nombre non écrit est ignoré ; un numéro non
+    écrit est remplacé par celui que le code trouve dans le texte.
+    """
+    vide = {"demande": False, "citation": "", "etablissement": "", "domicile": False,
+            "type_lieu": TypeLieu.AUTRE, "telephone": telephone_lu(None, texte),
+            "demandeur_lu": "", "demandeur_nom": "", "demandeur_prenom": "", "fonction": "",
+            "demandeur_type": TypeContact.AUTRE, "patients": [], "nombre": None,
+            "nombre_total": 0, "motif": ""}
+    if not isinstance(donnees, dict):
+        return vide
+    citation = _texte(donnees.get("citation"), 300)
+    citation_sure = citation_dans(citation, texte)
+    patients, vus = [], set()
+    for lu in donnees.get("patients") or []:
+        if not isinstance(lu, dict):
+            continue
+        nom = _texte(lu.get("nom"), 80)
+        if not nom or not figure_dans(nom, texte, ignorer=CIVILITES):
+            continue
+        nom, prenom = sans_prenom_repete(nom, _texte(lu.get("prenom"), 80))
+        if prenom and not figure_dans(prenom, texte):
+            prenom = ""
+        if (cle(nom), cle(prenom)) in vus:
+            continue
+        vus.add((cle(nom), cle(prenom)))
+        naissance = _texte(lu.get("naissance"), 40)
+        patients.append({"nom": nom, "prenom": prenom,
+                         "naissance": naissance if naissance and figure_dans(naissance, texte)
+                         else ""})
+        if len(patients) >= PATIENTS_MAX:
+            break
+    demande = bool(patients) or (donnees.get("demande_de_bilan") == "oui" and citation_sure)
+    if not demande:
+        return {**vide, "citation": citation if citation_sure else ""}
+    nombre = donnees.get("nombre_bilans")
+    nombre = nombre if nombre_dans(nombre, texte) and nombre <= PATIENTS_MAX else None
+    total = min(PATIENTS_MAX, max(len(patients), nombre or 0) or 1)
+    etablissement = _texte(donnees.get("etablissement"), 160)
+    if not figure_dans(etablissement, texte):
+        etablissement = ""
+    domicile = est_domicile(etablissement)
+    demandeur_lu = _texte(donnees.get("demandeur"), 120)
+    if not figure_dans(demandeur_lu, texte, ignorer=CIVILITES):
+        demandeur_lu = ""
+    fonction = _texte(donnees.get("fonction"), 80)
+    if not motif_de_l_email(fonction, texte):
+        fonction = ""
+    d_nom, d_prenom = decouper_nom(demandeur_lu)
+    motif = _texte(donnees.get("motif"), 120)
+    if not motif_de_l_email(motif, texte):
+        motif = ""
+    return {
+        "demande": True, "citation": citation if citation_sure else "",
+        "etablissement": "" if domicile else etablissement, "domicile": domicile,
+        "type_lieu": type_lieu_lu(etablissement, texte),
+        "telephone": telephone_lu(_texte(donnees.get("telephone"), 40), texte),
+        "demandeur_lu": demandeur_lu, "demandeur_nom": d_nom, "demandeur_prenom": d_prenom,
+        "fonction": fonction, "demandeur_type": type_demandeur(fonction, demandeur_lu),
+        "patients": patients, "nombre": nombre, "nombre_total": total, "motif": motif,
+    }
+
+
+def _message_recu(demande):
+    from apps.assistant.models import MessageRecu
+    from apps.assistant.registre import ErreurDefinitive
+
+    message = (MessageRecu.objects.filter(pk=demande.objet_id).first()
+               if demande.objet_type == MessageRecu._meta.label_lower else None)
+    if message is None:
+        raise ErreurDefinitive("Le message reçu n'existe plus.")
+    return message
+
+
+def preparer_recue(demande) -> RequeteIA:
+    message = _message_recu(demande)
+    texte = message.texte_a_lire[:LONGUEUR_MESSAGE_MAX]
+    if not texte.strip():
+        from apps.assistant.registre import ErreurDefinitive
+
+        raise ErreurDefinitive("Ce message ne contient aucun texte à lire.")
+    origine = "Message vocal transcrit" if message.est_vocal else "E-mail"
+    return RequeteIA(systeme=SYSTEME_RECUE, utilisateur=f"{origine} :\n{texte}",
+                     schema=SCHEMA_RECUE, max_jetons=JETONS_RECUE)
+
+
+def interpreter_recue(demande, reponse) -> list[ProjetProposition]:
+    """Aucune proposition : la lecture est appliquée sans geste par
+    ``apps.assistant.boite.lecture_terminee`` (fonction ``apres``), après les garde-fous de
+    ``lire_message_recu``."""
+    return []
+
+
+def apres_recue(demande) -> None:
+    from apps.assistant import boite
+
+    boite.lecture_terminee(demande)
+
+
+RE_ETABLISSEMENT = re.compile(
+    r"\b((?:EHPAD|Ehpad|Résidence|Residence|Maison de retraite|Clinique|Foyer)"
+    r"(?:\s+(?:[A-ZÉÈÀ][\w'’-]*|les|Les|des|du|de|la|La|le|Le)){1,5})")
+RE_DEMANDEUR = re.compile(r"\b((?:Mme|Madame|M\.|Monsieur)\s+[A-ZÉÈ][\w'’-]+(?:\s+[A-ZÉÈ][\w'’-]+)?)")
+
+
+def exemple_recue(demande) -> dict:
+    """Mode simulé (démonstration) : lecture vraisemblable et FICTIVE faite par le code sur
+    le texte du message (établissement, numéro, nombre de bilans, personne qui demande,
+    patients de la base cités) ; sinon « aucune demande »."""
+    message = _message_recu(demande)
+    texte = message.texte_a_lire
+    k = cle(texte)
+    mots = k.split()
+    phrases = [p.strip() for p in re.split(r"(?<=[.!?])\s+|\n+", texte) if p.strip()]
+    citation = next((p for p in phrases if "bilan" in cle(p).split()
+                     or "bilans" in cle(p).split()), None)
+    if citation is None:
+        return {"demande_de_bilan": "non", "citation": None, "demandeur": None,
+                "fonction": None, "etablissement": None, "telephone": None, "patients": [],
+                "nombre_bilans": None, "motif": None}
+    nombre = None
+    for rang, mot in enumerate(mots):
+        if mot in ("bilan", "bilans") and rang:
+            precedent = mots[rang - 1]
+            nombre = NOMBRES_EN_LETTRES.get(precedent) or (
+                int(precedent) if precedent.isdigit() and int(precedent) <= PATIENTS_MAX else None)
+            if nombre:
+                break
+    etablissement = None
+    for lieu in lieux_actifs():
+        if lieu.type != TypeLieu.DOMICILE and cle(lieu.nom_affichage) and \
+                f" {cle(lieu.nom_affichage)} " in f" {k} ":
+            etablissement = lieu.nom_affichage
+            break
+    if etablissement is None:
+        trouve = RE_ETABLISSEMENT.search(texte)
+        if trouve:
+            etablissement = re.sub(r"\s+(?:les|des|du|de|la|le)$", "", trouve.group(1).strip(),
+                                   flags=re.IGNORECASE)
+    demandeur = RE_DEMANDEUR.search(texte)
+    patients = _patients_cites(k, Patient.objects.actifs().order_by("nom")[:500])[:PATIENTS_MAX]
+    telephones = telephones_du_texte(texte)
+    return {
+        "demande_de_bilan": "oui", "citation": citation[:300],
+        "demandeur": demandeur.group(1) if demandeur else None,
+        "fonction": ("IDEC" if "idec" in mots else
+                     ("infirmière coordinatrice" if "coordinatrice" in mots else None)),
+        "etablissement": etablissement[:160] if etablissement else None,
+        "telephone": formater_telephone(telephones[0]) if telephones else None,
+        "patients": [{"nom": p.nom.upper(), "prenom": p.prenom, "naissance": None}
+                     for p in patients],
+        "nombre_bilans": nombre,
+        "motif": "bilan de déglutition" if "deglutition" in mots else "bilan",
+    }
+
+
 # --- Compétence « photo de l'agenda → visites » ----------------------------------------------
 
 
@@ -885,6 +1159,15 @@ def brancher() -> None:
         url_objet=lambda objet: reverse("actes:demandes") + "#assistant-email",
         description=("Lit un e-mail collé et prépare une demande de bilan par patient "
                      "nommé dans l'e-mail ; vous vérifiez avant de créer.")))
+    enregistrer(Competence(
+        code=CODE_RECUE, libelle="Lire un message reçu (e-mail ou message vocal)",
+        preparer=preparer_recue, interpreter=interpreter_recue, apres=apres_recue,
+        exemple=exemple_recue, presentation="propre",
+        titre_objet=lambda message: "Message reçu dans la boîte",
+        url_objet=lambda message: reverse("assistant:message", args=[message.pk]),
+        description=("Lit chaque message relevé dans la boîte mail (un message vocal est "
+                     "d'abord transcrit) et crée les demandes de bilan qu'il contient ; "
+                     "vous pouvez les annuler d'un toucher.")))
     enregistrer(Competence(
         code=CODE_AGENDA, libelle="Lire une page de l'agenda papier",
         preparer=preparer_agenda, interpreter=interpreter_agenda, accepter=accepter_agenda,

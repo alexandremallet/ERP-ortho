@@ -309,7 +309,8 @@ def rendre_demande(demande: DemandeIA) -> str:
 # --- Réglages éditables en ligne ---------------------------------------------------------------
 
 CHAMPS_REGLAGES = ("active", "url", "modele", "modele_images", "delai_secondes",
-                   "raisonnement", "essais_max", "conservation_jours")
+                   "raisonnement", "essais_max", "conservation_jours", "releve_active",
+                   "releve_intervalle_minutes")
 IMPORTANTS_REGLAGES = ("url", "modele")
 AIDES_REGLAGES = {
     "url": "Exemple : http://192.168.1.134:1234 — l'adresse de l'ordinateur de la maison où "
@@ -318,6 +319,11 @@ AIDES_REGLAGES = {
     "conservation_jours": "Les textes que l'assistant a lus (un e-mail collé, par exemple) et "
                           "ses réponses brutes sont effacés passé ce nombre de jours ; vos "
                           "décisions (accepté, corrigé, ignoré) sont gardées. Au moins 1 jour.",
+    "releve_active": "Le logiciel regarde la boîte mail du cabinet sans rien effacer ni marquer "
+                     "comme lu, et dépose sur l'accueil les demandes de bilan reçues. Tant "
+                     "qu'aucune boîte réelle n'est branchée, il lit la boîte d'essai.",
+    "releve_intervalle_minutes": "120 minutes = toutes les 2 heures (15 au moins), tant que le "
+                                 "logiciel est ouvert.",
 }
 
 

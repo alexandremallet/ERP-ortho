@@ -10,6 +10,10 @@
     connecteur (`ConnecteurReelIndisponible`) : l'envoi se fait à la main et se note
     d'un clic (`enregistrer_envoi_manuel`), en attendant les décisions du brief §14 ;
   - courrier, SMS : aucun connecteur réel encore (`ConnecteurReelIndisponible`).
+- Entrées (D74, D75) : boîte de réception (IMAP en lecture seule seulement si un
+  fournisseur est déclaré ; aucun pour l'instant, donc boîte simulée), transcription des
+  messages vocaux (aucun moteur hors simulation), recherche des renseignements d'un
+  établissement (aucune hors simulation).
 
 Les tests injectent leur propre connecteur avec `remplacer(...)`.
 """
@@ -32,7 +36,19 @@ from .base import (
 )
 from .annuaire import NOM_FICHIER_MSSANTE, NOM_FICHIER_PERSONNES, SOURCE_MSSANTE, \
     SOURCE_PERSONNES, AnnuaireSimule, ConnecteurAnnuaire
+from .boite_reception import (
+    BoiteReceptionSimulee,
+    ConnecteurBoiteReception,
+    ConnecteurRechercheEtablissement,
+    RechercheEtablissementIndisponible,
+    RechercheEtablissementSimulee,
+)
 from .simulation import CourrierSimule, MessagerieSimulee, SmsSimule, boite_envoi
+from .transcription import (
+    ConnecteurTranscription,
+    TranscriptionIndisponible,
+    TranscriptionSimulee,
+)
 
 _remplacements: dict[str, object] = {}
 
@@ -124,6 +140,65 @@ def annuaire() -> ConnecteurAnnuaire:
     )
 
 
+# --- Entrées : boîte de réception, transcription, renseignements d'un établissement ---------
+# (décisions D74 et D75 du 15/11/2026). Rien n'en sort du poste en simulation.
+
+# Fournisseurs réels, déclarés au démarrage par l'application qui en a la configuration
+# (aucun pour l'instant : l'utilisateur n'a pas encore réglé Gmail ni choisi de moteur de
+# transcription). Chacun : fonction sans argument → connecteur, ou None si non réglé.
+_fournisseur_boite: Callable[[], ConnecteurBoiteReception | None] | None = None
+_fournisseur_transcription: Callable[[], ConnecteurTranscription | None] | None = None
+
+
+def definir_fournisseur_boite(
+        fournisseur: Callable[[], ConnecteurBoiteReception | None] | None) -> None:
+    global _fournisseur_boite
+    _fournisseur_boite = fournisseur
+
+
+def definir_fournisseur_transcription(
+        fournisseur: Callable[[], ConnecteurTranscription | None] | None) -> None:
+    global _fournisseur_transcription
+    _fournisseur_transcription = fournisseur
+
+
+def boite_reception() -> ConnecteurBoiteReception:
+    """Boîte de réception du cabinet. Réelle (IMAP en lecture seule) SEULEMENT si le
+    garde-fou global est coupé ET qu'un fournisseur rend un connecteur ; sinon la boîte
+    simulée (dossier ``boite-reception-simulee`` des données)."""
+    if "boite_reception" in _remplacements:
+        return _remplacements["boite_reception"]
+    if not mode_simulation() and _fournisseur_boite is not None:
+        reelle = _fournisseur_boite()
+        if reelle is not None:
+            return reelle
+    return BoiteReceptionSimulee(Path(settings.DATA_DIR))
+
+
+def transcription() -> ConnecteurTranscription:
+    """Transcription des messages vocaux : simulée en simulation ; hors simulation, celle
+    du fournisseur s'il y en a un, sinon ``TranscriptionIndisponible`` (aucun moteur)."""
+    if "transcription" in _remplacements:
+        return _remplacements["transcription"]
+    if mode_simulation():
+        return TranscriptionSimulee(Path(settings.DATA_DIR))
+    if _fournisseur_transcription is not None:
+        reelle = _fournisseur_transcription()
+        if reelle is not None:
+            return reelle
+    return TranscriptionIndisponible()
+
+
+def recherche_etablissement() -> ConnecteurRechercheEtablissement:
+    """Recherche des renseignements d'un établissement : simulée (aucune réponse sauf celles
+    données par les tests) ; hors simulation, aucune recherche (aucun appel réseau)."""
+    if "recherche_etablissement" in _remplacements:
+        return _remplacements["recherche_etablissement"]
+    if mode_simulation():
+        return RechercheEtablissementSimulee()
+    return RechercheEtablissementIndisponible()
+
+
 def service_du_canal(canal: str) -> str:
     """« messagerie », « courrier » ou « sms » pour un canal d'envoi."""
     if canal in CANAUX_MESSAGERIE:
@@ -156,11 +231,15 @@ def simulation_active(canal: str) -> bool:
 
 
 @contextmanager
-def remplacer(*, messagerie=None, courrier=None, sms=None):
+def remplacer(*, messagerie=None, courrier=None, sms=None, boite_reception=None,
+              transcription=None, recherche_etablissement=None):
     """Injecte des connecteurs le temps d'un bloc `with` (tests), puis restaure."""
     nouveaux = {
         nom: connecteur
-        for nom, connecteur in (("messagerie", messagerie), ("courrier", courrier), ("sms", sms))
+        for nom, connecteur in (("messagerie", messagerie), ("courrier", courrier), ("sms", sms),
+                                ("boite_reception", boite_reception),
+                                ("transcription", transcription),
+                                ("recherche_etablissement", recherche_etablissement))
         if connecteur is not None
     }
     anciens = {nom: _remplacements[nom] for nom in nouveaux if nom in _remplacements}

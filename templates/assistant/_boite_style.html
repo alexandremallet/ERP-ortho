@@ -1,0 +1,34 @@
+{% comment %}Mise en page de la boîte de réception, d'un message reçu et du bloc « Demandes
+reçues » de l'accueil (couleurs du thème clair / sombre : variables de theme.css). Tout se
+replie en une colonne en portrait (960 × 1440), sans débordement ; cibles au doigt.{% endcomment %}
+<style>
+  .demandes-recues, .boite-bloc { margin: 0 0 var(--espace); padding: var(--espace);
+    border: 1px solid var(--bord); border-left: 6px solid var(--accent); border-radius: var(--rayon);
+    background: var(--surface); min-width: 0; }
+  .demandes-recues h2, .boite-bloc h2 { margin-top: 0; }
+  .demandes-recues-liste, .boite-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .demande-recue, .boite-ligne { display: flex; flex-wrap: wrap; align-items: center;
+    justify-content: space-between; gap: 8px 12px; padding: 10px 12px; min-width: 0;
+    border: 1px solid var(--bord); border-radius: var(--rayon); }
+  .demande-recue-texte, .boite-ligne-texte { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+  .demande-recue-detail, .boite-detail { display: block; color: var(--texte-doux); font-size: 0.95rem; }
+  .demande-recue-actions, .boite-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .demande-recue-actions form, .boite-actions form { margin: 0; }
+  .boite-etat { display: inline-flex; align-items: center; min-height: 28px; padding: 2px 10px;
+    border-radius: 999px; border: 1px solid var(--bord); font-size: 0.85rem; font-weight: 600; }
+  .boite-etat-a_ecouter, .boite-etat-lieu_a_choisir, .boite-etat-a_reprendre { border-color: var(--attention); }
+  .boite-etat-traite { border-color: var(--ok); }
+  .boite-texte { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 10px 12px;
+    border: 1px solid var(--bord); border-radius: var(--rayon); max-height: 50vh; overflow: auto;
+    font-family: inherit; }
+  .boite-audio { width: 100%; max-width: 640px; min-height: 48px; }
+  .boite-apercu { max-width: 100%; max-height: 60vh; border: 1px solid var(--bord); border-radius: var(--rayon); }
+  .boite-saisie textarea { width: 100%; min-height: 9em; box-sizing: border-box; }
+  .boite-colonnes { display: grid; gap: var(--espace);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; }
+  .boite-colonnes > section { min-width: 0; margin: 0; }
+  .boite-choix select { max-width: 100%; min-height: 44px; }
+  .boite-entete dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; }
+  .boite-entete dt { font-weight: 600; }
+  .boite-entete dd { margin: 0; overflow-wrap: anywhere; }
+</style>

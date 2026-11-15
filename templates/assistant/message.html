@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% comment %}
+  Un message relevé dans la boîte de réception (décisions D74, D75). Contexte : m
+  (MessageRecu), pieces, audios, a_classer, choix_demandes, demandes, annulables,
+  phrase_lecture, echec_lecture, peut_taper, peut_reprendre, planifier_url, renseignements,
+  fiches, suite, erreur. Rien n'est envoyé d'ici.
+{% endcomment %}
+{% block titre %}Message reçu{% endblock %}
+{% block contenu %}
+  {% include "assistant/_boite_style.html" %}
+  <p><a href="{% url 'assistant:boite' %}">‹ Boîte de réception</a></p>
+  <h1>{% if m.est_vocal %}Message vocal{% else %}Message{% endif %} reçu le {{ m.recu_le|date:"d/m/Y à H:i" }}</h1>
+  {% if erreur %}<ul class="erreurs" role="alert"><li>{{ erreur }}</li></ul>{% endif %}
+
+  <section class="boite-bloc boite-entete" aria-label="Ce que l'on sait du message">
+    <dl>
+      <dt>De</dt><dd>{{ m.expediteur_nom|default:"—" }}{% if m.expediteur_adresse %} ({{ m.expediteur_adresse }}){% endif %}</dd>
+      {% if m.objet %}<dt>Objet</dt><dd>{{ m.objet }}</dd>{% endif %}
+      <dt>Nature</dt><dd>{{ m.get_genre_display }}</dd>
+      <dt>État</dt><dd><span class="boite-etat boite-etat-{{ m.etat }}">{{ m.get_etat_display }}</span></dd>
+      {% if m.resume %}<dt>Ce qui en a été fait</dt><dd>{{ m.resume }}</dd>{% endif %}
+      {% if m.telephone %}<dt>Numéro à rappeler</dt><dd><a href="tel:{{ m.telephone|cut:' ' }}">{{ m.telephone }}</a></dd>{% endif %}
+      {% if m.lieu %}<dt>Établissement</dt><dd><a href="{% url 'referentiels:lieu' m.lieu.pk %}">{{ m.lieu }}</a>{% if m.lieu_cree %} — fiche créée d'office, à compléter{% endif %}</dd>{% endif %}
+    </dl>
+    {% if m.erreur %}<p class="bandeau">{{ m.erreur }}</p>{% endif %}
+    {% if phrase_lecture %}<p class="aide">{{ phrase_lecture }}</p>{% endif %}
+    {% if echec_lecture %}<p class="bandeau">L'assistant n'a pas pu lire ce message : saisissez la demande à la main, ou réessayez depuis l'écran « À vérifier ».</p>{% endif %}
+    {% if m.pieces_ecartees %}<p class="aide">Pièces jointes trop lourdes, non gardées : {{ m.pieces_ecartees|join:", " }}. Ouvrez le message dans votre messagerie.</p>{% endif %}
+  </section>
+
+  {% if fiches %}{% include "referentiels/_fiches_a_relire.html" with propositions=fiches suite=suite titre="À relire avant de continuer" %}{% endif %}
+
+  <div class="boite-colonnes">
+    <section class="groupe-champs" aria-labelledby="message-contenu-titre">
+      <h2 id="message-contenu-titre">{% if m.est_vocal %}Écouter et lire{% else %}Texte du message{% endif %}</h2>
+      {% for a in audios %}
+        <p><audio class="boite-audio" controls preload="none" src="{% url 'assistant:piece' a.pk %}">Votre navigateur ne sait pas lire ce fichier : {{ a.nom }}</audio></p>
+      {% endfor %}
+      {% if m.est_vocal %}
+        {% if m.transcription %}
+          <h3>{% if m.transcription_tapee %}Texte tapé en écoutant{% else %}Transcription automatique{% endif %}</h3>
+          <pre class="boite-texte">{{ m.transcription }}</pre>
+        {% endif %}
+        {% if peut_taper %}
+          <form method="post" action="{% url 'assistant:message_transcrire' m.pk %}" class="boite-saisie">
+            {% csrf_token %}
+            <label for="boite-texte-tape">{% if m.transcription %}Corriger ce qui est dit{% else %}Tapez ce qui est dit dans le message{% endif %}</label>
+            <p class="aide">Écoutez le message, puis tapez l'essentiel : qui appelle, l'établissement, le nombre de bilans ou les noms, le numéro à rappeler. Le texte suit ensuite le même chemin qu'un e-mail.</p>
+            <textarea id="boite-texte-tape" name="texte" rows="6" maxlength="6000">{{ m.transcription }}</textarea>
+            <p><button type="submit" class="bouton bouton-principal bouton-grand">Enregistrer le texte</button></p>
+          </form>
+        {% endif %}
+        {% if m.texte %}<details><summary>Texte de l'e-mail qui portait le message vocal</summary><pre class="boite-texte">{{ m.texte }}</pre></details>{% endif %}
+      {% else %}
+        {% if m.texte %}<pre class="boite-texte">{{ m.texte }}</pre>{% else %}<p class="vide">Ce message n'a pas de texte.</p>{% endif %}
+      {% endif %}
+    </section>
+
+    <section class="groupe-champs" aria-labelledby="message-demandes-titre">
+      <h2 id="message-demandes-titre">Demandes de bilan</h2>
+      {% if demandes %}
+        <ul class="boite-liste">
+          {% for d in demandes %}
+            <li class="boite-ligne">
+              <div class="boite-ligne-texte">
+                <a href="{% url 'actes:demande' d.pk %}"><strong>{{ d.designation_patient }}</strong></a>
+                — {{ d.lieu|default:"lieu à préciser" }}
+                <span class="boite-detail">{{ d.get_statut_display }}{% if d.lien_message.existante %} — déjà enregistrée avant ce message{% endif %}</span>
+              </div>
+              {% if d.ouverte and not d.lien_message.existante %}
+                <form method="post" action="{% url 'assistant:message_annuler' m.pk %}" class="boite-actions">
+                  {% csrf_token %}<input type="hidden" name="demande" value="{{ d.pk }}">
+                  <button type="submit" class="bouton">Annuler</button>
+                </form>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+        <div class="boite-actions">
+          {% if planifier_url %}<a class="bouton bouton-principal bouton-grand" href="{{ planifier_url }}">Choisir le jour</a>{% endif %}
+          {% if annulables|length > 1 %}
+            <form method="post" action="{% url 'assistant:message_annuler' m.pk %}">
+              {% csrf_token %}<button type="submit" class="bouton bouton-grand">Annuler ces {{ annulables|length }} demandes</button>
+            </form>
+          {% endif %}
+        </div>
+      {% else %}
+        <p class="vide">Aucune demande de bilan créée d'après ce message.</p>
+        <p><a class="bouton" href="{% url 'actes:nouvelle_demande' %}">Saisir une demande à la main</a></p>
+      {% endif %}
+
+      {% if renseignements and m.lieu %}
+        <h3>Renseignements trouvés sur l'établissement</h3>
+        <p>{{ renseignements }}</p>
+        <p class="aide">À vérifier : ils ne sont pas recopiés d'office dans la fiche.</p>
+        <form method="post" action="{% url 'assistant:message_recopier' m.pk %}">
+          {% csrf_token %}<button type="submit" class="bouton">Recopier dans la fiche (champs vides seulement)</button>
+        </form>
+      {% endif %}
+    </section>
+  </div>
+
+  {% if pieces %}
+    <section class="groupe-champs" aria-labelledby="message-pieces-titre">
+      <h2 id="message-pieces-titre">Pièces jointes</h2>
+      <ul class="boite-liste">
+        {% for p in pieces %}
+          <li class="boite-ligne">
+            <div class="boite-ligne-texte">
+              <strong>{{ p.nom }}</strong> — {{ p.get_genre_display }}
+              <span class="boite-detail">{% if p.etat == "a_classer" %}À classer{% elif p.ordonnance_pk %}Rangée comme ordonnance (à contrôler){% else %}{{ p.get_etat_display }}{% endif %}</span>
+              {% if p.etat == "a_classer" %}
+                {% if p.genre == "image" %}<p><img class="boite-apercu" src="{% url 'assistant:piece' p.pk %}" alt="Pièce jointe : {{ p.nom }}"></p>
+                {% elif p.genre == "pdf" %}<p><a class="bouton" href="{% url 'assistant:piece' p.pk %}" target="_blank" rel="noopener">Ouvrir le PDF</a></p>{% endif %}
+              {% endif %}
+            </div>
+            {% if p.etat == "a_classer" %}
+              <div class="boite-actions">
+                {% if choix_demandes %}
+                  <form method="post" action="{% url 'assistant:piece_classer' p.pk %}" class="boite-choix boite-actions">
+                    {% csrf_token %}
+                    <label for="choix-{{ p.pk }}">C'est l'ordonnance de</label>
+                    <select id="choix-{{ p.pk }}" name="demande" required>
+                      <option value="">— choisir —</option>
+                      {% for d in choix_demandes %}<option value="{{ d.pk }}">{{ d.designation_patient }} — {{ d.lieu|default:"lieu à préciser" }} ({{ d.date|date:"d/m/Y" }})</option>{% endfor %}
+                    </select>
+                    <button type="submit" class="bouton bouton-principal">Ranger</button>
+                  </form>
+                {% else %}
+                  <p class="aide">Aucune demande de bilan avec un patient identifié : identifiez d'abord le patient.</p>
+                {% endif %}
+                <form method="post" action="{% url 'assistant:piece_ignorer' p.pk %}">
+                  {% csrf_token %}<button type="submit" class="bouton">Ce n'est pas une ordonnance</button>
+                </form>
+              </div>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  <section class="boite-actions" aria-label="Gestes sur le message">
+    {% if peut_reprendre %}
+      <form method="post" action="{% url 'assistant:message_reprendre' m.pk %}">
+        {% csrf_token %}<button type="submit" class="bouton bouton-grand">{% if m.etat == "a_trier" %}Faire lire par l'assistant{% else %}Reprendre{% endif %}</button>
+      </form>
+    {% endif %}
+    {% if not m.vu_le %}
+      <form method="post" action="{% url 'assistant:message_traite' m.pk %}">
+        {% csrf_token %}<button type="submit" class="bouton bouton-grand">C'est fait : retirer de l'accueil</button>
+      </form>
+    {% endif %}
+  </section>
+{% endblock %}

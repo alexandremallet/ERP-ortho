@@ -10,6 +10,8 @@
     {% bouton_assistant objet "ordonnances.lecture" libelle="Lire l'ordonnance" %}
     {% pastille_assistant %}       lien « À vérifier » du menu, avec le nombre en attente
     {% resume_assistant %}         bloc compact de la page d'accueil
+    {% demandes_recues %}          bloc « Demandes reçues » de l'accueil (boîte de réception)
+    {% message_d_origine demande %}  lien vers le message reçu d'où vient une demande
 
 `propositions` et `bouton_assistant` ne rendent rien du tout quand l'assistant est éteint ;
 `pastille_assistant` ne rend rien quand il est éteint ET que rien n'attend ;
@@ -49,3 +51,45 @@ def pastille_assistant(context):
 @register.simple_tag
 def resume_assistant():
     return rendu.rendre_resume()
+
+
+@register.simple_tag(takes_context=True)
+def demandes_recues(context):
+    """Bloc « Demandes reçues » de l'accueil (boîte de réception, D74 et D75) ; rien s'il
+    n'y a rien. Fonctionne assistant éteint : un message relevé attend alors sa lecture."""
+    from django.template.loader import render_to_string
+    from django.urls import reverse
+    from django.utils.safestring import mark_safe
+
+    from .. import boite
+
+    lignes = [boite.ligne_accueil(m) for m in boite.messages_utiles()]
+    a_trier = boite.nombre_a_trier()
+    if not lignes and not a_trier:
+        return ""
+    request = context.get("request")
+    return mark_safe(render_to_string("assistant/_demandes_recues.html", {
+        "lignes": lignes, "a_trier": a_trier, "url_boite": reverse("assistant:boite"),
+        "request_path": getattr(request, "path", "") or "/",
+    }))
+
+
+@register.simple_tag
+def message_d_origine(demande):
+    """Lien « Message d'origine » d'une demande de bilan créée par la boîte de réception ;
+    rien sinon. À poser sur la fiche d'une demande : ``{% message_d_origine demande %}``."""
+    from django.urls import reverse
+    from django.utils.html import format_html
+
+    from .. import boite
+
+    if demande is None or getattr(demande, "pk", None) is None:
+        return ""
+    message = boite.message_d_origine(demande)
+    if message is None:
+        return ""
+    libelle = "Écouter / lire le message vocal d'origine" if message.est_vocal \
+        else "Lire l'e-mail d'origine"
+    return format_html('<a class="bouton" href="{}">{}</a> <span class="aide">Demande reçue '
+                       "par l'assistant.</span>",
+                       reverse("assistant:message", args=[message.pk]), libelle)

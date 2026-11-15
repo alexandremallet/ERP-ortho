@@ -77,6 +77,22 @@ class ParametresIA(models.Model):
                   "brutes de l'assistant ; vos décisions (accepté, corrigé, ignoré) restent.",
     )
 
+    # Relève de la boîte de réception (décisions D74 et D75 du 15/11/2026).
+    releve_active = models.BooleanField(
+        "Relever la boîte de réception", default=False,
+        help_text="Le logiciel regarde régulièrement la boîte mail du cabinet (sans rien "
+                  "effacer ni marquer comme lu) et dépose les demandes reçues sur l'accueil.",
+    )
+    releve_intervalle_minutes = models.PositiveIntegerField(
+        "Relever toutes les (minutes)", default=120,
+        validators=[MinValueValidator(15), MaxValueValidator(1440)],
+        help_text="120 minutes = toutes les 2 heures, tant que le logiciel est ouvert.",
+    )
+    derniere_releve_le = models.DateTimeField("dernière relève réussie", null=True, blank=True,
+                                              editable=False)
+    releve_message = models.CharField("état de la dernière relève", max_length=300,
+                                      blank=True, editable=False)
+
     class Meta:
         verbose_name = "réglages de l'assistant"
         verbose_name_plural = "réglages de l'assistant"
@@ -323,6 +339,172 @@ class Proposition(models.Model):
 
     def objet(self):
         return objet_depuis(self.objet_type, self.objet_id)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError(MESSAGE_SANS_SUPPRESSION)
+
+
+# --- Boîte de réception (décisions D74 et D75 du 15/11/2026) --------------------------------
+
+
+class GenreMessage(models.TextChoices):
+    NOTAIRE = "notaire", "Réponse d'un notaire"
+    VOCAL = "vocal", "Message vocal"
+    ORDONNANCE = "ordonnance", "E-mail avec pièce jointe"
+    CONNU = "connu", "E-mail d'un correspondant connu"
+    ORDINAIRE = "ordinaire", "E-mail"
+
+
+class EtatMessage(models.TextChoices):
+    RECU = "recu", "Reçu"
+    A_ECOUTER = "a_ecouter", "Message vocal à écouter"
+    EN_LECTURE = "en_lecture", "En attente de lecture"
+    LIEU_A_CHOISIR = "lieu_a_choisir", "Établissement à choisir"
+    TRAITE = "traite", "Traité"
+    A_TRIER = "a_trier", "À trier"
+    A_REPRENDRE = "a_reprendre", "À reprendre"
+
+
+ETATS_A_TRAITER = (EtatMessage.A_ECOUTER, EtatMessage.EN_LECTURE, EtatMessage.LIEU_A_CHOISIR,
+                   EtatMessage.A_REPRENDRE)
+
+
+class MessageRecu(models.Model):
+    """Un message relevé dans la boîte de réception, enregistré une seule fois
+    (``identifiant`` unique). Le texte reste dans la base locale ; il ne va ni au journal
+    d'audit ni aux journaux techniques. On archive, on ne supprime jamais."""
+
+    identifiant = models.CharField(max_length=255, unique=True)
+    expediteur_nom = models.CharField("expéditeur", max_length=200, blank=True)
+    expediteur_adresse = models.CharField("adresse de l'expéditeur", max_length=254,
+                                          blank=True, db_index=True)
+    objet = models.CharField(max_length=300, blank=True)
+    recu_le = models.DateTimeField("reçu le", db_index=True)
+    releve_le = models.DateTimeField("relevé le", default=horloge.maintenant)
+    texte = models.TextField(blank=True)
+    genre = models.CharField(max_length=12, choices=GenreMessage.choices,
+                             default=GenreMessage.ORDINAIRE)
+    etat = models.CharField(max_length=16, choices=EtatMessage.choices,
+                            default=EtatMessage.RECU, db_index=True)
+    resume = models.CharField("ce qui en a été fait", max_length=300, blank=True)
+    erreur = models.CharField(max_length=200, blank=True)
+    # Message vocal : texte transcrit par le moteur, ou tapé par l'utilisateur.
+    transcription = models.TextField(blank=True)
+    transcription_tapee = models.BooleanField(default=False)
+    # Ce que l'assistant a lu (après les garde-fous), gardé pour créer les demandes une
+    # fois l'établissement choisi.
+    lecture = models.JSONField(null=True, blank=True, encoder=DjangoJSONEncoder)
+    demande_ia = models.ForeignKey(DemandeIA, on_delete=models.PROTECT, null=True, blank=True,
+                                   related_name="+")
+    lieu = models.ForeignKey("referentiels.Lieu", on_delete=models.PROTECT, null=True,
+                             blank=True, related_name="+")
+    lieu_cree = models.BooleanField(default=False)
+    telephone = models.CharField("numéro à rappeler", max_length=30, blank=True)
+    nombre_bilans = models.PositiveSmallIntegerField(null=True, blank=True)
+    # Renseignements trouvés sur l'établissement : proposés, jamais écrits d'office.
+    renseignements = models.JSONField(default=dict, blank=True, encoder=DjangoJSONEncoder)
+    pieces_ecartees = models.JSONField(default=list, blank=True)
+    vu_le = models.DateTimeField("marqué comme vu le", null=True, blank=True)
+
+    objects = SansSuppressionQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "message reçu"
+        verbose_name_plural = "messages reçus"
+        ordering = ["-recu_le", "-id"]
+
+    def __str__(self) -> str:
+        # Jamais l'expéditeur ni l'objet : peut apparaître dans un journal.
+        return f"Message reçu n°{self.pk}"
+
+    @property
+    def est_vocal(self) -> bool:
+        return self.genre == GenreMessage.VOCAL
+
+    @property
+    def texte_a_lire(self) -> str:
+        """Ce que l'assistant lit : l'objet, puis le texte (ou la transcription)."""
+        corps = self.transcription if self.est_vocal else self.texte
+        morceaux = [f"Objet : {self.objet}" if self.objet else "", corps or ""]
+        return "\n".join(m for m in morceaux if m).strip()
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError(MESSAGE_SANS_SUPPRESSION)
+
+
+class GenrePiece(models.TextChoices):
+    AUDIO = "audio", "Message vocal"
+    IMAGE = "image", "Image"
+    PDF = "pdf", "PDF"
+    AUTRE = "autre", "Autre fichier"
+
+
+class EtatPiece(models.TextChoices):
+    A_CLASSER = "a_classer", "À classer"
+    CLASSEE = "classee", "Classée"
+    IGNOREE = "ignoree", "Pas une ordonnance"
+
+
+class PieceRecue(models.Model):
+    """Pièce jointe d'un message, rangée dans le dossier des données (``Document``)."""
+
+    message = models.ForeignKey(MessageRecu, on_delete=models.PROTECT, related_name="pieces")
+    nom = models.CharField(max_length=150)
+    type_mime = models.CharField(max_length=100)
+    genre = models.CharField(max_length=8, choices=GenrePiece.choices,
+                             default=GenrePiece.AUTRE)
+    taille = models.PositiveIntegerField(default=0)
+    document = models.ForeignKey("documents.Document", on_delete=models.PROTECT,
+                                 related_name="+")
+    etat = models.CharField(max_length=10, choices=EtatPiece.choices,
+                            default=EtatPiece.CLASSEE)
+    # Ordonnance créée depuis cette pièce (identifiant ; pas de clé étrangère pour ne pas
+    # lier les migrations de l'assistant à celles des ordonnances).
+    ordonnance_pk = models.PositiveBigIntegerField(null=True, blank=True)
+
+    objects = SansSuppressionQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "pièce jointe reçue"
+        verbose_name_plural = "pièces jointes reçues"
+        ordering = ["message", "id"]
+
+    def __str__(self) -> str:
+        return f"Pièce reçue n°{self.pk}"
+
+    @property
+    def lisible_dans_la_page(self) -> bool:
+        return self.genre in (GenrePiece.AUDIO, GenrePiece.IMAGE, GenrePiece.PDF)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError(MESSAGE_SANS_SUPPRESSION)
+
+
+class DemandeRecue(models.Model):
+    """Lien entre un message reçu et une demande de bilan créée (ou retrouvée) d'après lui.
+    Rangé ici plutôt qu'un champ de ``actes.Demande`` : la demande reste inchangée.
+    ``demande_pk`` : identifiant de la demande (pas de clé étrangère pour ne pas lier les
+    migrations de l'assistant à celles des actes)."""
+
+    message = models.ForeignKey(MessageRecu, on_delete=models.PROTECT,
+                                related_name="demandes_recues")
+    demande_pk = models.PositiveBigIntegerField(db_index=True)
+    rang = models.PositiveSmallIntegerField(default=1)
+    # Demande déjà ouverte pour ce patient : retrouvée, pas créée en double.
+    existante = models.BooleanField(default=False)
+    cree_le = models.DateTimeField(default=horloge.maintenant)
+
+    objects = SansSuppressionQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "demande de bilan reçue"
+        verbose_name_plural = "demandes de bilan reçues"
+        ordering = ["message", "rang", "id"]
+        constraints = [models.UniqueConstraint(fields=["message", "demande_pk"],
+                                               name="assistant_demande_recue_unique")]
+
+    def __str__(self) -> str:
+        return f"Demande n°{self.demande_pk} (message n°{self.message_id})"
 
     def delete(self, *args, **kwargs):
         raise ValidationError(MESSAGE_SANS_SUPPRESSION)

@@ -1,0 +1,29 @@
+{% comment %}
+  Bloc « Demandes reçues » en haut de l'accueil (balise {% demandes_recues %}, décisions
+  D74 et D75). Contexte : lignes (boite.LigneAccueil), a_trier (nombre), url_boite.
+  Rien n'est rendu s'il n'y a rien.
+{% endcomment %}
+{% include "assistant/_boite_style.html" %}
+<section class="demandes-recues" id="demandes-recues" aria-labelledby="demandes-recues-titre">
+  <h2 id="demandes-recues-titre">Demandes reçues</h2>
+  <p class="aide">Relevées dans la boîte mail par l'assistant. Rien n'a été envoyé ; une demande créée par erreur s'annule depuis le message.</p>
+  {% if lignes %}
+    <ul class="demandes-recues-liste">
+      {% for l in lignes %}
+        <li class="demande-recue">
+          <div class="demande-recue-texte">
+            <strong>{{ l.titre }}</strong> — {{ l.detail }}
+            {% if l.message.resume %}<span class="demande-recue-detail">{{ l.message.resume }}</span>{% endif %}
+          </div>
+          <div class="demande-recue-actions">
+            <a class="bouton" href="{% url 'assistant:message' l.message.pk %}">{% if l.message.est_vocal %}Écouter / lire{% else %}Lire{% endif %}</a>
+            {% if l.lieu %}<a class="bouton" href="{% url 'referentiels:lieu' l.lieu.pk %}">Fiche de l'établissement</a>{% endif %}
+            {% for f in l.fiches %}<a class="bouton" href="{% url 'referentiels:fiche_a_relire' f.pk %}?suite={{ request_path|default:'/'|urlencode }}">Relire : {{ f.valeur_affichee|default:f.libelle }}</a>{% endfor %}
+            {% if l.planifier_url %}<a class="bouton bouton-principal" href="{{ l.planifier_url }}">Choisir le jour</a>{% endif %}
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if a_trier %}<p><a href="{{ url_boite }}">{{ a_trier }} message{{ a_trier|pluralize }} à trier dans la boîte de réception</a></p>{% endif %}
+</section>

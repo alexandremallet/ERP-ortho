@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import views, vues_boite
 
 app_name = "assistant"
 
@@ -22,4 +22,18 @@ urlpatterns = [
     path("demandes/<int:pk>/relancer/", views.relancer, name="relancer"),
     path("demandes/<int:pk>/annuler/", views.annuler, name="annuler"),
     path("demandes/relancer-tout/", views.relancer_tout, name="relancer_tout"),
+    # Boîte de réception relevée par l'assistant (décisions D74, D75).
+    path("boite/", vues_boite.boite_reception, name="boite"),
+    path("boite/relever/", vues_boite.relever, name="boite_relever"),
+    path("boite/messages/<int:pk>/", vues_boite.message, name="message"),
+    path("boite/messages/<int:pk>/transcrire/", vues_boite.transcrire,
+         name="message_transcrire"),
+    path("boite/messages/<int:pk>/annuler/", vues_boite.annuler_demandes,
+         name="message_annuler"),
+    path("boite/messages/<int:pk>/traite/", vues_boite.marquer_traite, name="message_traite"),
+    path("boite/messages/<int:pk>/reprendre/", vues_boite.reprendre, name="message_reprendre"),
+    path("boite/messages/<int:pk>/recopier/", vues_boite.recopier, name="message_recopier"),
+    path("boite/pieces/<int:pk>/", vues_boite.piece, name="piece"),
+    path("boite/pieces/<int:pk>/classer/", vues_boite.classer_piece, name="piece_classer"),
+    path("boite/pieces/<int:pk>/ignorer/", vues_boite.ignorer_piece, name="piece_ignorer"),
 ]

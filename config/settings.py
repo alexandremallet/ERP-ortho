@@ -168,6 +168,8 @@ ENTRETIEN_FONCTIONS = [
     "apps.referentiels.coordonnees.verifier_tout",
     "apps.assistant.services.reprendre_demandes_interrompues",
     "apps.assistant.services.alleger_demandes_anciennes",
+    # Relève de la boîte de réception (D74, D75), si activée et due ; hors transaction.
+    "apps.assistant.boite.relever_si_du",
     "apps.socle.journaux.consolider_journaux",
     # La sauvegarde reste la dernière (longue, hors transaction).
     "apps.sauvegarde.automatique.sauvegarder_si_due",
@@ -182,6 +184,11 @@ ASSISTANT_TRAVAILLEUR_AUTO = True  # démarré par `manage.py lancer`
 ASSISTANT_INTERVALLE_SECONDES = 2
 # Assistant injoignable : nouvel essai après 1, 5 puis 15 minutes (puis toutes les 15).
 ASSISTANT_DELAIS_REPRISE_MINUTES = (1, 5, 15)
+# Boîte de réception (D74, D75) : à la première relève, messages des N derniers jours ;
+# ensuite, recherche depuis la veille de la dernière relève (les messages déjà enregistrés
+# sont écartés par leur identifiant). L'intervalle se règle dans l'écran « Assistant ».
+BOITE_PREMIERE_RELEVE_JOURS = 7
+BOITE_MARGE_JOURS = 1
 
 # --- Journaux techniques : ni nom de patient ni contenu de document -------
 # Décision D78 du 15/11/2026 : « On garde des logs sans cesse, on les consolide juste tous

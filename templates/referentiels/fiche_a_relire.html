@@ -9,7 +9,7 @@
 {% block contenu %}
   {% include "referentiels/_fiche_a_relire_style.html" %}
   <h1>Relire la fiche : {{ fiche.genre.libelle }}</h1>
-  <p class="aide">L'assistant a lu {% if fiche.genre.code == "patient" %}ce patient{% else %}cette personne{% endif %}, absent{% if fiche.genre.code != "patient" %}e{% endif %} du logiciel. Vérifiez ce qu'il a lu, corrigez si besoin, puis créez la fiche. Si la personne est déjà dans le logiciel, touchez « C'est cette personne » : aucune fiche en double ne sera créée.</p>
+  <p class="aide">L'assistant a lu {{ fiche.genre.texte_lu }}. Vérifiez ce qu'il a lu, corrigez si besoin, puis créez la fiche. {% if fiche.genre.code == "lieu" %}Si l'établissement est déjà dans le logiciel{% else %}Si la personne est déjà dans le logiciel{% endif %}, touchez « {% if fiche.genre.code == "lieu" %}C'est cet établissement{% else %}C'est cette personne{% endif %} » : aucune fiche en double ne sera créée.</p>
   {% if p.explication %}<p class="bandeau">{{ p.explication }}</p>{% endif %}
   {% if erreurs %}<ul class="erreurs" role="alert">{% for e in erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
 
@@ -57,7 +57,7 @@
                 {% csrf_token %}
                 <input type="hidden" name="suite" value="{{ suite }}">
                 <input type="hidden" name="existant" value="{{ h.objet.pk }}">
-                <button type="submit" class="bouton{% if h.certain %} bouton-principal{% endif %} bouton-grand">C'est cette personne</button>
+                <button type="submit" class="bouton{% if h.certain %} bouton-principal{% endif %} bouton-grand">{% if fiche.genre.code == "lieu" %}C'est cet établissement{% else %}C'est cette personne{% endif %}</button>
               </form>
             </li>
           {% endfor %}

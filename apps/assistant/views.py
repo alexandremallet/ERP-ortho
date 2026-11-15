@@ -74,6 +74,8 @@ def _contexte_ecran() -> dict:
         "reglages_avances": [rendu.rendre_reglage(parametres, c) for c in
                              ("modele_images", "delai_secondes", "raisonnement", "essais_max")],
         "reglage_conservation": rendu.rendre_reglage(parametres, "conservation_jours"),
+        "reglages_boite": [rendu.rendre_reglage(parametres, c)
+                           for c in ("releve_active", "releve_intervalle_minutes")],
         "competences": [c for c in registre.toutes() if not c.hors_interrupteur],
         "demandes": demandes,
         "en_attente": DemandeIA.objects.filter(statut__in=STATUTS_OUVERTS).count(),
