@@ -1,4 +1,4 @@
-<!-- synchronisé depuis la révision 50 le 2026-11-12 -->
+<!-- synchronisé depuis la révision 52 le 2026-11-15 -->
 # Brief Claude Code — Logiciel de gestion d'activité orthophonique (domicile & EHPAD)
 
 Nov 12, 2026 · @Alexandre MALLET
@@ -721,3 +721,63 @@ Pages consultées les 11 et 12 novembre 2026.
 - [Village de la Justice, le point sur l'ordonnance électronique](https://www.village-justice.com/articles/point-sur-ordonnance-electronique,25746.html)
 - [Claude Code, mémoire et fichiers CLAUDE.md](https://code.claude.com/docs/en/memory.md)
 - [Claude Code, bonnes pratiques](https://code.claude.com/docs/en/best-practices.md)
+
+## 16. Décisions du 13 et du 14 novembre 2026
+
+Ces décisions de l'utilisateur priment sur les sections précédentes là où elles les contredisent. Le registre complet, avec l'emplacement de chaque règle dans le code, est dans `docs/DECISIONS.md`.
+
+| Sujet | Décision | Section modifiée |
+| --- | --- | --- |
+| Assistant IA | De l'IA partout : l'assistant prépare, l'utilisateur vérifie et valide. Modèle Gemma 4 sur un ordinateur du réseau de la maison ; aucune adresse d'Internet n'est acceptée ; éteint par défaut | 6.3, 9, 10, 12 (lot 9), 14 |
+| Navigateur | Chrome partout, pour l'écran et pour les PDF ; Edge en repli | 11 |
+| Matériel | Surface Pro 10 5G, écran 13 pouces ; interface sombre | 3 |
+| Mot de passe | Pas de mot de passe à l'ouverture pour l'instant ; réactivable dans les paramètres | 10 |
+| Avoirs | Jamais d'avoir. Une facture fausse est annulée, son numéro n'est pas réutilisé, puis elle est refaite | 6.5, 6.8, 7 |
+| Regroupement | Une facture par patient, par payeur et par jour d'acte | 6.5 |
+| Facture d'établissement | Sans colonnes « part Sécurité sociale », « part mutuelle » ni « passage Vitale » | 6.8 |
+| Déplacement | Jamais porté par un acte en attente ; une case permet de choisir le patient qui porte les IK et l'IF | 7 |
+| Site à plusieurs entités | Le rattachement du patient à l'EHPAD ou au SMR est exigé par une fenêtre avant d'ajouter l'acte | 6.1, 6.8 |
+| Accès direct | Non utilisé : l'option est masquée | 6.3, 6.4 |
+| Ordonnance de régularisation | Une ordonnance corrigée datée après le bilan est acceptée ; une ordonnance non conforme n'envoie jamais l'acte vers l'Assurance Maladie | 6.3, 7 |
+| Canaux vers les médecins | Un ordre de contact par médecin ; par défaut e-mail, Apicrypt, MSSanté, courrier | 6.3, 9 |
+| Compte rendu | Envoyé selon l'ordre de contact du médecin, e-mail ordinaire compris, sans avertissement supplémentaire ; mise en page du modèle Word fourni | 6.9, 10 |
+| Relances | Dix jours au moins entre deux relances ; rappel tous les 30 jours, sans fin, jusqu'au paiement ou à l'arrêt décidé par l'utilisateur ; plus d'arrêt pour prescription | 6.7, 7 |
+| Petites sommes | Sous 20 €, moyens gratuits seulement (e-mail, appel) ; pas de mise en demeure | 7 |
+| Payeur sans e-mail | Une tâche « trouver le téléphone ou l'e-mail » ; le courrier payant ne part que coché exprès | 6.5, 6.7 |
+| Dimanche | Aucune facture ni relance envoyée le dimanche ; les courriers aux médecins et les comptes rendus ne sont pas concernés | 7 |
+| Décès | Les relances vont au notaire : d'abord une déclaration de créance à la succession, par e-mail et par courrier, puis les mêmes règles que pour un payeur | 6.7, 7 |
+| Mise en demeure | Datée du jour où l'utilisateur valide l'envoi | 7 |
+| Messagerie | Les e-mails réels partiront par Gmail, avec un mot de passe d'application ; tout reste simulé d'ici là | 9 |
+| Reprise du classeur | On part de zéro ; l'outil de reprise est gardé pour la fin | 6.6, annexe F |
+| Installation | Installateur à double-clic sur la Surface, apporté par Google Drive ; ouverture au démarrage de Windows | 11 |
+| Améliorations acceptées | Bulles d'explication des termes, écran « Ma journée », assistant de mise en route, tableau de bord du mois, recherche unique, bouton clair / sombre, éditeur des messages avec aperçu | 6.11 |
+
+Restent en suspens à la demande de l'utilisateur : l'activation des vrais e-mails sur la Surface, les pièces à fournir (pictogrammes, libellés des textures, formulaire de feuille de soins), le déplacement quand aucune ordonnance ne mentionne « à domicile », la signature sur le compte rendu.
+
+## 17. Décisions du 15 novembre 2026
+
+Ces décisions de l'utilisateur priment sur les sections précédentes là où elles les contredisent. Le registre complet (D74 à D96) est dans `docs/DECISIONS.md`.
+
+| Sujet | Décision | Section modifiée |
+| --- | --- | --- |
+| Assistant « masqué » | L'utilisateur n'appelle pas l'assistant : il travaille seul sur ce qui arrive (boîte mail relevée toutes les 2 heures, ordonnance scannée) et dépose demandes, fiches à relire et tâches sur le tableau de bord | 6.2, 6.11, 9, 10 |
+| Message vocal | Un message vocal reçu en MP3 par e-mail est transcrit ; les demandes de bilan sont créées, la fiche de l'établissement aussi, avec le numéro de l'appelant et une tâche « compléter la fiche » | 6.1, 6.2 |
+| Rendez-vous | L'utilisateur choisit le jour et la demi-journée ; un e-mail propose le passage et invite l'établissement à envoyer les ordonnances | 6.2 |
+| Jour de visite | Les bilans vides sont prêts le jour J ; on en ajoute un en un geste ; l'ordonnance scannée crée le patient, l'acte et le médecin après relecture ; il n'y a pas de bouton « Bilan fait » | 6.2, 6.4 |
+| Fiches lues par l'assistant | Un contact, un médecin ou un patient n'est créé qu'après relecture, avec la liste des homonymes ; il est ensuite rattaché à l'établissement et au patient | 6.1, 6.3 |
+| ALD sur l'ordonnance | Sans mention sur l'ordonnance, la fiche du patient décide ; sans information nulle part, l'utilisateur choisit : ALD, hors ALD ou inconnu | 7 |
+| Heures de l'assistant | L'ordinateur de l'assistant est allumé de 18 h à 20 h ; hors de cette plage, les demandes attendent | 9 |
+| Modèle payant | Envisagé si le modèle local est trop lent ; non branché : la décision reste à confirmer, car des données de santé quitteraient le poste | 10, 14 |
+| Journaux | Gardés sans limite, regroupés tous les 30 jours ; un rapport se crée en cas de problème | 10 |
+| Sauvegarde | Chiffrée par un mot de passe, dans un format qu'un logiciel courant ouvre (ZIP chiffré AES-256) ; elle part dans un dossier Google Drive ; les ordonnances en font partie | 10 |
+| Bilan | Il se remplit en cochant sur la tablette ; en-tête pré-rempli ; sous le bilan, des cases d'envoi par destinataire et par moyen, grisées sans coordonnées ; destinataire « personnalisé » | 6.9 |
+| Toux | Toux directe et toux secondaire se cochent séparément, pour les solides et pour les liquides | annexe B |
+| Signature | L'image de la signature se dépose dans les paramètres et s'imprime sur chaque compte rendu | 6.9 |
+| Courrier au médecin | Bilan pas encore fait : « Je vais réaliser à domicile dans les prochains jours les bilans orthophoniques ci-dessous. » | 6.3, annexe G |
+| Mention « à domicile » | Dotation globale : jamais demandée. Établissement hors dotation globale : les autres actes sont facturés, celui dont on attend l'ordonnance attend et porte le déplacement. Domicile : demande systématique, carte Vitale lue, télétransmission plus tard | 7 |
+| Notaire | Déclaration de créance par e-mail seul ; courrier après 7 jours sans réponse ; relances reprises de zéro, à un rythme rapide, avec une nouvelle mise en demeure | 6.7, 7 |
+| Annonce de visite | Elle ne part pas le dimanche | 7 |
+| Tableau de bord | L'âge d'une facture se compte depuis son envoi ; une facture pas encore envoyée compte dans « En attente de paiement » | 6.11 |
+| Messages | L'alerte « mots médicaux » de l'écran des messages est retirée | 6.7 |
+
+Restent à trancher : le moteur de transcription des messages vocaux (le modèle local refuse l'audio), le modèle payant, le réglage Gmail pour lire la vraie boîte, les documents de mise en forme (dossier `templates/IMPORTS` vide le 15/11).
