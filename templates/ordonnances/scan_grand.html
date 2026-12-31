@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% comment %}« Ouvrir en grand » : le fichier d'origine dans une page de l'application, jamais
+   seul dans la fenêtre (elle n'a ni barre d'adresse ni bouton « retour »).{% endcomment %}
+{% block titre %}Ordonnance n°{{ ordonnance.pk }} en grand{% endblock %}
+{% block contenu %}
+  {% include "ordonnances/_onglets.html" %}
+  <h1>Ordonnance — {{ patient.reference }}</h1>
+  <p class="actions-ligne"><a class="bouton bouton-principal bouton-grand" href="{% url 'ordonnances:fiche' ordonnance.pk %}">← Retour à l'ordonnance</a>
+    <span class="aide">Fichier d'origine, jamais modifié.{% if scan_pdf %} Pour faire défiler la page, touchez en dehors du PDF.{% endif %}</span></p>
+  <section class="visionneuse visionneuse-grande" aria-label="Ordonnance scannée en grand">
+    {% if scan_altere %}
+      <p class="rappel rappel-alerte">Fichier introuvable ou altéré : il ne correspond plus à son empreinte. Il n'est pas affiché.</p>
+    {% elif scan_image %}
+      <img class="scan scan-grand" src="{% url 'ordonnances:scan' ordonnance.pk %}" alt="Ordonnance scannée (fichier d'origine)">
+    {% elif scan_pdf %}
+      <iframe class="scan scan-pdf scan-grand" src="{% url 'ordonnances:scan' ordonnance.pk %}" title="Ordonnance scannée (PDF d'origine)"></iframe>
+    {% else %}
+      <p class="vide">Format non affichable dans le logiciel : <a href="{% url 'ordonnances:scan' ordonnance.pk %}" download>enregistrer le fichier</a>.</p>
+    {% endif %}
+  </section>
+  <p class="actions-ligne"><a class="bouton bouton-grand" href="{% url 'ordonnances:fiche' ordonnance.pk %}">← Retour à l'ordonnance</a></p>
+{% endblock %}

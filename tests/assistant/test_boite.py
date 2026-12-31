@@ -150,7 +150,8 @@ def test_releve_idempotente_et_tri(donnees, allume):
     assert boite.relever().nouveaux == 0
     assert MessageRecu.objects.count() == 2
     facture, demande = MessageRecu.objects.order_by("pk")
-    assert facture.etat == EtatMessage.A_TRIER and facture.demande_ia is None
+    # Décision D111 (« Lis tout ») : même sans mot comme « bilan », l'e-mail est lu.
+    assert facture.etat == EtatMessage.EN_LECTURE and facture.demande_ia is not None
     assert demande.etat == EtatMessage.EN_LECTURE and demande.demande_ia is not None
     assert ParametresIA.charger().derniere_releve_le is not None
     _journal_sans(TEMOIN, "x@exemple.invalid")

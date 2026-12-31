@@ -68,6 +68,7 @@ DOSSIERS_INTERDITS = {
     ".ruff_cache": "cache",
     "node_modules": "modules JavaScript",
     "modeles-fournis": "modèles fournis par l'utilisateur",
+    "secrets": "clés et secrets (modèle payant de l'assistant, D108)",
 }
 
 # (motifs sur le nom du fichier en minuscules, raison affichée)

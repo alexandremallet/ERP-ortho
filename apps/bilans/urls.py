@@ -17,6 +17,8 @@ urlpatterns = [
     path("<int:pk>/", views.bilan, name="bilan"),
     path("<int:pk>/rubrique/<slug:code>/", views.rubrique, name="rubrique"),
     path("<int:pk>/cotation/", views.cotation, name="cotation"),
+    # Décision D116 : la date du bilan (celle de l'acte) se change sur le compte rendu.
+    path("<int:pk>/date/", views.date, name="date"),
     path("<int:pk>/copier/", views.copier, name="copier"),
     path("<int:pk>/apercu/", views.apercu, name="apercu"),
     path("<int:pk>/finaliser/", views.finaliser, name="finaliser"),

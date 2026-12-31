@@ -37,6 +37,15 @@ def est_dotation_globale(mode: ModeFacturationLieu) -> bool:
     return ModeFacturationLieu(mode) is not ModeFacturationLieu.ASSURANCE_MALADIE
 
 
+def ald_et_prescripteur_exiges(mode: ModeFacturationLieu) -> bool:
+    """Décision D102 (22/11/2026) : la zone ALD de l'ordonnance et le prescripteur ne
+    comptent que pour l'Assurance Maladie. Dans un établissement en facture par patient ou
+    mensuelle (dotation globale, circuits A et B), l'établissement paie lui-même : ils
+    deviennent facultatifs, ne bloquent rien et ne sont plus signalés comme manquants.
+    Écart voulu avec le brief §6.4 et §7."""
+    return not est_dotation_globale(mode)
+
+
 class EtatBase(Enum):
     """État de la base de prise en charge de l'acte (§6.3, §6.4)."""
 
@@ -80,6 +89,14 @@ def concordance_ald(zone_ordonnance: ZoneALD, ald_patient: ALDPatient) -> bool:
         (ZoneALD.ALD, ALDPatient.OUI),
         (ZoneALD.HORS_ALD, ALDPatient.NON),
     }
+
+
+def zone_ald_exigee(mode: ModeFacturationLieu, etat_base: EtatBase) -> bool:
+    """La zone ALD de l'ordonnance doit-elle être renseignée ? Oui pour une ordonnance
+    conforme (sinon le circuit C ou D ne peut pas se décider), sauf en dotation globale
+    (décision D102 : l'ALD n'y change rien à la facture)."""
+    return (EtatBase(etat_base) is EtatBase.ORDONNANCE_CONFORME
+            and ald_et_prescripteur_exiges(mode))
 
 
 @dataclass(frozen=True)
@@ -128,7 +145,8 @@ def determiner_circuit(faits: FaitsActe) -> ResultatCircuit:
     etat = EtatBase(faits.etat_base)
     ald_patient = ALDPatient(faits.ald_patient)
 
-    # 1. Dotation globale : l'établissement paie, quoi que disent les autres faits.
+    # 1. Dotation globale : l'établissement paie, quoi que disent les autres faits. Une
+    # ordonnance conforme sans zone ALD, une ALD patient inconnue ne bloquent rien (D102).
     if mode is ModeFacturationLieu.ETABLISSEMENT_PAR_PATIENT:
         return ResultatCircuit(Circuit.A, None, (MOTIF_DOTATION_GLOBALE,))
     if mode is ModeFacturationLieu.ETABLISSEMENT_MENSUEL:
@@ -153,7 +171,10 @@ def determiner_circuit(faits: FaitsActe) -> ResultatCircuit:
     # 4. Ordonnance conforme : la concordance ALD décide entre C, D et E.
     if etat is EtatBase.ORDONNANCE_CONFORME:
         if faits.zone_ald_ordonnance is None:
-            raise FaitsIncoherents("ordonnance conforme sans zone ALD renseignée")
+            # Possible depuis D102 si le lieu quitte la dotation globale : message lisible.
+            raise FaitsIncoherents(
+                "Ordonnance conforme sans zone ALD : indiquez sur l'acte si le soin figure "
+                "en partie ALD ou hors ALD de l'ordonnance.")
         zone = ZoneALD(faits.zone_ald_ordonnance)
         if concordance_ald(zone, ald_patient):
             if zone is ZoneALD.ALD:

@@ -1,5 +1,11 @@
 <div class="message-etat{% if c.erreurs %} message-etat-erreur{% endif %}" id="etat-{{ c.id }}"{% if oob %} hx-swap-oob="true"{% endif %} aria-live="polite">
   {% if c.erreurs %}<ul class="erreurs">{% for e in c.erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
   {% if c.avertissements %}<ul class="message-avertissements">{% for a in c.avertissements %}<li>{{ a }}</li>{% endfor %}</ul>{% endif %}
+  {% if cible %}{# Décision D100 : ce qui est propre à ce niveau, ce qui suit le modèle par défaut #}
+    {% if c.differe_du_defaut and c.personnalise %}<span class="etiquette etiquette-perso">Personnalisé pour « {{ cible.nom }} »</span>
+    {% elif c.differe_du_defaut %}<span class="etiquette etiquette-perso">Sera personnalisé pour « {{ cible.nom }} » quand vous enregistrerez</span>
+    {% elif c.personnalise %}<span class="etiquette etiquette-herite">Identique au modèle par défaut : il le suivra de nouveau quand vous enregistrerez</span>
+    {% else %}<span class="etiquette etiquette-herite">Suit le modèle par défaut</span>{% endif %}
+  {% endif %}
   {% if c.modifie and not c.erreurs %}<span class="etat">Modifié, pas encore enregistré</span>{% endif %}
 </div>

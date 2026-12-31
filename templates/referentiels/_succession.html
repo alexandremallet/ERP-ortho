@@ -9,6 +9,7 @@
         {% if notaire.email %}<li>E-mail : <a href="mailto:{{ notaire.email }}">{{ notaire.email }}</a></li>{% endif %}
         {% if notaire.telephone_fixe %}<li>Téléphone : <a href="tel:{{ notaire.telephone_fixe|tel }}">{{ notaire.telephone_fixe }}</a></li>{% endif %}
         {% if notaire.telephone_portable %}<li>Portable : <a href="tel:{{ notaire.telephone_portable|tel }}">{{ notaire.telephone_portable }}</a></li>{% endif %}
+        {% for autre in notaire.autres_numeros.actifs %}<li>{{ autre.get_sorte_display }}{% if autre.note %} ({{ autre.note }}){% endif %} : <a href="tel:{{ autre.numero|tel }}">{{ autre.numero }}</a></li>{% endfor %}
         {% if notaire.a_adresse_postale %}<li>Adresse : {{ notaire.adresse_numero }} {{ notaire.adresse_rue }}{% if notaire.adresse_complement %}, {{ notaire.adresse_complement }}{% endif %}, {{ notaire.code_postal }} {{ notaire.ville }}</li>{% endif %}
         {% if not notaire.email and not notaire.a_adresse_postale %}<li class="manque">Ni e-mail ni adresse postale : complétez la fiche du notaire.</li>{% endif %}
       </ul>
@@ -19,9 +20,13 @@
         <div class="ajout-colonne">
           <h3>Renseigner le notaire</h3>
           <label class="libelle" for="chercher-notaire">Rechercher un notaire déjà enregistré</label>
+          {% load ajout_rapide %}{# « + » : notaire créé et renseigné sans quitter la fiche (D101). #}
+          <div class="avec-ajout-rapide">
           <input type="search" id="chercher-notaire" name="q" autocomplete="off" placeholder="Nom de l'étude ou du notaire"
                  hx-get="{% url 'referentiels:chercher_contacts' %}?pour=notaire&amp;cible={{ patient.pk }}"
                  hx-trigger="input changed delay:250ms, search" hx-target="#resultats-notaires">
+          {% ajout_rapide "contact" mode="rafraichir" cible="#bloc-succession, #contacts" recherche="#chercher-notaire" patient=patient role="notaire" libelle="Ajouter un notaire (fiche nouvelle)" %}
+          </div>
           <div id="resultats-notaires"></div>
         </div>
         <form method="post" action="{% url 'referentiels:creer_notaire' patient.pk %}" class="ajout-colonne">

@@ -1,0 +1,29 @@
+{% load static %}<!doctype html>
+{% comment %}Formulaire refusé par la protection des formulaires (jeton expiré : page restée
+   ouverte longtemps, session relancée entre-temps). Page AUTONOME, comme 403.html : n'hérite
+   pas de base.html, ne montre aucune donnée ni le détail du refus, aucun script en ligne.
+   La fenêtre du logiciel n'a ni barre d'adresse ni bouton retour : la page donne la sortie.{% endcomment %}
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="{% static 'js/theme.js' %}"></script>
+  <link rel="stylesheet" href="{% static 'erreurs/erreurs.css' %}">
+  <link rel="icon" type="image/svg+xml" href="{% static 'icones/favicon.svg' %}">
+  <title>Page restée ouverte trop longtemps · Gestion orthophonique</title>
+</head>
+<body>
+  <main class="erreur-carte">
+    <p class="erreur-application">Gestion orthophonique</p>
+    <h1>Cette page était ouverte depuis trop longtemps.</h1>
+    <p>Par sécurité, le logiciel n'a pas pris en compte ce dernier geste. Rien n'a été perdu de ce qui était déjà enregistré. Revenez à la page précédente, puis recommencez ce geste.</p>
+    <nav class="erreur-actions" aria-label="Sortir de cette page">
+      <a class="erreur-bouton erreur-bouton-principal" id="lien-page-precedente" href="/" hidden>Revenir à la page précédente</a>
+      <a class="erreur-bouton" href="/">Revenir à l'accueil</a>
+    </nav>
+    <p class="erreur-secours">Si le logiciel reste bloqué : fermez la fenêtre, puis double-cliquez sur « Relancer Gestion orthophonique » sur le bureau.</p>
+  </main>
+  <script src="{% static 'erreurs/retour.js' %}" defer></script>
+</body>
+</html>

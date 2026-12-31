@@ -115,6 +115,33 @@
   document.addEventListener("htmx:responseError", marquerEchec);
   document.addEventListener("htmx:sendError", marquerEchec);
 
+  /* --- Édition en ligne : jamais « Enregistrement… » sans fin ----------------------
+     Après un remplacement, HTMX recopie un moment sur le nouveau contrôle les attributs
+     « class » et « style » de l'ancien, puis les remet. Quand l'ancien contrôle portait un
+     style posé par un script et pas de classe, cette remise oublie la classe
+     « htmx-request » : le champ restait affiché « Enregistrement… » alors que tout était
+     enregistré (défaut vu le 22/11/2026). Après chaque remplacement, on retire cette classe
+     des éléments qui n'ont aucune requête en cours. */
+  var enCours = new WeakMap();
+  function compter(element, pas) {
+    if (!element) { return; }
+    var n = (enCours.get(element) || 0) + pas;
+    if (n > 0) { enCours.set(element, n); } else { enCours["delete"](element); }
+  }
+  document.addEventListener("htmx:beforeRequest", function (evt) {
+    compter(evt.detail && evt.detail.elt, 1);
+  });
+  document.addEventListener("htmx:afterRequest", function (evt) {
+    compter(evt.detail && evt.detail.elt, -1);
+  });
+  document.addEventListener("htmx:afterSettle", function () {
+    var restes = document.querySelectorAll("input.htmx-request, select.htmx-request, "
+                                           + "textarea.htmx-request");
+    for (var i = 0; i < restes.length; i++) {
+      if (!enCours.has(restes[i])) { restes[i].classList.remove("htmx-request"); }
+    }
+  });
+
   /* --- Bulles d'explication « ? » (balise {% terme %}, apps/socle/glossaire.py) -------
      Une bulle s'ouvre au toucher du « ? », se place sans sortir de l'écran (portrait
      compris), se ferme au toucher dehors, sur Échap ou en retouchant le « ? ». Une seule

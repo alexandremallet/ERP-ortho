@@ -203,9 +203,30 @@ def acte(patient, creer_acte, medecin) -> Acte:
     return creer_acte(patient, prescripteur=medecin)
 
 
+# Décision D134 : le trouble (et, pour une dysphagie, son degré) est exigé pour finaliser.
+DIAGNOSTIC_COMPLET = {"nature_trouble": {"choix": "dysphagie"},
+                      "severite_dysphagie": {"choix": "legere"}}
+
+
+def choisir_le_trouble(bilan, utilisateur, diagnostic=None):
+    for code, valeur in (diagnostic or DIAGNOSTIC_COMPLET).items():
+        services.enregistrer_rubrique(bilan, code, valeur, utilisateur)
+    return bilan
+
+
 @pytest.fixture
 def bilan(acte, utilisateur, cabinet):
-    """Brouillon dont l'en-tête est complet (indications renseignées)."""
+    """Brouillon prêt à finaliser : en-tête complet (indications renseignées) et trouble
+    choisi (dysphagie légère, décision D134)."""
+    bilan = services.creer_pour_acte(acte, utilisateur)
+    bilan.indications = "Indication fictive : bilan de déglutition"
+    bilan.save()
+    return choisir_le_trouble(bilan, utilisateur)
+
+
+@pytest.fixture
+def bilan_vide(acte, utilisateur, cabinet):
+    """Brouillon à l'en-tête complet, sans aucune rubrique saisie (trouble compris)."""
     bilan = services.creer_pour_acte(acte, utilisateur)
     bilan.indications = "Indication fictive : bilan de déglutition"
     bilan.save()
@@ -218,7 +239,11 @@ def valeur_complete(rubrique: sch.Rubrique):
         return f"Texte fictif {rubrique.code}"
     codes = rubrique.codes_choix
     valeur = {"commentaire": f"Commentaire fictif {rubrique.code}"}
-    if rubrique.type == sch.CHOIX_UNIQUE:
+    if rubrique.code == sch.NATURE_TROUBLE:
+        # Décision D134 : un degré n'existe que pour la dysphagie ; « tout rempli » la
+        # choisit donc, avec son degré.
+        valeur["choix"] = sch.DYSPHAGIE
+    elif rubrique.type == sch.CHOIX_UNIQUE:
         valeur["choix"] = codes[-1]
     else:
         valeur["choix"] = list(codes[:2])

@@ -28,6 +28,8 @@
             {% if not g.destinataire.joignable_comme_payeur %}<span class="badge badge-attention">ni e-mail ni adresse</span>{% endif %}
           {% else %}
             <span class="badge badge-alerte">aucun payeur : à renseigner</span>
+            {% load ajout_rapide %}{# « + » : payeur créé et lié au patient sans quitter l'écran (D101). #}
+            {% if not g.patient.est_archive %}{% ajout_rapide "contact" mode="rafraichir" cible="#a-facturer" patient=g.patient role="payeur" libelle="Ajouter le payeur (fiche nouvelle)" %}{% endif %}
             {% if g.url_patient %}<a class="bouton" href="{{ g.url_patient }}">Renseigner le payeur sur la fiche patient</a>{% endif %}
           {% endif %}
         </p>

@@ -56,7 +56,7 @@ def test_creation_rapide_d_un_patient_puis_fiche_ouverte(page, url):
     with page.expect_navigation():
         page.get_by_role("link", name="+ Patient").tap()
     page.get_by_label("Nom", exact=True).fill("TESTINTERFACE")
-    page.get_by_label("Prénom").fill("Paulette")
+    page.get_by_label("Prénom", exact=True).fill("Paulette")
     page.get_by_label("Lieu de vie").select_option(label="Résidence fictive Les Quatre Vents")
     page.get_by_label("Date de naissance").fill("1931-04-02")
     with page.expect_navigation():
@@ -108,12 +108,12 @@ def test_fiche_patient_edition_en_ligne_texte_date_liste(page, url):
 def test_numero_de_securite_sociale_invalide_refuse_en_ligne(page, url):
     patient = _patient("Chimérier")
     page.goto(url(f"/dossiers/patients/{patient.pk}/"))
-    champ = page.get_by_label(re.compile("sécurité sociale", re.I))
+    champ = page.get_by_role("textbox", name=re.compile("sécurité sociale", re.I))
     champ.fill("12345")
     with attendre_edition(page) as info:
         champ.press("Tab")
     assert info.value.status == 422
-    champ = page.get_by_label(re.compile("sécurité sociale", re.I))
+    champ = page.get_by_role("textbox", name=re.compile("sécurité sociale", re.I))
     bloc = champ_bloc(champ)
     expect(bloc.locator(".erreurs")).to_be_visible()
     expect(champ).to_have_value("12345")
@@ -122,7 +122,7 @@ def test_numero_de_securite_sociale_invalide_refuse_en_ligne(page, url):
     champ.fill("")
     with attendre_edition(page):
         champ.press("Tab")
-    bloc = champ_bloc(page.get_by_label(re.compile("sécurité sociale", re.I)))
+    bloc = champ_bloc(page.get_by_role("textbox", name=re.compile("sécurité sociale", re.I)))
     expect(bloc).to_have_class(re.compile("champ-ok"))
     expect(bloc.locator(".aide")).to_have_text("Facultatif, 15 chiffres.")
 
@@ -134,11 +134,11 @@ def test_fiche_d_appel_libelle_d_ecran_conserve(page, url):
     demande = next(d for d in DemandeMedecin.objects.select_related("medecin")
                    if not d.medecin.email and not d.medecin.adresse_apicrypt)
     page.goto(url(f"/ordonnances/demandes/{demande.pk}/"))
-    note = page.locator("#fiche-appel").get_by_label("Note de l'appel")
+    note = page.locator("#fiche-appel").get_by_label("Note de l'appel", exact=True)
     note.fill("Rappeler après 14 h (note fictive)")
     with attendre_edition(page):
         note.press("Tab")
-    expect(champ_bloc(page.locator("#fiche-appel").get_by_label("Note de l'appel"))
+    expect(champ_bloc(page.locator("#fiche-appel").get_by_label("Note de l'appel", exact=True))
            ).to_have_class(re.compile("champ-ok"))
 
 
@@ -265,7 +265,7 @@ def test_assistant_remplit_une_fiche_contact(nouvelle_page, url, largeur, hauteu
                  "Port. 06 12 34 56 78\nsecretariat.fictif@exemple.invalid\n00100 Ville-Exemple")
     page = nouvelle_page(viewport={"width": largeur, "height": hauteur})
     page.goto(url(f"/dossiers/contacts/{contact.pk}/"))
-    page.get_by_label("Coller un texte (signature d'e-mail, en-tête…)").fill(signature)
+    page.get_by_label("Coller un texte (signature d'e-mail, en-tête…)", exact=True).fill(signature)
     with attendre_reponse(page, f"/dossiers/contacts/{contact.pk}/assistant/"):
         page.get_by_role("button", name="Remplir avec l'assistant").tap()
     bloc = page.locator("#assistant-texte .assistant-bloc")

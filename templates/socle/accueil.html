@@ -16,6 +16,13 @@
     </section>
   {% endif %}
 
+  {% problemes_a_voir as probleme %}
+  {% if probleme %}
+    <ul class="avertissements" aria-label="Problèmes du logiciel">
+      <li class="avertissement avertissement-{{ probleme.niveau }} probleme-a-voir"><a href="{{ probleme.url }}">{{ probleme.message }}</a></li>
+    </ul>
+  {% endif %}
+
   {% load journee_accueil %}{% aujourdhui %}
 
   {% load assistant %}{% demandes_recues %}

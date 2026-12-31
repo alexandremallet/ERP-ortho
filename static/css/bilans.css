@@ -113,3 +113,11 @@ fieldset[disabled] .bouton-choix { cursor: default; opacity: 0.85; }
   border-radius: var(--rayon); margin: var(--espace) 0 0; }
 .actions-envoi { display: flex; flex-wrap: wrap; gap: var(--espace); align-items: center; margin: var(--espace) 0; }
 .envoye { color: var(--ok); font-weight: 600; }
+
+/* --- Diagnostic (décision D104) : deux gros boutons, dysphagie OU presbyphagie --------- */
+#rubrique-nature_trouble .bouton-choix:not(.bouton-choix-neutre) { min-height: 56px; min-width: 11rem;
+  justify-content: center; font-size: 1.1rem; font-weight: 600; }
+
+/* --- Compte rendu sur deux pages (décision D133) : cadre de mesure invisible ----------- */
+.mesure-crbo { position: absolute; left: -10000px; top: 0; width: 230mm; height: 40px; border: 0;
+  visibility: hidden; pointer-events: none; }

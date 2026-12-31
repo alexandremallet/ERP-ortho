@@ -1,5 +1,6 @@
 """Écrans du socle : premier compte, connexion, verrouillage, accueil, tâches,
 paramètres du cabinet, journal d'audit."""
+import json
 from urllib.parse import urlencode
 
 from django.contrib import messages
@@ -15,13 +16,13 @@ from django.views.decorators.http import require_GET, require_POST
 
 from . import (avertissements, comptes, glossaire, mise_en_route, tableau_de_bord, taches,
                temporisation)
-from .forms import (CompteForm, DeverrouillageForm, MotDePasseForm, PremierCompteForm,
-                    TacheLibreForm)
+from .forms import (CompteForm, DeverrouillageForm, DicteeForm, MotDePasseForm,
+                    PremierCompteForm, TacheLibreForm)
 from .journal import tracer
 from .middleware import (IDENTIFIANT_APPLICATION, NOM_COMPTE_LOCAL, comptes_avec_mot_de_passe,
                          deverrouiller_session, est_htmx, mot_de_passe_requis,
                          session_verrouillee, url_sure, verrouiller_session)
-from .models import ROLES, Journal, ParametresCabinet, Tache
+from .models import ROLES, Journal, ModeDictee, ParametresCabinet, Tache
 
 MESSAGE_SANS_MOT_DE_PASSE = (
     "Aucun mot de passe n'est demandé sur ce poste : c'est la session Windows qui le protège "
@@ -471,10 +472,69 @@ def parametres(request):
     meta = ParametresCabinet._meta
     groupes = [(titre, [(nom, meta.get_field(nom).help_text) for nom in champs])
                for titre, champs in CHAMPS_PARAMETRES]
+    parametres = ParametresCabinet.charger()
     return render(request, "socle/parametres.html", {
-        "parametres": ParametresCabinet.charger(),
+        "parametres": parametres,
         "groupes": groupes,
+        "dictee": _contexte_dictee(parametres.mode_dictee),
     })
+
+
+# --- Dictée à la voix (décision D105) ------------------------------------------------
+
+EXPLICATIONS_DICTEE = {
+    ModeDictee.APPAREIL: (
+        "Conseillé. Chrome reconnaît la voix sur la tablette elle-même : le son de ce que "
+        "vous dictez ne quitte jamais l'appareil. La première fois, Chrome télécharge la "
+        "reconnaissance du français (une seule fois, sans rien envoyer de vos données). "
+        "Si ce Chrome ne sait pas le faire, le micro le dit et rien n'est envoyé."),
+    ModeDictee.EN_LIGNE: (
+        "Le son de ce que vous dictez est envoyé au service de reconnaissance de Chrome, "
+        "chez Google, qui renvoie le texte. Ce que vous dictez sur un patient (son nom, "
+        "sa santé) sort alors de la tablette. Il faut une connexion à Internet. À choisir "
+        "seulement en connaissance de cause, si la dictée sur la tablette ne marche pas."),
+    ModeDictee.ETEINTE: "Aucun micro n'est affiché à côté des champs de texte.",
+}
+
+
+def _contexte_dictee(mode, etat="", erreur=""):
+    return {
+        "mode": mode,
+        "choix": [(code, libelle, EXPLICATIONS_DICTEE[code])
+                  for code, libelle in ModeDictee.choices],
+        "etat": etat,
+        "erreur": erreur,
+    }
+
+
+@require_POST
+def reglage_dictee(request):
+    """Choix du mode de la dictée. Un changement est tracé au journal (ancien et nouveau
+    mode : des codes, aucune donnée saisie)."""
+    parametres = ParametresCabinet.charger()
+    form = DicteeForm(request.POST)
+    if not form.is_valid():
+        erreur = "Choix non reconnu : touchez l'une des trois possibilités."
+        if est_htmx(request):
+            return render(request, "socle/_dictee.html", {
+                "dictee": _contexte_dictee(parametres.mode_dictee, "erreur", erreur)},
+                status=422)
+        messages.error(request, erreur)
+        return redirect("socle:parametres")
+    ancien, nouveau = parametres.mode_dictee, form.cleaned_data["mode_dictee"]
+    if nouveau != ancien:
+        parametres.mode_dictee = nouveau
+        parametres.save(update_fields=["mode_dictee"])
+        tracer("reglage_dictee", parametres, utilisateur=request.user,
+               ancien=ancien, nouveau=nouveau)
+    if est_htmx(request):
+        reponse = render(request, "socle/_dictee.html",
+                         {"dictee": _contexte_dictee(nouveau, "ok")})
+        # La page ouverte applique le nouveau mode sans rechargement (static/js/dictee.js).
+        reponse["HX-Trigger"] = json.dumps({"dictee-mode": {"mode": nouveau}})
+        return reponse
+    messages.success(request, "Réglage de la dictée enregistré.")
+    return redirect("socle:parametres")
 
 
 def journal(request):

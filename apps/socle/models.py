@@ -46,6 +46,14 @@ valider_bic = RegexValidator(
 
 # --- Paramètres du cabinet ---------------------------------------------------
 
+class ModeDictee(models.TextChoices):
+    """Où se fait la reconnaissance de la voix (décision D105)."""
+
+    APPAREIL = "appareil", "Sur la tablette"
+    EN_LIGNE = "en_ligne", "En ligne, chez Google"
+    ETEINTE = "eteinte", "Éteinte"
+
+
 class ParametresCabinet(models.Model):
     """Identité et coordonnées du cabinet : une seule ligne (singleton, pk = 1).
 
@@ -104,6 +112,15 @@ class ParametresCabinet(models.Model):
     # Bandeau « Mise en route » de l'accueil : masqué par « Ne plus afficher ».
     mise_en_route_masquee = models.BooleanField(
         "Ne plus afficher le rappel de mise en route sur l'accueil", default=False,
+    )
+    # Décision D105 (22/11/2026) : un micro sur chaque champ de texte (static/js/dictee.js).
+    # Par défaut, reconnaissance sur l'appareil seulement : le son ne quitte jamais le
+    # poste (brief §1, §9, §10). « En ligne » (son envoyé au service de Chrome, chez
+    # Google) ne s'allume que par un choix exprès de l'utilisateur, tracé au journal.
+    mode_dictee = models.CharField(
+        "Dictée à la voix", max_length=10, choices=ModeDictee.choices,
+        default=ModeDictee.APPAREIL,
+        help_text="Un micro à côté de chaque champ de texte permet de dicter au lieu de taper.",
     )
 
     class Meta:

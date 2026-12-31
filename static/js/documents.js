@@ -37,6 +37,21 @@
     inserer(bouton);
   });
 
+  // « Pour un établissement… » / « Pour un contact… » (décision D100) : un seul panneau
+  // ouvert à la fois ; à l'ouverture, le champ de recherche prend le curseur (la liste se
+  // charge aussitôt, sans clavier à ouvrir pour voir les premiers noms).
+  document.addEventListener("toggle", function (evenement) {
+    var panneau = evenement.target;
+    if (!panneau.classList || !panneau.classList.contains("niveau-recherche") || !panneau.open) {
+      return;
+    }
+    document.querySelectorAll(".niveau-recherche[open]").forEach(function (autre) {
+      if (autre !== panneau) { autre.open = false; }
+    });
+    var champ = panneau.querySelector("input[type='search']");
+    if (champ) { champ.focus(); }
+  }, true);
+
   function replierEnPortrait() {
     var liste = document.querySelector("[data-replier-en-portrait]");
     if (liste && window.matchMedia(ETROIT).matches) { liste.open = false; }

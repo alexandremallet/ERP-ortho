@@ -12,10 +12,12 @@
   </header>
   {% if carte.nom_note %}<p class="discret journee-nom-note">Nom noté : {{ carte.nom_note }}</p>{% endif %}
   {% if carte.fige %}<p class="bandeau-fige">Déjà facturé : lecture seule. Pour corriger, annulez d'abord la facture, puis refaites-la.</p>{% endif %}
+  {% include "actes/_journee_type_bilan.html" %}
 
   <div class="interrupteurs" role="group" aria-label="Bilan de {{ carte.nom }}">
-    {# 1. Carte Vitale : à tout moment, avant ou après le bilan (D88). #}
+    {# 1. Carte Vitale (D88) et attestation de droits (D137) : à tout moment, avant ou après le bilan. #}
     {% include "actes/_journee_interrupteur.html" with action=carte.url_vitale coche=carte.vitale libelle="Carte Vitale lue" nom="vitale" aide="" petit=False %}
+    {% include "actes/_journee_interrupteur.html" with action=carte.url_attestation coche=carte.attestation libelle="Attestation de droits" nom="attestation" aide="" petit=True %}
 
     {# 2. Ordonnance. #}
     {% if carte.sans_ordonnance %}
@@ -80,9 +82,6 @@
   </div>
 
   <div class="journee-secondaire">
-    {% if carte.acte %}
-      {% include "actes/_journee_interrupteur.html" with action=carte.url_attestation coche=carte.attestation libelle="Attestation de droits" nom="attestation" aide="" petit=True %}
-    {% endif %}
     <p class="journee-liens">
       {% if carte.url_acte %}<a class="bouton" href="{{ carte.url_acte }}">Ouvrir l'acte</a>{% endif %}
       {% if carte.url_demande %}<a class="bouton" href="{{ carte.url_demande }}">Ouvrir la demande</a>{% endif %}

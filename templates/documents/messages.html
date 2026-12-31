@@ -16,6 +16,7 @@
     {% if not m %}
       <p class="vide">Aucun message n'est déclaré.</p>
     {% else %}
+      {% include "documents/_messages_niveau.html" %}
       <div class="messages-grille">
         <nav class="messages-liste" aria-label="Liste des messages">
           <details class="messages-liste-repliable" open data-replier-en-portrait>
@@ -24,7 +25,7 @@
               <h2>{{ groupe }}</h2>
               <ul>
                 {% for x in liste %}
-                  <li><a class="messages-lien" href="{% url 'documents:message' x.code %}"{% if x.code == m.code %} aria-current="page"{% endif %}>{{ x.libelle }}</a></li>
+                  <li><a class="messages-lien" href="{% url 'documents:message' x.code %}{% if pour %}?pour={{ pour }}{% endif %}"{% if x.code == m.code %} aria-current="page"{% endif %}>{{ x.libelle }}{% if x.code in codes_personnalises %} <span class="etiquette etiquette-perso" title="Personnalisé pour {{ cible.nom }}">personnalisé</span>{% endif %}</a></li>
                 {% endfor %}
               </ul>
             {% endfor %}
@@ -32,7 +33,7 @@
         </nav>
         {% include "documents/_messages_editeur.html" %}
       </div>
-      {% include "documents/_messages_veille.html" %}
+      {% if not cible %}{% include "documents/_messages_veille.html" %}{% endif %}
     {% endif %}
   </div>
 {% endblock %}

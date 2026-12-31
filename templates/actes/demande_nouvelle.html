@@ -31,9 +31,14 @@
       <h2>… ou retrouvez directement le patient</h2>
       <form method="get" action="{% url 'actes:nouvelle_demande' %}" class="recherche">
         <label class="libelle" for="recherche-patient-tous">Nom ou prénom du patient</label>
+        {% load ajout_rapide %}{# « + » : patient créé puis repris dans la demande (D101). #}
+        {% url 'actes:nouvelle_demande' as u_nouvelle_demande %}
+        <div class="avec-ajout-rapide">
         <input type="search" id="recherche-patient-tous" name="q" value="{{ recherche }}" autocomplete="off"
                hx-get="{% url 'actes:demande_patients' %}" hx-trigger="input changed delay:300ms, search"
                hx-target="#patients-liens" hx-swap="outerHTML">
+        {% ajout_rapide "patient" mode="aller" aller=u_nouvelle_demande|add:"?lieu=__lieu__&patient=__pk__" recherche="#recherche-patient-tous" libelle="Ajouter un patient (fiche nouvelle)" %}
+        </div>
         <noscript><button type="submit" class="bouton">Rechercher</button></noscript>
       </form>
       {% include "actes/_demande_patients_liens.html" %}
@@ -54,10 +59,14 @@
         {% if form.patient.errors %}<ul class="erreurs">{% for e in form.patient.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
         <div class="champ">
           <label class="libelle" for="recherche-patient">Rechercher un patient de {{ lieu }}</label>
+          {% load ajout_rapide %}{# « + » : patient créé puis choisi (D101). #}
+          <div class="avec-ajout-rapide">
           <input type="search" id="recherche-patient" autocomplete="off" placeholder="Nom ou prénom"
                  hx-get="{% url 'actes:demande_patients' %}" hx-trigger="input changed delay:250ms, search"
                  hx-vals='{"lieu": "{{ lieu.pk }}"}' hx-include="#recherche-patient, #bloc-patient [name='patient']"
                  hx-target="#choix-patients" hx-swap="outerHTML" name="q">
+          {% ajout_rapide "patient" mode="radios" cible="#choix-patients" champ="patient" recherche="#recherche-patient" lieu=lieu strict=True libelle="Ajouter un patient (fiche nouvelle)" %}
+          </div>
         </div>
         {% include "actes/_demande_patients.html" %}
         <div class="choix-autres">
@@ -89,9 +98,9 @@
       </section>
 
       <section class="groupe-champs" id="bloc-demandeur">
-        <h2>3. Demandeur</h2>
+        <h2 class="avec-ajout-rapide"><span>3. Demandeur</span>{% ajout_rapide "contact" mode="radios" cible="#choix-demandeurs" champ="demandeur" rattacher=lieu type="idec" libelle="Ajouter un demandeur (fiche nouvelle, rattachée à ce lieu)" %}</h2>
         {% if form.demandeur.errors %}<ul class="erreurs">{% for e in form.demandeur.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
-        <div class="choix-patients">
+        <div class="choix-patients" id="choix-demandeurs">
           {% for c in demandeurs %}
             <label class="choix-patient">
               <input type="radio" name="demandeur" value="{{ c.pk }}"{% if demandeur_choisi == c.pk|stringformat:"s" %} checked{% endif %}>

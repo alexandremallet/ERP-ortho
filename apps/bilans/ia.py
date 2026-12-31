@@ -62,6 +62,7 @@ LONGUEUR_TEXTE_DICTEE = 300
 LONGUEUR_LIBRE = 200
 MESSAGE_CORRIGER = ("Pour changer ce choix, ignorez la proposition et touchez directement "
                     "la rubrique dans le formulaire.")
+EFFACE_DEGRE = "Le degré déjà coché sera effacé : la presbyphagie n'a pas de degré"
 
 # Essai réel du 14/11/2026 (notes fictives) : sans citation exigée, le modèle coche tout
 # quand les notes ne disent rien d'un bloc, et déduit (« mange seule » → mise en bouche
@@ -80,7 +81,12 @@ SYSTEME_DICTEE = (
 )
 # Précision propre à un bloc, ajoutée à son message (courte : chaque jeton d'entrée coûte).
 CONSIGNES_BLOC = {
-    "diagnostic": "Défauts : seulement ceux que les notes nomment comme défaut, trouble ou "
+    # Décisions D104 et D134 : dysphagie OU presbyphagie, jamais déduit ; cinq degrés pour
+    # la dysphagie seulement.
+    "diagnostic": "nature_trouble : dysphagie ou presbyphagie seulement si les notes le "
+                  "disent. severite_dysphagie : seulement pour une dysphagie, jamais pour une "
+                  "presbyphagie (elle n'a pas de degré). "
+                  "Défauts : seulement ceux que les notes nomment comme défaut, trouble ou "
                   "diagnostic retenu.",
     # Décision D84 : toux directe et toux secondaire se cochent séparément.
     # DÉCISION PROVISOIRE : sans précision dans les notes, aucune des deux n'est cochée
@@ -295,8 +301,8 @@ SYNONYMES = {
         bouchee bouchees cuillere solide solides liquide liquides eau compote yaourt mache
         macher mastique fausse fausses route routes tousse toux voix mouillee raclement
         stase stases reflux bave bavage""",
-    "diagnostic": """dysphagie trouble troubles risque risques fausse fausses pneumopathie
-        pneumopathies cognitif cognitifs demence severe moderee legere""",
+    "diagnostic": """dysphagie presbyphagie trouble troubles risque risques fausse fausses
+        pneumopathie pneumopathies cognitif cognitifs demence severe moderee legere""",
     "strategies": """propose proposer conseille conseil preconise texture mixe mixee hache
         hachee mouline eau gelifiee epaissir epaissie epaissi pain medicament medicaments
         comprime comprimes ecrase cuillere couvert couverts paille verre canard posture tete
@@ -496,11 +502,22 @@ def projets_dictee(bilan, bloc: sch.Bloc, donnees) -> list[ProjetProposition]:
         return []
     actuelles = bilan.deglutition.donnees or {}
     notes = bilan.notes_dictees or ""
+    schema = bilan.deglutition.schema
+    nature_lue = None
+    if any(r.code == sch.NATURE_TROUBLE for r in rubriques_dictee(bloc)):
+        lue = _lire(schema.rubrique(sch.NATURE_TROUBLE), lues.get(sch.NATURE_TROUBLE))
+        if lue and mots_dans_notes(mots.get(sch.NATURE_TROUBLE), notes):
+            nature_lue = lue.get("choix")
+    # Décision D134 : la presbyphagie n'a pas de degré (celle lue dans les notes, sinon
+    # celle déjà cochée).
+    presbyphagie = sch.sans_degre(schema, nature_lue or sch.nature_choisie(actuelles))
     projets = []
     for rubrique in rubriques_dictee(bloc):
         partiel = _lire(rubrique, lues.get(rubrique.code))
         if partiel is None:
             continue
+        if rubrique.code == sch.SEVERITE and presbyphagie:
+            continue  # jamais de degré proposé pour une presbyphagie
         cites = mots_dans_notes(mots.get(rubrique.code), notes)
         if not cites:
             continue  # aucune citation vraie des notes : le modèle a déduit ou inventé
@@ -518,6 +535,10 @@ def projets_dictee(bilan, bloc: sch.Bloc, donnees) -> list[ProjetProposition]:
             ancien = texte_valeur(rubrique, actuelle, avec_commentaire=False)
             if ancien:
                 explications.append(f"Déjà saisi : {ancien} (sera remplacé)")
+        if (rubrique.code == sch.NATURE_TROUBLE and sch.sans_degre(schema, partiel.get("choix"))
+                and sch.choix_retenus(schema.rubrique(sch.SEVERITE),
+                                      actuelles.get(sch.SEVERITE))):
+            explications.append(EFFACE_DEGRE)
         affiche = texte_valeur(rubrique, partiel)
         if not affiche and isinstance(partiel, dict) and partiel.get("choix") == []:
             affiche = "aucune difficulté cochée"
@@ -664,10 +685,20 @@ def resume_cases(bilan) -> str:
         lignes.append(type_bilan)
     if (bilan.observations_generales or "").strip():
         lignes.append(f"Observations générales : {bilan.observations_generales.strip()}")
+    diagnostic = sch.diagnostic(deglutition.schema, donnees)
     for bloc in deglutition.schema.blocs:
         du_bloc = []
         for rubrique in bloc.rubriques:
             if not rubrique.stockee or rubrique.code in RUBRIQUES_REDACTION:
+                continue
+            if rubrique.code in (sch.NATURE_TROUBLE, sch.SEVERITE):
+                # Décision D104 : une seule ligne, le trouble retenu et sa sévérité.
+                valeur = donnees.get(rubrique.code)
+                commentaire = (valeur.get("commentaire") or "").strip() \
+                    if isinstance(valeur, dict) else ""
+                if rubrique.code == sch.SEVERITE and (diagnostic["texte"] or commentaire):
+                    du_bloc.append("Diagnostic : " + " ; ".join(
+                        t for t in (diagnostic["texte"], commentaire) if t))
                 continue
             texte = texte_valeur(rubrique, donnees.get(rubrique.code))
             if texte:
@@ -763,11 +794,15 @@ def exemple_redaction(demande) -> dict:
         return [rubrique.libelle_choix(c).lower()
                 for c in sch.choix_retenus(rubrique, donnees.get(code))]
 
-    severite, defauts = libelles("severite_dysphagie"), libelles("defauts_retenus")
+    # Décisions D104 et D134 : le trouble retenu, jamais déduit (sans trouble coché, la
+    # conclusion ne cite que les défauts).
+    trouble = sch.diagnostic(schema, donnees)["texte"]
+    defauts = libelles("defauts_retenus")
     conclusion = None
-    if severite or defauts:
-        conclusion = "Dysphagie" + (f" {severite[0]}" if severite else "")
-        conclusion += (" : " + ", ".join(defauts) + "." if defauts else ".")
+    if trouble:
+        conclusion = trouble + (" : " + ", ".join(defauts) + "." if defauts else ".")
+    elif defauts:
+        conclusion = "Défauts retenus : " + ", ".join(defauts) + "."
     adaptations = []
     for bloc in schema.blocs:
         if bloc.code == "strategies":

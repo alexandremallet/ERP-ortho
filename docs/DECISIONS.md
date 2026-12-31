@@ -186,3 +186,109 @@ Réponses archivées dans `docs/archives/QUESTIONS_MATIN-2026-11-15-avec-reponse
 Les réponses 18.1 et 21.2 portent le mot « aériennes » (sans doute une saisie
 automatique) : lues comme « a » — le texte de la lettre au notaire est gardé, et l'intitulé
 est jugé conforme quand le texte attendu s'y retrouve.
+
+## 22/11/2026 — retours des premiers tests sur la Surface
+
+Dictés par l'utilisateur après les premiers essais réels (pas de `QUESTIONS_MATIN.md` cette
+fois : le texte d'origine est sa dictée du 22/11). Les lignes marquées « lecture » sont mon
+interprétation d'une phrase ambiguë, à confirmer.
+
+### Poste et fenêtre
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D97 | Photo d'ordonnance : la caméra par défaut est celle du dos de la tablette, pas celle du selfie ; un bouton permet d'en changer, le choix est retenu. | `static/js/ordonnances.js` |
+| D98 | En cas de blocage, l'utilisateur relance le logiciel lui-même, proprement, sans réinstaller : l'icône habituelle se répare seule, et une icône « Relancer Gestion orthophonique » force un redémarrage propre. Aucune donnée n'est touchée. | `apps/socle/management/commands`, `apps/socle/demarrage.py`, `deploiement/` |
+| D99 | La fenêtre s'ouvre agrandie (barre des tâches visible), jamais en plein écran. | `apps/socle/management/commands/lancer.py` |
+
+### Messages et contacts
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D100 | Textes des messages sur trois niveaux : modèle par défaut, modèle personnalisé pour un établissement, modèle personnalisé pour un contact. Le plus précis l'emporte. | `apps/documents/modeles_messages.py` |
+| D101 | Partout où l'on cherche un patient, un prescripteur ou un contact, un « + » à côté de la recherche permet de créer la fiche sans quitter l'écran ; même chose partout dans le bilan. (« à l'aveuglé » dans la dictée : lu « à la volée ».) | `apps/referentiels`, gabarits des écrans de recherche |
+
+### Actes
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D102 | Établissement en facture par patient ou en facture mensuelle (il paie lui-même) : la zone ALD ne bloque plus rien et le prescripteur n'est plus obligatoire. Rien ne change pour les autres lieux. **Écart avec le brief §6.4 et §7**, voulu. | `apps/actes`, `regles/circuits.py` |
+| D103 | Un bouton « Débuter le bilan » sur l'écran de l'acte. | `templates/actes` |
+
+### Bilan
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D104 | Diagnostic : dysphagie OU presbyphagie (un seul des deux, l'autre n'apparaît pas sur le compte rendu), puis cinq degrés : légère, légère à modérée, modérée, modérée à sévère, sévère. (Lecture : les cinq degrés valent pour les deux troubles.) **Complète l'annexe B du brief.** | `apps/bilans/schema.py` |
+| D105 | Un micro sur chaque champ texte pour dicter. Par défaut la reconnaissance se fait sur la tablette ; la reconnaissance en ligne de Chrome (le son part chez Google) est une option éteinte, que l'utilisateur peut allumer dans les paramètres. (Le choix « sur la tablette par défaut » est le mien, d'après le brief §10 : à confirmer.) | `static/js/dictee.js`, `apps/socle` |
+| D106 | Fiche-patient refaite : on n'imprime plus tous les pictogrammes en entourant les bons, seulement ceux retenus, sur une page plus belle. **Remplace le brief §6.9 et l'annexe C sur ce point.** | `apps/bilans/fiche.py` |
+| D107 | Le compte rendu de bilan tient sur une page et suit exactement le modèle Google Doc (`templates/bilans/crbo.docx` en est l'export). Remplace D87 (dossier `templates/IMPORTS` resté vide). | `templates/bilans/pdf/crbo.html` |
+
+## 22/11/2026 — réponses aux questions du matin
+
+Réponses archivées dans `docs/archives/QUESTIONS_MATIN-2026-11-22-avec-reponses.md`.
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D108 | Modèle payant (question 28) : accepté. La clé se dépose dans un dossier « secrets » local, hors du dépôt et hors de Google Drive ; en attendant, une clé d'essai fournie par l'utilisateur sert aux tests, avec des données fictives seulement. Le modèle de la maison (Gemma) reste possible, et le modèle peut changer : le fournisseur est un réglage. **Écart avec le brief §10** (les données lues par l'assistant sortent du poste quand le modèle payant est choisi), décidé par l'utilisateur. | `connecteurs/ia.py`, `apps/assistant` |
+| D109 | Message vocal d'un EHPAD connu (36.1) : le numéro de l'appelant reste noté sur la demande ; s'il diffère d'un numéro déjà présent sur la fiche de l'établissement, il y est ajouté comme second numéro. (Lecture : fiche sans aucun numéro, rien n'est recopié, réponse « a ».) | `apps/assistant/boite.py`, `apps/referentiels` |
+| D110 | Les e-mails que le logiciel ne sait pas classer s'affichent un par un sur l'accueil (36.2). | `apps/socle`, `apps/assistant` |
+| D111 | L'assistant lit tous les e-mails, y compris celui d'un inconnu sans pièce jointe (36.3). | `apps/assistant/boite.py` |
+| D112 | Un problème enregistré est signalé sur l'accueil (37.1). | `apps/socle` |
+| D113 | Mot de passe de la sauvegarde (34) : le logiciel en fabrique un long et complexe, sur le poste, à ranger dans KeePass ; 16 caractères au moins pour un mot de passe tapé à la main. | `apps/sauvegarde` |
+| D114 | Courrier au médecin quand le bilan n'est pas encore fait (32) : « une ordonnance de régularisation ». | `apps/ordonnances` |
+| D115 | Visite à domicile de plusieurs patients sans mention « à domicile » (33) : la mention est demandée pour chacun, pas pour un seul. Complète D90. | `regles/deplacement.py` |
+| D116 | Bloc « Envoyer le compte rendu » (35) : une case devenue disponible reste à cocher à la main ; cocher l'IDEC écrit « copie remise à l'équipe soignante » ; la date du bilan se change directement sur le compte rendu. | `apps/bilans` |
+| D117 | L'EHPAD envoie l'ordonnance en répondant à l'e-mail (29) ; le réglage Gmail attend (11). | — |
+| D118 | Transcription de la voix (27) : l'utilisateur veut la qualité de la dictée de l'application Claude, presque en temps réel, et accepte de payer. Ce service n'est pas ouvert aux logiciels tiers : un fournisseur reste à choisir. | — |
+| D119 | L'assistant (l'IA) pré-remplit ou propose ; l'utilisateur valide toujours (39). | `apps/assistant` |
+
+## 22/11/2026 au soir — réponses aux questions 39 à 46
+
+Réponses archivées dans `docs/archives/QUESTIONS_MATIN-2026-11-22-soir-avec-reponses.md`.
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D120 | La clé du modèle payant se saisit dans le logiciel et elle est rangée chiffrée (coffre de Windows). On reste pour l'instant sur la clé d'essai. | `apps/assistant` |
+| D121 | Le modèle de la maison est toujours présent, mais il ne travaille « à fond » que de 18 h à 20 h et de 23 h à 6 h : de 8 h à 18 h la tablette sert. Deux plages horaires au lieu d'une. Remplace D76 sur ce point. | `apps/assistant/plage.py` |
+| D122 | Les aides que l'on déclenche soi-même (coller un e-mail, photo d'agenda, reformuler) sont montrées (39.2). Revient sur D74 pour ces boutons ; l'interrupteur reste. | `ParametresIA.aides_a_la_demande` |
+| D123 | Au relevé bancaire, les virements non reconnus partent d'office chez l'assistant, qui propose ; l'utilisateur valide (39.3 : « oui tant que tu proposes »). | `apps/paiements` |
+| D124 | Une fiche peut porter plusieurs numéros de téléphone (plusieurs fixes, par exemple). Dans la fenêtre du « + », un 06 ou 07 va dans le portable, un autre dans le fixe (46.2). | `apps/referentiels` |
+| D125 | Un numéro appris est ajouté à la fiche « si tu peux » (46.3) : le numéro de l'appelant d'un message vocal, d'office ; un numéro lu par l'assistant dans un e-mail, après validation (D119). Remplace la lecture restrictive de D109. | `apps/assistant/boite.py` |
+| D126 | Visite à domicile de plusieurs patients : chaque ordonnance doit porter la mention « à domicile » (46.6). Remplace le comportement de D115 où le retour d'une seule suffisait. | `regles/deplacement.py` |
+| D127 | La date du bilan n'est pas bornée : une date future est acceptée (46.4 : « on n'empêche rien »). | `apps/bilans/services.py` |
+| D128 | Dictée : on commence par le micro gratuit de Chrome, « sur la tablette » par défaut (41 : d ; 46.1 : oui). Pas de service payant de transcription pour l'instant. | `static/js/dictee.js` |
+| D129 | Notaire : on garde l'e-mail seul, puis le courrier après 7 jours (42 : a). Pas de lettre recommandée d'office. | `apps/relances` |
+| D130 | Un brief de recherche du meilleur modèle d'IA, à confier à un outil spécialisé, est écrit. | `docs/BRIEF_RECHERCHE_MODELE_IA.md` |
+
+### Laissé ouvert à sa demande
+
+- 46.5 : pour un établissement qui paie lui-même, « ordonnance absente » n'est plus signalée en gris et le médecin traitant le reste. Il a répondu « laisse ce point ouvert » : rien de changé, la question reste posée.
+
+### Données réelles du dossier Patients (confirmation du 23/11/2026)
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D131 | L'utilisateur a proposé d'utiliser les données réelles du dossier `Patients` pour essayer le modèle payant (réponse 40.1). Interrogé sur la façon de faire, il a choisi l'essai « sans que l'assistant de développement voie les données » : le logiciel lit lui-même, en lecture seule, les photos d'un dossier désigné, les envoie au modèle payant, n'affiche que des compteurs et écrit le détail dans un fichier hors du projet, que lui seul relit. C'est lui qui lance la commande. **Les règles de `CLAUDE.md` et du brief §1 et §10 restent en vigueur pour tout le reste** : aucune donnée réelle dans le code, les tests, les journaux, les commits ni les messages ; le dossier `Patients` n'est pas ouvert par l'assistant de développement. | `manage.py assistant_essai_dossier` |
+
+Essai réel du modèle payant, fait le 23/11/2026 avec la clé d'essai et des données fictives seulement : question simple en 2,5 s, fausse ordonnance en 2,3 s (`manage.py assistant_essai_payant --reel --image`).
+
+## 23/11/2026 — réponses aux questions 31, 38, 40, 43 à 48
+
+Réponses écrites par l'utilisateur dans `QUESTIONS_MATIN.md` le 23/11/2026 (14 h 28 à 20 h 37).
+Fichier d'origine gardé dans `docs/archives/QUESTIONS_MATIN-2026-11-23-avec-reponses.md`.
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D132 | Le modèle payant lit **pour tout** (40 : b). Le modèle de la maison n'est plus le réglage par défaut ; il reste disponible dans Plus → Assistant. Ce que l'assistant lit part donc chez Anthropic ; l'assistant propose, l'utilisateur valide toujours. Remplace le défaut de D108 ; confirme la décision laissée « à confirmer » au brief §17. | `ParametresIA.fournisseur`, migration `assistant/0008` |
+| D133 | Le compte rendu tient sur **deux pages**, aux tailles du modèle Google Doc (43.1 : « deux pages »). La version compacte sur une page (D107) est abandonnée. | `templates/bilans/pdf/crbo.html` |
+| D134 | Diagnostic : le logiciel **exige le choix du trouble** (dysphagie ou presbyphagie), sans valeur déduite. La presbyphagie n'a pas de degré ; la dysphagie en a cinq (43.2). Précise D104. | `apps/bilans/schema.py` |
+| D135 | ALD : « quand je coche ALD ou quoi que ce soit, cela synchronise tout » (31 : b). Un choix fait à la main sur une ordonnance s'écrit aussi sur la fiche du patient, et l'inverse ; plus de question au médecin dans ce cas. Si la fiche disait le contraire, le logiciel demande confirmation avant d'écraser (choix de mise en œuvre, à changer d'un mot). Remplace la décision provisoire « l'ordonnance et la fiche sont deux choses différentes ». | `apps/ordonnances/services.py` |
+| D136 | À chaque ajout d'un bilan, on choisit « premier bilan » ou « renouvellement » (38.1 : b). Les bilans préparés d'office gardent « premier bilan », modifiable d'un toucher. | `apps/actes` |
+| D137 | La carte Vitale se note avant comme après le bilan (38.3 : « passée après mais aussi avant ») ; lu aussi pour l'attestation de droits, qui se note aux mêmes moments. | `apps/actes` |
+| D138 | Établissement qui paie lui-même : « ordonnance absente » est **de nouveau signalée** en gris (46 : b). C'est un signalement, pas un blocage ; l'ALD et le prescripteur restent facultatifs (D102). Clôt le point laissé ouvert le 22/11. | `apps/actes` |
+| D139 | Essai sur de vraies ordonnances : « regarde n'importe quel dossier, vas-y » (47). L'utilisateur délègue le **lancement** de la commande de D131 à l'assistant de développement, sur le dossier de son choix. Lu au plus étroit : le protocole de D131 est inchangé (lecture seule, compteurs seulement à l'écran, détail dans un fichier hors du projet que lui seul relit) ; l'assistant de développement ne liste pas le dossier et n'ouvre ni les ordonnances ni le fichier de résultat. | `manage.py assistant_essai_dossier` |
+
+Sans changement, confirmé : la fiche-patient convient (44 : a) ; une visite facture toujours un déplacement (45 : a).
+
+Renvoyé à l'utilisateur, reformulé avec un exemple : 38.2 (ordonnance scannée d'un bilan vide) et 48 (quatre choix du 22/11 au soir).

@@ -119,6 +119,8 @@ def test_apercu_fidele(envoi_email, facture_pdf, payeur):
         "corps": CORPS,
         "pieces": [{"id": facture_pdf.pk, "nom": "F-0001.pdf", "taille": len(PDF)}],
         "simulation": True,
+        # Décision D100 : vide quand le texte vient du modèle par défaut.
+        "texte_personnalise": "",
     }
 
 

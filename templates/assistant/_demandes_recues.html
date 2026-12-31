@@ -1,13 +1,14 @@
 {% comment %}
   Bloc « Demandes reçues » en haut de l'accueil (balise {% demandes_recues %}, décisions
-  D74 et D75). Contexte : lignes (boite.LigneAccueil), a_trier (nombre), url_boite.
-  Rien n'est rendu s'il n'y a rien.
+  D74, D75 et D110). Contexte : lignes (boite.LigneAccueil), a_trier (nombre),
+  a_trier_liste (messages à trier, une dizaine au plus, avec `apercu`), a_trier_autres,
+  url_boite, url_a_trier. Rien n'est rendu s'il n'y a rien.
 {% endcomment %}
 {% include "assistant/_boite_style.html" %}
 <section class="demandes-recues" id="demandes-recues" aria-labelledby="demandes-recues-titre">
-  <h2 id="demandes-recues-titre">Demandes reçues</h2>
-  <p class="aide">Relevées dans la boîte mail par l'assistant. Rien n'a été envoyé ; une demande créée par erreur s'annule depuis le message.</p>
   {% if lignes %}
+    <h2 id="demandes-recues-titre">Demandes reçues</h2>
+    <p class="aide">Relevées dans la boîte mail par l'assistant. Rien n'a été envoyé ; une demande créée par erreur s'annule depuis le message.</p>
     <ul class="demandes-recues-liste">
       {% for l in lignes %}
         <li class="demande-recue">
@@ -25,5 +26,24 @@
       {% endfor %}
     </ul>
   {% endif %}
-  {% if a_trier %}<p><a href="{{ url_boite }}">{{ a_trier }} message{{ a_trier|pluralize }} à trier dans la boîte de réception</a></p>{% endif %}
+  {% if a_trier %}
+    {% if lignes %}
+      <h3 class="messages-a-trier-titre">{{ a_trier }} message{{ a_trier|pluralize }} à trier</h3>
+    {% else %}
+      <h2 id="demandes-recues-titre" class="messages-a-trier-titre">{{ a_trier }} message{{ a_trier|pluralize }} à trier</h2>
+    {% endif %}
+    <p class="aide">Reçu{{ a_trier|pluralize }} dans la boîte mail : ni demande de bilan, ni ordonnance, ni réponse d'un notaire. Touchez un message pour le lire et le classer ; une fois classé ou écarté, il quitte l'accueil.</p>
+    <ul class="messages-a-trier" aria-label="Messages à trier">
+      {% for m in a_trier_liste %}
+        <li>
+          <a class="message-a-trier" href="{% url 'assistant:message' m.pk %}">
+            <span class="message-a-trier-tete"><strong>{{ m.expediteur_nom|default:m.expediteur_adresse|default:"Expéditeur inconnu" }}</strong><span class="message-a-trier-date">{{ m.recu_le|date:"d/m/Y à H:i" }}</span></span>
+            <span class="message-a-trier-objet">{{ m.objet|default:"(sans objet)" }}</span>
+            {% if m.apercu %}<span class="message-a-trier-apercu">{{ m.apercu }}</span>{% endif %}
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+    {% if a_trier_autres %}<p><a class="bouton" href="{{ url_a_trier }}">Voir les {{ a_trier_autres }} autre{{ a_trier_autres|pluralize }}</a></p>{% endif %}
+  {% endif %}
 </section>

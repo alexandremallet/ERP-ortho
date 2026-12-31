@@ -1,0 +1,96 @@
+/* Pages d'erreur (templates/400.html, 403.html, 404.html, 500.html).
+
+   Feuille autonome : elle ne dépend d'aucune autre feuille de l'application, pour que la
+   page reste lisible même quand le reste est en panne. Thème sombre par défaut ; thème
+   clair quand static/js/theme.js a posé <html data-theme="clair"> (choix mémorisé sur le
+   poste). Couleurs reprises de static/css/theme.css. Cibles tactiles de 56 px au moins. */
+:root {
+  color-scheme: dark;
+  --fond: #0e1416;
+  --surface: #172023;
+  --bord: #29363b;
+  --texte: #e9eff0;
+  --texte-doux: #9bafb5;
+  --accent: #2fbfac;
+  --accent-texte: #04211d;
+  --bouton-fond: #212c30;
+}
+
+:root[data-theme="clair"] {
+  color-scheme: light;
+  --fond: #f6f5f1;
+  --surface: #ffffff;
+  --bord: #d6d0c4;
+  --texte: #111a1c;
+  --texte-doux: #46535a;
+  --accent: #0b5f58;
+  --accent-texte: #ffffff;
+  --bouton-fond: #ebe7df;
+}
+
+[hidden] { display: none !important; }
+
+html, body { margin: 0; min-height: 100%; }
+
+body {
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--texte);
+  background: var(--fond);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px;
+  box-sizing: border-box;
+}
+
+.erreur-carte {
+  max-width: 760px;
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--bord);
+  border-left: 8px solid var(--accent);
+  border-radius: 10px;
+  padding: 32px 36px;
+  box-sizing: border-box;
+}
+
+.erreur-application { margin: 0 0 8px; font-size: 1rem; font-weight: 600; color: var(--texte-doux); }
+.erreur-carte h1 { margin: 0 0 16px; font-size: 1.7rem; line-height: 1.25; }
+.erreur-carte p { margin: 0 0 14px; }
+
+.erreur-actions { display: flex; flex-wrap: wrap; gap: 14px; margin: 24px 0; }
+
+.erreur-bouton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  padding: 10px 26px;
+  border-radius: 10px;
+  border: 2px solid var(--accent);
+  background: var(--bouton-fond);
+  color: var(--texte);
+  font-size: 1.1rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.erreur-bouton-principal {
+  min-height: 64px;
+  font-size: 1.25rem;
+  background: var(--accent);
+  color: var(--accent-texte);
+}
+
+.erreur-bouton:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+.erreur-secours {
+  margin-top: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--bord);
+  color: var(--texte-doux);
+  font-size: 1rem;
+}

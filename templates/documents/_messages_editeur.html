@@ -4,6 +4,7 @@
     <header class="messages-entete">
       <p class="messages-groupe">{{ m.groupe }}</p>
       <h2>{{ m.libelle }}</h2>
+      {% if cible %}<p class="messages-niveau-entete">Texte personnalisé pour {{ cible.libelle }}{% if nb_personnalises %} : {{ nb_personnalises }} texte{{ nb_personnalises|pluralize }} sur {{ champs|length }} lui {{ nb_personnalises|pluralize:"est,sont" }} propre{{ nb_personnalises|pluralize }}{% else %} : pour l'instant, tous les textes suivent le modèle par défaut{% endif %}.</p>{% endif %}
       <p class="aide">{{ m.phrase_quand }} Destinataire : {{ m.destinataire }}.</p>
     </header>
     {% if note %}<p class="message message-info" role="status">{{ note }}</p>{% endif %}
@@ -12,6 +13,7 @@
           hx-post="{% url 'documents:message_apercu' m.code %}" hx-trigger="input delay:400ms"
           hx-target="#apercu" hx-swap="outerHTML" hx-sync="this:replace" hx-disinherit="*">
       {% csrf_token %}
+      {% if pour %}<input type="hidden" name="pour" value="{{ pour }}">{% endif %}
       {% for c in champs %}
         <div class="message-champ" id="bloc-{{ c.id }}">
           <label class="libelle" for="{{ c.id }}">{{ c.champ.libelle }}</label>
@@ -23,6 +25,10 @@
                    autocomplete="off" spellcheck="true" aria-describedby="etat-{{ c.id }}">
           {% endif %}
           {% include "documents/_messages_etat_champ.html" %}
+          {% if cible and c.personnalise %}
+            {# Bouton d'un formulaire à part : la touche Entrée dans un champ ne le déclenche jamais. #}
+            <button type="submit" class="bouton bouton-discret" form="revenir-{{ c.id }}">Revenir au modèle par défaut pour ce texte</button>
+          {% endif %}
           {% if c.champ.aide %}<p class="aide">{{ c.champ.aide }}</p>{% endif %}
           {% if c.champ.variables %}
             <div class="message-variables" role="group" aria-label="Insérer une variable dans « {{ c.champ.libelle }} »">
@@ -63,15 +69,31 @@
       {% include "documents/_messages_generaux.html" %}
       <div class="messages-actions">
         <button type="submit" class="bouton bouton-principal">Enregistrer</button>
-        <a class="bouton" href="{% url 'documents:message' m.code %}">Annuler mes changements</a>
+        <a class="bouton" href="{{ url_message }}">Annuler mes changements</a>
       </div>
+      {% if cible %}
+      {% if nb_personnalises %}
+      <details class="messages-origine">
+        <summary>Revenir au modèle par défaut pour tout ce message…</summary>
+        <p>Pour {{ cible.libelle }}, tous les textes de ce message suivront de nouveau le modèle
+          par défaut. L'ancien texte personnalisé n'est pas effacé : il reste dans l'historique.</p>
+        <button type="submit" class="bouton" formaction="{% url 'documents:message_revenir' m.code %}">Oui, revenir au modèle par défaut</button>
+      </details>
+      {% endif %}
+      {% else %}
       <details class="messages-origine">
         <summary>Revenir au texte d'origine…</summary>
         <p>Les textes de ce message redeviennent ceux livrés avec le logiciel. Ils remplacent ce
           qui est dans les champs ; rien n'est enregistré avant « Enregistrer ».</p>
         <button type="submit" class="bouton" formaction="{% url 'documents:message_origine' m.code %}">Oui, remettre le texte d'origine</button>
       </details>
+      {% endif %}
     </form>
+    {% if cible %}{% for c in champs %}{% if c.personnalise %}
+      <form id="revenir-{{ c.id }}" method="post" action="{% url 'documents:message_revenir' m.code %}" hidden>
+        {% csrf_token %}<input type="hidden" name="pour" value="{{ pour }}"><input type="hidden" name="champ" value="{{ c.champ.nom }}">
+      </form>
+    {% endif %}{% endfor %}{% endif %}
   </div>
   {% include "documents/_messages_apercu.html" %}
 </div>

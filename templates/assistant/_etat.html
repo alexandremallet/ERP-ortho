@@ -1,21 +1,27 @@
-{% comment %}État de l'assistant en mots simples (décisions D74 et D76) : allumé ou éteint,
-heures de travail, prochaine reprise, ordinateur qui ne répond pas (un seul signalement),
-demandes en attente, dernière relève de la boîte mail, aides à la demande.{% endcomment %}
+{% comment %}État de l'assistant en mots simples (décisions D74, D76 et D132) : allumé ou éteint,
+heures de travail (modèle de la maison seulement), clé du modèle payant qui manque, prochaine
+reprise, ordinateur ou Internet qui ne répond pas (un seul signalement), demandes en attente,
+dernière relève de la boîte mail, aides à la demande.{% endcomment %}
 <div id="assistant-etat" hx-get="{% url 'assistant:ecran' %}?fragment=etat"
      hx-trigger="assistant-reglages from:body, every 60s" hx-swap="outerHTML" aria-live="polite">
   <h2>État</h2>
-  {% if etat.actif %}
+  {% if etat.actif and etat.attente %}
+    <p class="assistant-etat assistant-etat-eteint" id="assistant-etat-attente-cle"><strong>Allumé, mais en attente.</strong> {{ etat.attente }}</p>
+  {% elif etat.actif %}
     <p class="assistant-etat assistant-etat-allume"><strong>Allumé.</strong>
-      {% if etat.simule %}Mode simulé : réponses d'exemple, aucun appel à un ordinateur.{% else %}Modèle : {{ parametres.modele }}.{% endif %}</p>
+      {% if etat.simule %}Mode simulé : réponses d'exemple, aucun appel à un ordinateur.{% elif parametres.fournisseur == "payant" %}Modèle payant : {{ parametres.modele_payant }}.{% elif parametres.fournisseur == "maison_puis_payant" %}Modèle de la maison ({{ parametres.modele }}), puis modèle payant ({{ parametres.modele_payant }}) s'il ne répond plus.{% else %}Modèle : {{ parametres.modele }}.{% endif %}</p>
   {% else %}
     <p class="assistant-etat assistant-etat-eteint"><strong>{% if parametres.active %}Pas encore prêt.{% else %}Éteint.{% endif %}</strong> {{ etat.raison }}</p>
   {% endif %}
   <ul class="assistant-etat-liste">
-    <li id="assistant-etat-plage"><strong>Heures de travail :</strong> {{ texte_plage }}{% if not a_toute_heure %} (l'ordinateur de la maison n'est allumé qu'à ces heures-là){% endif %}.</li>
+    <li id="assistant-etat-plage"><strong>Heures de travail :</strong> {{ texte_plage }}{% if not a_toute_heure %} (l'ordinateur de la maison ne travaille pour l'assistant qu'à ces heures-là){% endif %}.</li>
     {% if etat.actif %}
       <li id="assistant-etat-maintenant"><strong>En ce moment :</strong>
-        {% if not dans_la_plage %}en pause, les demandes attendent. {{ texte_reprise }}.
+        {% if etat.attente %}les demandes attendent la clé ; rien n'est envoyé.
+        {% elif not dans_la_plage %}en pause, les demandes attendent. {{ texte_reprise }}.
+        {% elif injoignable_depuis and mode_payant %}pas d'Internet depuis {{ injoignable_depuis }} : l'assistant réessaie tout seul de temps en temps ; les demandes attendent, rien n'est perdu.
         {% elif injoignable_depuis %}<span class="assistant-injoignable">l'ordinateur de l'assistant ne répond pas depuis {{ injoignable_depuis }}</span> ; il réessaie tout seul de temps en temps.
+        {% elif mode_payant %}l'assistant traite les demandes une par une, dès qu'elles arrivent.
         {% else %}c'est l'heure de travail : l'assistant traite les demandes une par une.{% endif %}</li>
     {% endif %}
     <li id="assistant-etat-attente"><strong>Demandes en attente :</strong> {{ en_attente }}.</li>

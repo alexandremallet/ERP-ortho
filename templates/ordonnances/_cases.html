@@ -5,9 +5,11 @@ rechargement, un peu différé : il passe après celui du bloc des propositions.
 <div class="liste-controle" id="liste-controle-{{ ordonnance.pk }}"{% if assistant_actif %}
      hx-get="{% url 'ordonnances:cases' ordonnance.pk %}" hx-trigger="assistant-change from:body delay:400ms" hx-swap="outerHTML"{% endif %}>
   {% if intitules %}<p class="intitule-attendu"><span class="discret">Intitulé exact attendu :</span> <strong>{{ intitules|join:" ; " }}</strong></p>{% endif %}
-  {{ case_prescripteur }}
+  {% load ajout_rapide %}{# « + » : médecin créé puis choisi, la case s'enregistre seule (D101). #}
+  {% with pk_ordo=ordonnance.pk|stringformat:"s" %}<div class="avec-ajout-rapide">{{ case_prescripteur }}{% ajout_rapide "medecin" mode="select" cible="#case-"|add:pk_ordo|add:"-prescripteur-controle" libelle="Ajouter un médecin prescripteur" %}</div>{% endwith %}
   {% for c in cases %}{{ c }}{% endfor %}
   {% if case_nomenclature %}{{ case_nomenclature }}{% endif %}
+  {% include "ordonnances/_ald_fiche.html" with oob=False %}
   {{ bandeau_controle }}
 </div>
 {% if avec_actions %}{% include "ordonnances/_actions_assistant.html" with oob=True %}{% endif %}

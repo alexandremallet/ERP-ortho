@@ -14,7 +14,7 @@ from apps.documents.models import CanalEnvoi, Envoi, StatutEnvoi
 from apps.socle.models import Journal
 from tests.socle.conftest import connecte, utilisateur  # noqa: F401  (fixtures de session)
 
-from .conftest import FauxPDF
+from .conftest import DIAGNOSTIC_COMPLET, FauxPDF, choisir_le_trouble
 
 pytestmark = pytest.mark.django_db
 
@@ -33,7 +33,7 @@ def brouillon(acte, utilisateur, cabinet):  # noqa: F811
     bilan = services.creer_pour_acte(acte, utilisateur)
     bilan.indications = "Indication fictive"
     bilan.save()
-    return bilan
+    return choisir_le_trouble(bilan, utilisateur)  # décision D134 : prêt à finaliser
 
 
 def _coche(html: str, code: str, valeur: str) -> bool:
@@ -55,6 +55,7 @@ def test_toutes_les_pages_exigent_une_session(client, brouillon):
         ("get", reverse("bilans:bilan", args=[pk])),
         ("post", reverse("bilans:rubrique", args=[pk, "installation"])),
         ("post", reverse("bilans:cotation", args=[pk])),
+        ("post", reverse("bilans:date", args=[pk])),
         ("post", reverse("bilans:copier", args=[pk])),
         ("get", reverse("bilans:apercu", args=[pk])),
         ("post", reverse("bilans:finaliser", args=[pk])),
@@ -90,7 +91,7 @@ def test_toutes_les_pages_exigent_une_session(client, brouillon):
         reponse = getattr(client, methode)(url)
         assert reponse.status_code == 302, url
         assert reponse["Location"].startswith(reverse("socle:connexion")), url
-    assert BilanDeglutition.objects.get(bilan=brouillon).donnees == {}
+    assert BilanDeglutition.objects.get(bilan=brouillon).donnees == DIAGNOSTIC_COMPLET
 
 
 def test_aucune_url_de_suppression():
@@ -131,6 +132,7 @@ def test_formulaire_dans_l_ordre_de_l_annexe_b(connecte, brouillon):  # noqa: F8
 
 
 def test_choix_enregistre_et_relu_apres_rechargement(connecte, brouillon):  # noqa: F811
+    traces = Journal.objects.filter(action="bilan_rubrique", objet_id=brouillon.pk).count()
     url = reverse("bilans:rubrique", args=[brouillon.pk, "posture"])
     reponse = connecte.post(url, {"choix": ["penchee", "voutee"], "commentaire": "Note fictive"},
                             **HX)
@@ -147,7 +149,8 @@ def test_choix_enregistre_et_relu_apres_rechargement(connecte, brouillon):  # no
     assert _coche(page, "installation", "assis_lit")
     connecte.post(url, {"choix": "", "commentaire": ""}, **HX)
     assert "installation" not in BilanDeglutition.objects.get(bilan=brouillon).donnees
-    assert Journal.objects.filter(action="bilan_rubrique", objet_id=brouillon.pk).count() == 3
+    assert Journal.objects.filter(action="bilan_rubrique",
+                                  objet_id=brouillon.pk).count() == traces + 3
 
 
 def test_choix_hors_liste_refuse_en_422(connecte, brouillon):  # noqa: F811
@@ -155,7 +158,7 @@ def test_choix_hors_liste_refuse_en_422(connecte, brouillon):  # noqa: F811
     reponse = connecte.post(url, {"choix": "debout"}, **HX)
     assert reponse.status_code == 422
     assert "Non enregistré" in reponse.content.decode()
-    assert BilanDeglutition.objects.get(bilan=brouillon).donnees == {}
+    assert BilanDeglutition.objects.get(bilan=brouillon).donnees == DIAGNOSTIC_COMPLET
     assert connecte.post(reverse("bilans:rubrique", args=[brouillon.pk, "inconnue"]),
                          {}, **HX).status_code == 404
     assert connecte.post(reverse("bilans:rubrique", args=[brouillon.pk, "patient"]),
@@ -300,7 +303,8 @@ def test_partir_du_bilan_precedent(connecte, brouillon, utilisateur, generateur,
     connecte.post(reverse("bilans:copier", args=[nouveau.pk]), {"precedent": brouillon.pk})
     nouveau = Bilan.objects.get(pk=nouveau.pk)
     assert nouveau.precedent_id == brouillon.pk
-    assert nouveau.deglutition.donnees == {"installation": {"choix": "allonge"}}
+    assert nouveau.deglutition.donnees == {**DIAGNOSTIC_COMPLET,
+                                           "installation": {"choix": "allonge"}}
 
 
 def test_historique_dans_la_fiche_patient(connecte, brouillon):  # noqa: F811
@@ -396,7 +400,9 @@ def test_d82_entete_pre_rempli_et_modifiable(connecte, brouillon):  # noqa: F811
         assert url_edition(brouillon, champ) in entete, champ
     assert reverse("bilans:cotation", args=[brouillon.pk]) in entete
     assert "Indication fictive" in entete and patient.nom in entete
-    assert f"{brouillon.acte.date:%d/%m/%Y}" in entete
+    # Décision D116 : la date du bilan (celle de l'acte) se change dans l'en-tête.
+    assert f'name="date" value="{brouillon.acte.date:%Y-%m-%d}"' in entete
+    assert reverse("bilans:date", args=[brouillon.pk]) in entete
     assert "{#" not in page and "#}" not in page  # aucun commentaire de gabarit affiché
     # Modifiée sur place : la fiche du patient suit.
     reponse = connecte.post(url_edition(patient, "date_naissance"),
@@ -404,3 +410,129 @@ def test_d82_entete_pre_rempli_et_modifiable(connecte, brouillon):  # noqa: F811
     assert reponse.status_code == 200
     patient.refresh_from_db()
     assert f"{patient.date_naissance:%Y-%m-%d}" == "1941-02-03"
+
+
+# --- Décision D104 : dysphagie ou presbyphagie, puis cinq degrés ------------------------------
+
+
+def _rubrique(page: str, code: str) -> str:
+    morceau = page[page.index(f'id="rubrique-{code}"'):]
+    return morceau[:morceau.index("</form>")]
+
+
+def test_d104_deux_gros_boutons_puis_cinq_degres(connecte, brouillon):  # noqa: F811
+    page = connecte.get(reverse("bilans:bilan", args=[brouillon.pk])).content.decode()
+    nature = _rubrique(page, "nature_trouble")
+    assert ">Dysphagie<" in nature and ">Presbyphagie<" in nature
+    assert nature.count('type="radio" name="choix"') == 3  # les deux troubles et « Non renseigné »
+    assert 'name="commentaire"' not in nature  # pas de commentaire sur le choix du trouble
+    severite = _rubrique(page, "severite_dysphagie")
+    for libelle in ("Légère", "Légère à modérée", "Modérée", "Modérée à sévère", "Sévère"):
+        assert f">{libelle}<" in severite
+    assert page.index('id="rubrique-nature_trouble"') < page.index(
+        'id="rubrique-severite_dysphagie"') < page.index('id="rubrique-defauts_retenus"')
+
+
+def test_d104_choix_du_trouble_enregistre_et_relu(connecte, brouillon):  # noqa: F811
+    for code, valeur in (("nature_trouble", "dysphagie"),
+                         ("severite_dysphagie", "legere_a_moderee")):
+        reponse = connecte.post(reverse("bilans:rubrique", args=[brouillon.pk, code]),
+                                {"choix": valeur}, **HX)
+        assert reponse.status_code == 200, code
+    donnees = BilanDeglutition.objects.get(bilan=brouillon).donnees
+    assert donnees["nature_trouble"] == {"choix": "dysphagie"}
+    assert donnees["severite_dysphagie"] == {"choix": "legere_a_moderee"}
+    page = connecte.get(reverse("bilans:bilan", args=[brouillon.pk])).content.decode()
+    assert _coche(page, "nature_trouble", "dysphagie")
+    assert _coche(page, "severite_dysphagie", "legere_a_moderee")
+    # Un seul des deux troubles : choisir l'autre remplace le premier.
+    connecte.post(reverse("bilans:rubrique", args=[brouillon.pk, "nature_trouble"]),
+                  {"choix": "presbyphagie"}, **HX)
+    assert BilanDeglutition.objects.get(bilan=brouillon).donnees["nature_trouble"] == {
+        "choix": "presbyphagie"}
+
+
+# --- Décision D134 : trouble exigé, presbyphagie sans degré ----------------------------------
+
+
+def test_d134_presbyphagie_retire_les_degres_a_l_ecran(connecte, brouillon):  # noqa: F811
+    """Choisir « Presbyphagie » efface le degré coché et retire les cinq degrés de l'écran
+    (la sévérité est renvoyée avec le trouble) ; le commentaire du diagnostic reste.
+    Revenir à « Dysphagie » les propose de nouveau, et demande d'en cocher un."""
+    url = reverse("bilans:rubrique", args=[brouillon.pk, "nature_trouble"])
+    reponse = connecte.post(url, {"choix": "presbyphagie"}, **HX).content.decode()
+    assert BilanDeglutition.objects.get(bilan=brouillon).donnees == {
+        "nature_trouble": {"choix": "presbyphagie"}}
+    severite = _rubrique(reponse, "severite_dysphagie")
+    assert 'hx-swap-oob="true"' in severite
+    assert 'name="choix"' not in severite and ">Légère<" not in severite
+    assert "Presbyphagie : pas de degré à choisir." in severite
+    assert 'name="commentaire"' in severite
+    assert "diagnostic-a-cocher" not in reponse  # rien ne manque
+    # Un degré envoyé quand même : refusé, en clair.
+    refus = connecte.post(reverse("bilans:rubrique", args=[brouillon.pk, "severite_dysphagie"]),
+                          {"choix": "severe"}, **HX)
+    assert refus.status_code == 422
+    assert "La presbyphagie n&#x27;a pas de degré" in refus.content.decode()
+    # Retour à la dysphagie : les cinq degrés reviennent, il faut en cocher un.
+    reponse = connecte.post(url, {"choix": "dysphagie"}, **HX).content.decode()
+    severite = _rubrique(reponse, "severite_dysphagie")
+    assert severite.count('name="choix"') == 6  # cinq degrés et « Non renseigné »
+    assert "diagnostic-a-cocher" in severite and "sévérité de la dysphagie" in severite
+
+
+def test_d134_trouble_exige_pour_finaliser_et_envoyer(connecte, acte, utilisateur, cabinet,  # noqa: F811
+                                                      generateur):
+    """Sans trouble coché : le diagnostic le signale, « Finaliser » est grisé et dit quoi
+    cocher, la finalisation (donc l'envoi) est refusée en clair. La saisie reste libre."""
+    bilan = services.creer_pour_acte(acte, utilisateur)
+    bilan.indications = "Indication fictive"
+    bilan.save()
+    url_bilan = reverse("bilans:bilan", args=[bilan.pk])
+    page = connecte.get(url_bilan).content.decode()
+    nature = _rubrique(page, "nature_trouble")
+    assert "diagnostic-a-cocher" in nature and "« Dysphagie » ou « Presbyphagie »" in nature
+    finaliser = page[page.index('id="finaliser"'):]
+    assert "Trouble (dysphagie ou presbyphagie)" in finaliser
+    assert re.search(r'<button type="submit"[^>]*disabled>Finaliser', finaliser)
+    # La section « Finaliser » se met à jour après un choix dans le diagnostic.
+    assert "htmx:afterRequest from:#bloc-diagnostic" in page
+    # Saisie libre : un degré seul s'enregistre, sans rien déduire.
+    reponse = connecte.post(reverse("bilans:rubrique", args=[bilan.pk, "severite_dysphagie"]),
+                            {"choix": "moderee"}, **HX)
+    assert reponse.status_code == 200
+    reponse = connecte.post(reverse("bilans:finaliser", args=[bilan.pk]),
+                            {"confirmation": "oui"}, follow=True)
+    assert "Trouble (dysphagie ou presbyphagie)" in reponse.content.decode()
+    assert Bilan.objects.get(pk=bilan.pk).statut == StatutBilan.BROUILLON
+    with pytest.raises(services.EnvoiImpossible):
+        services.preparer_envoi(bilan, "email")
+    # Trouble choisi : tout se débloque.
+    connecte.post(reverse("bilans:rubrique", args=[bilan.pk, "nature_trouble"]),
+                  {"choix": "dysphagie"}, **HX)
+    page = connecte.get(url_bilan).content.decode()
+    assert "diagnostic-a-cocher" not in page
+    connecte.post(reverse("bilans:finaliser", args=[bilan.pk]), {"confirmation": "oui"})
+    assert Bilan.objects.get(pk=bilan.pk).statut == StatutBilan.FINALISE
+
+
+# --- Décision D133 : alerte quand le compte rendu dépasse deux pages ---------------------------
+
+
+def test_d133_alerte_et_cadre_de_mesure_sur_le_brouillon(connecte, brouillon, utilisateur,  # noqa: F811
+                                                         generateur):
+    from apps.bilans import rendu
+
+    page = connecte.get(reverse("bilans:bilan", args=[brouillon.pk])).content.decode()
+    alerte = re.search(r'<p[^>]*id="alerte-deux-pages"[^>]*>([^<]*)</p>', page)
+    assert alerte and " hidden" in alerte.group(0)  # cachée tant que la mesure n'a rien dit
+    assert alerte.group(1) == rendu.MESSAGE_DEPASSEMENT
+    assert "dépasse deux pages" in alerte.group(1)
+    assert 'id="mesure-crbo"' in page and "bilans/crbo_deux_pages.js" in page
+    assert "crbo_une_page" not in page
+    apercu = connecte.get(reverse("bilans:apercu", args=[brouillon.pk])).content.decode()
+    assert 'id="alerte-depassement"' in apercu and "/static/bilans/crbo_deux_pages.js" in apercu
+    # Compte rendu finalisé : plus de mesure (le PDF est figé).
+    services.finaliser(brouillon, utilisateur, generer_pdf=generateur)
+    page = connecte.get(reverse("bilans:bilan", args=[brouillon.pk])).content.decode()
+    assert 'id="mesure-crbo"' not in page

@@ -41,6 +41,15 @@ def test_le_controle_porte_les_attributs_htmx(connecte):
     assert "X-CSRFToken" in page  # jeton CSRF transmis par HTMX
 
 
+def test_chaque_controle_porte_une_classe(connecte):
+    """Sans attribut « class », HTMX pouvait laisser « htmx-request » sur le contrôle
+    remplacé : le champ restait affiché « Enregistrement… » (22/11/2026)."""
+    reponse = connecte.post(_url("ville"), {"ville": "Villefictive"}, HTTP_HX_REQUEST="true")
+    assert 'class="controle-champ"' in reponse.content.decode()
+    page = connecte.get("/parametres/").content.decode()
+    assert page.count('class="controle-champ"') >= 3
+
+
 def test_types_de_controles(connecte):
     page = connecte.get("/parametres/").content.decode()
     assert '<textarea name="pied_de_page_factures"' in page

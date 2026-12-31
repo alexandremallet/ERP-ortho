@@ -38,6 +38,7 @@ from apps.socle.avertissements import Avertissement
 from apps.socle.journal import tracer
 from apps.socle.models import Journal, Tache
 from connecteurs.base import ConnecteurReelIndisponible
+from regles import circuits as regles_circuits
 from regles.circuits import FaitsIncoherents
 from regles.tarifs import AucuneGrilleEnVigueur
 
@@ -61,6 +62,7 @@ from .services import (
     CODE_ACTE_FIGE,
     CODE_ENTITE_A_CHOISIR,
     MESSAGE_ACTE_FIGE,
+    actes_mention_a_demander,
     deplacement_a_venir,
     enregistrer_acte,
     entites_a_choisir,
@@ -165,6 +167,17 @@ def _alertes_visite(visite: Visite) -> list[Avertissement]:
         if visite.lieu.en_dotation_globale:
             texte = ("Mention « à domicile » à demander : aucune ordonnance de la visite ne "
                      "la porte, elle est exigée pour l'acte qui porte le déplacement.")
+        elif visite.lieu.type == TypeLieu.DOMICILE and (
+                len(demandees := actes_mention_a_demander(visite)) > 1
+                or visite.acte_porteur_prevu_id not in demandees):
+            # Décisions D115 et D126 : à domicile, la mention doit figurer sur l'ordonnance
+            # de chaque patient ; elle est demandée pour chaque ordonnance qui ne la porte
+            # pas, et ces actes attendent. Le déplacement reste facturé une seule fois.
+            texte = ("Mention « à domicile » à demander : comme la visite a lieu au "
+                     "domicile, elle doit figurer sur l'ordonnance de chaque patient. Elle "
+                     "est demandée au médecin de chaque patient dont l'ordonnance ne la "
+                     "porte pas ; ces actes attendent l'ordonnance corrigée. Le déplacement "
+                     "n'est facturé qu'une fois.")
         else:
             # Décision D90 : la mention est demandée au médecin de l'acte qui porte le
             # déplacement ; celui-ci sera facturé avec cet acte au retour de l'ordonnance.
@@ -200,10 +213,22 @@ def _contexte_visite(visite: Visite) -> dict:
         .order_by("ordre_saisie", "pk")
     )
     porteur = next((a for a in actes if a.pk == visite.acte_porteur_id), None)
+    # Décisions D115 et D126 : à domicile, la mention « à domicile » est demandée pour
+    # chaque acte dont l'ordonnance ne la porte pas, même si une autre l'a déjà ; ceux qui
+    # ne portent pas le déplacement sont listés à part.
+    autres_mention = []
+    porteur_mention_demandee = False
+    if visite.mention_a_domicile_a_demander and visite.lieu.type == TypeLieu.DOMICILE:
+        demandees = actes_mention_a_demander(visite)
+        autres_mention = [a for a in actes if a.pk in demandees
+                          and (porteur is None or a.pk != porteur.pk)]
+        porteur_mention_demandee = porteur is not None and porteur.pk in demandees
     return {
         "visite": visite,
         "actes": actes,
         "porteur": porteur,
+        "autres_mention_a_domicile": autres_mention,
+        "porteur_mention_demandee": porteur_mention_demandee,
         # Décision D90 : aucune ordonnance de la visite ne porte « à domicile » (hors
         # dotation globale) ; le porteur attend son ordonnance et facturera le déplacement
         # à son retour.
@@ -228,6 +253,12 @@ def _patients_de(visite: Visite, recherche: str = ""):
     return list(qs[:PATIENTS_AFFICHES]), total
 
 
+def _prescripteur_facultatif(visite: Visite) -> bool:
+    """Décision D102 : établissement en facture par patient ou mensuelle."""
+    return not regles_circuits.ald_et_prescripteur_exiges(
+        regles_circuits.ModeFacturationLieu(visite.lieu.mode_facturation))
+
+
 def _rendre_visite(request, visite: Visite, form_acte, status=200, fenetre=None):
     contexte = _contexte_visite(visite)
     patients, nb_patients = _patients_de(contexte["visite"])
@@ -237,6 +268,7 @@ def _rendre_visite(request, visite: Visite, form_acte, status=200, fenetre=None)
         "patients": patients,
         "nb_patients": nb_patients,
         "patient_choisi": str(selection or ""),
+        "prescripteur_facultatif": _prescripteur_facultatif(contexte["visite"]),
         "url_creer_patient": _url_ou_vide("referentiels:creer_patient"),
         "page_actes": "visite",
         "fenetre": fenetre,
@@ -284,6 +316,7 @@ def patients_visite(request, pk):
         "patients": patients,
         "nb_patients": nb_patients,
         "patient_choisi": request.GET.get("patient", ""),
+        "prescripteur_facultatif": _prescripteur_facultatif(visite),
     })
 
 
@@ -335,21 +368,36 @@ def _relire(pk: int) -> Acte:
     return Acte.objects.select_related("visite__lieu", "patient").get(pk=pk)
 
 
-def _fragments_hors_bande(acte: Acte, champ: str) -> list[str]:
+def _page_actes(request, acte: Acte) -> str:
+    """Écran d'où vient la saisie (en-tête HTMX ``HX-Current-URL``) : « acte » pour la fiche
+    de l'acte, « visite » sinon. Les fragments hors bande s'affichent comme sur la page."""
+    from urllib.parse import urlsplit
+
+    courante = urlsplit(request.headers.get("HX-Current-URL", "")).path
+    return "acte" if courante == reverse("actes:acte", args=[acte.pk]) else "visite"
+
+
+def _fragments_hors_bande(acte: Acte, champ: str, page_actes: str = "visite") -> list[str]:
     """En-tête, alertes et résultats de toute la visite, plus le détail des calculs de
-    l'acte modifié : le porteur du déplacement et les montants peuvent changer."""
+    l'acte modifié : le porteur du déplacement et les montants peuvent changer.
+
+    Sur la fiche d'un acte (``page_actes == "acte"``), seuls les blocs de cet acte existent
+    dans la page : on n'envoie qu'eux (ni en-tête de visite ni autres actes, sans cible)."""
     contexte = {**_contexte_visite(acte.visite), "oob": True}
-    morceaux = [
-        render_to_string("actes/_visite_entete.html", contexte),
-        render_to_string("actes/_visite_alertes.html", contexte),
-    ]
+    morceaux = []
+    if page_actes != "acte":
+        morceaux += [
+            render_to_string("actes/_visite_entete.html", contexte),
+            render_to_string("actes/_visite_alertes.html", contexte),
+        ]
     for autre in contexte["actes"]:
+        if page_actes == "acte" and autre.pk != acte.pk:
+            continue
+        commun = {"acte": autre, "porteur": contexte["porteur"], "oob": True,
+                  "page_actes": page_actes}
         morceaux.append(render_to_string("actes/_acte_titre.html", {"acte": autre, "oob": True}))
-        morceaux.append(
-            render_to_string("actes/_acte_resultats.html", {"acte": autre, "oob": True})
-        )
-        morceaux.append(render_to_string("actes/_acte_deplacement.html", {
-            "acte": autre, "porteur": contexte["porteur"], "oob": True}))
+        morceaux.append(render_to_string("actes/_acte_resultats.html", commun))
+        morceaux.append(render_to_string("actes/_acte_deplacement.html", commun))
         if champ == "deplacement_choisi" and autre.pk != acte.pk:
             # Cocher un acte décoche les autres de la visite : leurs interrupteurs suivent.
             morceaux.append(f.rendre_champ_acte(autre, "deplacement_choisi", oob=True))
@@ -410,7 +458,8 @@ def champ_acte(request, pk, champ):
     logger.info("edition acte=%s champ=%s", acte.pk, champ)
 
     acte = _relire(acte.pk)
-    morceaux = [f.rendre_champ_acte(acte, champ, etat="ok"), *_fragments_hors_bande(acte, champ)]
+    morceaux = [f.rendre_champ_acte(acte, champ, etat="ok"),
+                *_fragments_hors_bande(acte, champ, _page_actes(request, acte))]
     reponse = HttpResponse("".join(morceaux))
     if acte.visite_id != visite_avant:
         reponse["HX-Refresh"] = "true"  # l'acte a changé de visite : tout l'écran change

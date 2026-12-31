@@ -48,6 +48,15 @@
 /* Choix ancien (version précédente du formulaire, décision D84) : à remplacer. */
 .bouton-choix.choix-ancien { border-style: dashed; }
 
+/* Compte rendu sur deux pages au plus (décision D133) : alerte quand il dépasse encore. */
+#alerte-deux-pages { margin: var(--espace) 0; padding: 10px 14px; border-left: 6px solid var(--erreur);
+  background: var(--erreur-pale, #fdeceb); border-radius: var(--rayon); }
+
+/* Diagnostic (décision D134) : ce qui reste à cocher pour pouvoir finaliser et envoyer. */
+.rubrique-a-cocher fieldset { border-color: var(--erreur); }
+.diagnostic-a-cocher { margin: 8px 0 0; }
+.sans-degre { margin: 4px 0; font-weight: 600; }
+
 /* Image de la signature dans les paramètres (décision D86). */
 .signature-apercu { display: inline-block; padding: 8px; background: #fff; border: 1px solid var(--bord);
   border-radius: var(--rayon); }

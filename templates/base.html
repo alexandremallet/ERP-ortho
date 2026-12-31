@@ -13,6 +13,8 @@
   <link rel="stylesheet" href="{% static 'css/referentiels.css' %}">
   <link rel="stylesheet" href="{% static 'css/theme.css' %}">
   <link rel="stylesheet" href="{% static 'css/assistant.css' %}">
+  <link rel="stylesheet" href="{% static 'css/dictee.css' %}">
+  <link rel="stylesheet" href="{% static 'css/ajout_rapide.css' %}">
   <meta name="theme-color" content="#0e1416">
   <link rel="icon" type="image/svg+xml" href="{% static 'icones/favicon.svg' %}">
   <meta name="color-scheme" content="dark light">
@@ -20,8 +22,11 @@
   <script src="{% static 'js/socle.js' %}" defer></script>
   <script src="{% static 'js/referentiels.js' %}" defer></script>
   <script src="{% static 'js/assistant.js' %}" defer></script>
+  <script src="{% static 'js/dictee.js' %}" defer></script>
+  <script src="{% static 'js/ajout_rapide.js' %}" defer></script>
 </head>
-<body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
+{# data-dictee : mode de la dictée à la voix (Paramètres du cabinet, décision D105), lu par js/dictee.js. #}
+<body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}' data-dictee="{{ mode_dictee }}"
       {% block attributs_body %}{% if user.is_authenticated and verrouillage_minutes %}data-verrouillage-minutes="{{ verrouillage_minutes }}" data-url-activite="{% url 'socle:activite' %}"{% endif %}{% endblock %}>
 {% block page %}
   <header class="barre">

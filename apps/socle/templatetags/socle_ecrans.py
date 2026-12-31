@@ -38,3 +38,13 @@ def pluriel(nombre, formes="s"):
         singulier, _, multiple = formes.partition(",")
         return singulier if n <= 1 else multiple
     return "" if n <= 1 else formes
+
+
+@register.simple_tag
+def problemes_a_voir():
+    """``{% problemes_a_voir as probleme %}`` : avertissement « 2 problèmes à voir » (lien
+    vers Plus → Journal) tant que des incidents ne sont pas marqués « Vu » ; None sinon
+    (décision D112 du 22/11/2026). Posé en haut de l'accueil pour être vu tout de suite."""
+    from ..journaux import problemes_a_voir as avertissement
+
+    return avertissement()

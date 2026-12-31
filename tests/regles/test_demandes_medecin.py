@@ -203,6 +203,32 @@ def test_d89_bilan_pas_encore_fait_aucune_date_imposee(modele_courrier):
     assert corps.count(REGULARISATION) == 1 and corps.count("datée") == 1
 
 
+D114_A_VENIR = "pourriez-vous établir pour chaque patient concerné une ordonnance de régularisation ?"
+
+
+def test_d114_bilan_pas_encore_fait_ordonnance_de_regularisation(modele_courrier):
+    """Décision D114 : bilan pas encore fait, le courrier demande « une ordonnance de
+    régularisation » (et plus « une nouvelle ordonnance »), sans aucune date imposée ; le
+    courrier du bilan déjà fait garde sa phrase « datée du jour où vous la rédigez »."""
+    assert D114_A_VENIR in modele_courrier.phrase_nouvelle_ordonnance
+    a_venir = point("ARNOUX Berthe", date_acte=None)
+    corps = composer(modele_courrier, [a_venir], adeli_manquant=True).corps
+    assert D114_A_VENIR in corps
+    assert "nouvelle ordonnance" not in corps
+    assert "datée" not in corps and "déjà" not in corps and "réalisé le" not in corps
+    fournies = {d.strftime("%d/%m/%Y") for d in (a_venir.date_naissance,
+                                                 a_venir.date_ordonnance_initiale)}
+    assert set(DATE_TEXTE.findall(corps)) <= fournies
+
+    # Bilan fait et bilan à venir dans le même courrier : chaque demande à sa place, une
+    # seule formule de date, celle du jour de rédaction.
+    corps = composer(modele_courrier, [point("BARRAL Odette"), a_venir]).corps
+    assert corps.count(modele_courrier.phrase_regularisation) == 1
+    assert corps.count(modele_courrier.phrase_nouvelle_ordonnance) == 1
+    assert corps.index(modele_courrier.phrase_regularisation) < corps.index(D114_A_VENIR)
+    assert corps.count("datée") == corps.count(REGULARISATION) == 1
+
+
 def test_lot5_mention_non_demandee_si_un_autre_acte_porte_le_deplacement(
     modele_courrier, parametres_controle
 ):

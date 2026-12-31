@@ -177,3 +177,20 @@
   .assistant-proposition { grid-template-columns: minmax(0, 1fr); }
   .a-verifier-echec { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Écran Assistant : clé du modèle payant (D120) et deux plages de travail (D121). */
+.assistant-cle { margin: var(--espace) 0; padding: 12px 14px; border-radius: var(--rayon);
+  background: var(--surface); border: 1px solid var(--bord); }
+.assistant-cle h3 { margin: 0 0 6px; }
+.assistant-cle-formulaire { display: grid; gap: 6px; margin: 8px 0; }
+.assistant-cle-saisie-ligne { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.assistant-cle-saisie-ligne input { flex: 1 1 20em; width: auto; min-width: 0; }
+.assistant-cle-gestes { align-items: flex-start; }
+.assistant-cle-gestes details { flex: 0 1 auto; }
+.assistant-cle-gestes details[open] { flex: 1 1 100%; }
+.assistant-cle-gestes summary { list-style: none; }
+.assistant-cle-gestes summary::-webkit-details-marker { display: none; }
+.assistant-cle-gestes details[open] > summary { background: var(--gris-important); }
+.assistant-cle-fichier form { margin: 6px 0 0; }
+.assistant-plage-ligne { display: flex; flex-wrap: wrap; gap: 0 16px; align-items: flex-start; }
+.assistant-plage-ligne .champ { flex: 0 1 16em; min-width: 12em; }

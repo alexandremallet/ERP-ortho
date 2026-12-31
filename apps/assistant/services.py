@@ -20,33 +20,40 @@ import logging
 import time
 from dataclasses import dataclass
 from datetime import timedelta
+from decimal import Decimal
+from pathlib import Path
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.db import IntegrityError, models, transaction
-from django.db.models import Q
+from django.db.models import Count, Q, Sum
 
 from django.utils import timezone
 
 from apps.socle import horloge, journaux
 from apps.socle.journal import tracer
+from connecteurs import ia_claude
 from connecteurs.ia import (
     AdresseIARefusee,
     ClientIA,
     ClientIALocal,
     ClientIASimule,
     ErreurIA,
+    ErreurIADefinitive,
     IAInjoignable,
     ReponseIA,
     RequeteIA,
     verifier_adresse,
 )
 
+from . import cle as cle_payant
 from . import plage, registre
 from .competences import CODE_ESSAI
 from .models import (
     STATUTS_OUVERTS,
+    ConsommationIA,
     DemandeIA,
+    Fournisseur,
     ParametresIA,
     Proposition,
     StatutDemande,
@@ -76,20 +83,60 @@ def _delais_reprise() -> tuple[int, ...]:
 
 @dataclass(frozen=True)
 class EtatAssistant:
-    actif: bool        # réglé et allumé : les demandes sont acceptées et traitées
+    actif: bool        # allumé et réglé : les demandes sont acceptées (et traitées, sauf
+                       # `attente`)
     raison: str        # texte simple quand il ne l'est pas
     simule: bool       # mode simulé (tests, démonstration) : aucun appel réseau
     regle: bool        # adresse et modèle renseignés (l'essai de connexion est possible)
+    # Décision D132 : modèle payant choisi, mais pas encore utilisable (clé pas encore
+    # collée, le plus souvent). L'assistant reste allumé : les demandes sont acceptées et
+    # ATTENDENT, rien ne part. Texte simple qui dit quoi faire ; « » sinon.
+    attente: str = ""
+
+
+# Décision D132 du 23/11/2026 : après la mise à jour, le réglage passe au modèle payant alors
+# qu'aucune clé n'a encore été collée. Phrase reprise sur l'accueil, l'écran « À vérifier » et
+# l'écran Plus → Assistant.
+MESSAGE_ATTENTE_CLE = "Pour que l'assistant travaille, collez la clé dans Plus → Assistant."
 
 
 def _parametres() -> ParametresIA:
     return ParametresIA.objects.filter(pk=ParametresIA.PK_UNIQUE).first() or ParametresIA()
 
 
+def attente_payant(parametres: ParametresIA | None = None) -> str:
+    """Décision D132 : le modèle payant est choisi (seul), mais il ne peut pas encore lire
+    (clé absente, illisible ; bibliothèque pas installée). Rend une phrase simple qui dit
+    quoi faire, ou « » s'il est prêt, si un autre fournisseur est choisi, ou en mode simulé
+    (aucun appel : la clé n'y sert pas). Ne lit jamais la clé elle-même."""
+    p = parametres or _parametres()
+    if p.fournisseur != Fournisseur.PAYANT or getattr(settings, "ASSISTANT_SIMULE", False):
+        return ""
+    courant = etat_payant(p)
+    if courant.pret:
+        return ""
+    if courant.bibliotheque and courant.cle == cle_payant.ABSENTE:
+        return f"L'assistant attend sa clé. {MESSAGE_ATTENTE_CLE}"
+    return f"{courant.raison} Les demandes attendent ; rien n'est envoyé."
+
+
+def payant_disponible(parametres: ParametresIA | None = None) -> bool:
+    """Le modèle payant (choisi seul) peut lire maintenant : prêt, ou mode simulé."""
+    return not attente_payant(parametres)
+
+
 def etat() -> EtatAssistant:
     p = _parametres()
     simule = bool(getattr(settings, "ASSISTANT_SIMULE", False))
     raison_reglage = ""
+    if p.fournisseur == Fournisseur.PAYANT:
+        # Modèle payant seul : ni adresse ni modèle de la maison nécessaires. Sans clé
+        # (décision D132), l'assistant reste allumé et les demandes attendent.
+        attente = attente_payant(p)
+        if not p.active:
+            return EtatAssistant(False, "L'assistant est éteint.", simule, not attente,
+                                 attente)
+        return EtatAssistant(True, "", simule, not attente, attente)
     if not simule:
         if not p.url:
             raison_reglage = ("Indiquez l'adresse de l'ordinateur où tourne l'assistant "
@@ -116,9 +163,170 @@ def actif() -> bool:
 
 def aides_a_la_demande() -> bool:
     """Les aides « à la demande » (boutons où l'utilisateur appelle l'assistant) sont-elles
-    proposées ? Décision D74 : non par défaut (`ParametresIA.aides_a_la_demande`) ; jamais
-    quand l'assistant est éteint. Ce que l'assistant fait seul n'en dépend pas."""
+    proposées ? Réglage `ParametresIA.aides_a_la_demande` (D74), affiché par défaut depuis la
+    décision D122 du 22/11/2026 ; jamais quand l'assistant est éteint. Ce que l'assistant
+    fait seul n'en dépend pas."""
     return bool(_parametres().aides_a_la_demande) and actif()
+
+
+# --- Modèle payant (décision D108 du 22/11/2026) --------------------------------------------
+
+# La clé (décision D120 du 22/11/2026) se range dans le coffre de Windows : apps.assistant.cle.
+# Ancienne façon gardée en second recours : un fichier dans le dossier « secrets », ou le
+# fichier désigné par cette variable d'environnement (essai sur un poste).
+VARIABLE_FICHIER_CLE = cle_payant.VARIABLE_FICHIER_CLE
+dossier_secrets = cle_payant.dossier_secrets
+chemin_cle = cle_payant.chemin_fichier
+
+
+def preparer_dossier_secrets() -> Path | None:
+    """Crée le dossier « secrets » avec son LISEZ-MOI.txt ; None si impossible. N'est plus
+    appelé d'office (D120 : la clé se colle sur l'écran et va dans le coffre)."""
+    try:
+        return ia_claude.preparer_dossier_secrets(dossier_secrets())
+    except OSError as exc:
+        logger.warning("assistant dossier des clés impossible à créer (%s)", type(exc).__name__)
+        return None
+
+
+MESSAGE_CLE_ILLISIBLE_COFFRE = cle_payant.MESSAGE_COFFRE_INDISPONIBLE
+
+
+@dataclass(frozen=True)
+class EtatPayant:
+    """Ce qu'il faut savoir du modèle payant, sans jamais lire ni montrer la clé."""
+
+    bibliotheque: bool
+    cle: str                  # « presente », « absente », « illisible » ou « indisponible »
+    modele: str
+    dossier: Path
+    nom_fichier: str
+    autre_fichier: bool       # clé désignée par la variable d'environnement
+    detail_cle: cle_payant.EtatCle | None = None
+
+    @property
+    def source(self) -> str:
+        """« coffre », « fichier » ou « » : d'où viendra la clé."""
+        return self.detail_cle.source if self.detail_cle is not None else ""
+
+    @property
+    def pret(self) -> bool:
+        return self.bibliotheque and self.cle == "presente" and bool(self.modele)
+
+    @property
+    def raison(self) -> str:
+        if not self.bibliotheque:
+            return ia_claude.MESSAGE_BIBLIOTHEQUE_ABSENTE
+        if self.cle == "illisible":
+            return ia_claude.MESSAGE_CLE_ILLISIBLE
+        if self.cle == "indisponible":
+            return MESSAGE_CLE_ILLISIBLE_COFFRE
+        if self.cle != "presente":
+            return ia_claude.MESSAGE_CLE_ABSENTE
+        if not self.modele:
+            return ia_claude.MESSAGE_MODELE_ABSENT
+        return ""
+
+
+def etat_payant(parametres: ParametresIA | None = None) -> EtatPayant:
+    p = parametres or _parametres()
+    detail = cle_payant.etat(p)
+    return EtatPayant(bibliotheque=ia_claude.bibliotheque_presente(), cle=detail.resume,
+                      modele=(p.modele_payant or "").strip(), dossier=dossier_secrets(),
+                      nom_fichier=ia_claude.NOM_FICHIER_CLE,
+                      autre_fichier=detail.fichier_designe, detail_cle=detail)
+
+
+def client_payant(parametres: ParametresIA | None = None,
+                  bibliotheque=None) -> ia_claude.ClientIAClaude:
+    """Client du modèle payant. Lève BibliothequeAbsente ou CleAbsente (l'assistant
+    attend alors, comme pour un ordinateur éteint). La clé vient du coffre de Windows,
+    sinon du fichier (apps.assistant.cle). `bibliotheque` : faux module (tests)."""
+    p = parametres or ParametresIA.charger()
+    if bibliotheque is None and not ia_claude.bibliotheque_presente():
+        raise ia_claude.BibliothequeAbsente(ia_claude.MESSAGE_BIBLIOTHEQUE_ABSENTE)
+    return ia_claude.ClientIAClaude(cle_payant.lire(), p.modele_payant,
+                                    delai_s=p.delai_payant_secondes, bibliotheque=bibliotheque)
+
+
+# Mode « maison d'abord » : l'ordinateur de la maison vient de ne pas répondre ; jusqu'à
+# cet instant, les demandes vont directement au modèle payant (pas 10 s d'attente chacune).
+_maison_muette_jusqu_a = None
+
+
+def _maison_en_pause(instant=None) -> bool:
+    return _maison_muette_jusqu_a is not None and \
+        (instant or horloge.maintenant()) < _maison_muette_jusqu_a
+
+
+def _noter_maison(client) -> None:
+    global _maison_muette_jusqu_a
+    if not isinstance(client, ia_claude.ClientIARepli):
+        return
+    if client.maison_injoignable:
+        _maison_muette_jusqu_a = horloge.maintenant() + timedelta(minutes=_delais_reprise()[-1])
+    elif client.essayer_maison:
+        _maison_muette_jusqu_a = None
+
+
+def construire_client(parametres: ParametresIA, bibliotheque=None, instant=None) -> ClientIA:
+    """Client réel d'après le fournisseur choisi, sans les garde-fous des réglages (voir
+    `client_courant`). `bibliotheque` : faux module `anthropic` (tests)."""
+    p = parametres
+    if p.fournisseur == Fournisseur.PAYANT:
+        return client_payant(p, bibliotheque)
+    maison = ClientIALocal(p.url, p.modele, delai_s=p.delai_secondes,
+                           modele_images=p.modele_images)
+    if p.fournisseur != Fournisseur.REPLI:
+        return maison
+    try:
+        payant = client_payant(p, bibliotheque)
+    except ErreurIA:
+        payant = None  # pas prêt : la maison seule, comme avant
+    essayer = plage.dans_la_plage(p, instant) and not _maison_en_pause(instant)
+    return ia_claude.ClientIARepli(maison, payant, essayer_maison=essayer)
+
+
+def noter_consommation(demande: DemandeIA | None, source, aboutie: bool,
+                       competence: str = "") -> None:
+    """Jetons d'un appel au modèle payant (réponse, ou erreur facturée). Sans contenu."""
+    if not getattr(source, "payant", False):
+        return
+    entree = _entier(getattr(source, "jetons_entree", None))
+    sortie = _entier(getattr(source, "jetons_sortie", None))
+    competence = competence or (demande.competence if demande is not None else "")
+    try:
+        ConsommationIA.objects.create(
+            demande=demande, competence=competence[:100],
+            modele=str(getattr(source, "modele", "") or "")[:100],
+            jetons_entree=entree or 0, jetons_sortie=sortie or 0, aboutie=aboutie)
+    except Exception as exc:  # le suivi du coût ne casse jamais le traitement
+        logger.error("assistant consommation non enregistrée (%s)", type(exc).__name__)
+
+
+def _centimes(montant: Decimal) -> str:
+    return f"{montant:.2f}".replace(".", ",")
+
+
+def consommation_du_mois(parametres: ParametresIA | None = None, instant=None) -> dict:
+    """Total du mois en cours (heure du cabinet) des appels au modèle payant : nombre,
+    jetons lus et écrits, et une ESTIMATION du coût d'après les prix réglés."""
+    p = parametres or _parametres()
+    local = timezone.localtime(instant or horloge.maintenant())
+    debut = local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    totaux = ConsommationIA.objects.filter(le__gte=debut).aggregate(
+        appels=Count("id"), entree=Sum("jetons_entree"), sortie=Sum("jetons_sortie"))
+    entree, sortie = totaux["entree"] or 0, totaux["sortie"] or 0
+    cout = (Decimal(entree) * (p.prix_entree_million or 0)
+            + Decimal(sortie) * (p.prix_sortie_million or 0)) / Decimal(1_000_000)
+    if not cout:
+        texte = "rien"
+    elif cout < Decimal("0.01"):
+        texte = "presque rien (moins d'un centime de dollar)"
+    else:
+        texte = f"environ {_centimes(cout)} $ (dollars américains)"
+    return {"appels": totaux["appels"] or 0, "jetons_entree": entree, "jetons_sortie": sortie,
+            "cout": cout, "cout_texte": texte, "mois": f"{local:%m/%Y}"}
 
 
 # --- Clients ------------------------------------------------------------------------
@@ -140,7 +348,8 @@ def client_courant() -> ClientIA:
     """Client utilisé par le traitement de la file.
 
     Simulé si `settings.ASSISTANT_SIMULE` (vrai dans les tests, et si ORTHO_IA_SIMULEE=1) ;
-    sinon le client du réseau privé d'après ParametresIA. Avec
+    sinon le client du fournisseur choisi dans ParametresIA (`construire_client` : la
+    maison, le modèle payant, ou la maison d'abord puis le payant). Avec
     `settings.ASSISTANT_CLIENT_REEL_INTERDIT` (tests), le client réel est impossible.
     """
     if _client_impose is not None:
@@ -150,9 +359,7 @@ def client_courant() -> ClientIA:
     if getattr(settings, "ASSISTANT_CLIENT_REEL_INTERDIT", False):
         raise ImproperlyConfigured("Client réel de l'assistant interdit par les réglages "
                                    "(tests) : utilisez apps.assistant.essais.")
-    p = ParametresIA.charger()
-    return ClientIALocal(p.url, p.modele, delai_s=p.delai_secondes,
-                         modele_images=p.modele_images)
+    return construire_client(ParametresIA.charger())
 
 
 def client_connexion(parametres: ParametresIA | None = None, delai_s: float = 5) -> ClientIA:
@@ -269,7 +476,7 @@ def _reporter(demande: DemandeIA, debut_le, message: str) -> None:
     _ecrire(demande, debut_le, statut=StatutDemande.EN_ATTENTE, essais_injoignable=fois,
             prochain_essai_le=prochain, message_erreur=message[:300], debut_le=None)
     p = _parametres()
-    if p.pk is None or not plage.dans_la_plage(p, instant):
+    if p.pk is None or not plage.file_ouverte(p, instant):
         # Hors des heures de travail : seul un geste volontaire a essayé ; rien de global.
         logger.info("assistant demande id=%s injoignable hors des heures de travail",
                     demande.pk)
@@ -355,7 +562,14 @@ def traiter(demande: DemandeIA, client: ClientIA | None = None) -> DemandeIA:
                                              else 0))
         utilise = client or client_courant()
         appele = True
-        reponse = utilise.completer(requete)
+        try:
+            reponse = utilise.completer(requete)
+        except ErreurIA as exc:
+            noter_consommation(demande, exc, aboutie=False)  # appel payant facturé
+            raise
+        finally:
+            _noter_maison(utilise)
+        noter_consommation(demande, reponse, aboutie=True)
         repondu = True
         if reponse.simule and not reponse.texte and reponse.donnees is None:
             projets = []  # mode simulé sans exemple : aucune proposition
@@ -366,7 +580,9 @@ def traiter(demande: DemandeIA, client: ClientIA | None = None) -> DemandeIA:
         demande.refresh_from_db()
         demande.injoignable = True
         return demande
-    except registre.ErreurDefinitive as exc:  # refaire ne changerait rien : échec tout de suite
+    except (registre.ErreurDefinitive, ErreurIADefinitive) as exc:
+        # Refaire ne changerait rien (refus du modèle, clé refusée…) : échec tout de suite.
+        repondu = repondu or appele
         _essai_rate(demande, debut_le, str(exc) or MESSAGE_ERREUR_INTERNE, "definitive",
                     parametres.essais_max, duree(), definitif=True)
         demande.refresh_from_db()
@@ -444,7 +660,8 @@ def traiter_file(limite: int | None = None, client: ClientIA | None = None) -> i
     erreur ni essai compté. Pendant les heures de travail, après un échec de connexion,
     rien d'autre ne part avant le nouvel essai discret (`ParametresIA.reprise_le`).
     Dès que l'assistant est injoignable, le passage s'arrête (inutile d'attendre le
-    délai pour chacune des suivantes).
+    délai pour chacune des suivantes). Modèle payant sans clé (décision D132,
+    `EtatAssistant.attente`) : rien ne part, les demandes attendent la clé.
     """
     courant = etat()
     dues = demandes_dues()
@@ -453,10 +670,14 @@ def traiter_file(limite: int | None = None, client: ClientIA | None = None) -> i
         if not courant.regle:
             return 0
         dues = dues.filter(competence__in=codes)
+    elif courant.attente:
+        # Décision D132 : modèle payant sans clé (ou pas installé). Rien ne part, pas même
+        # un « Réessayer » : les demandes attendent, sans erreur ni essai compté.
+        return 0
     else:
         p = _parametres()
         volontaires = Q(essai_force=True) | Q(competence__in=codes)
-        if not plage.dans_la_plage(p):
+        if not plage.file_ouverte(p):  # le modèle payant, lui, répond à toute heure (D108)
             if p.injoignable_depuis is not None or p.reprise_le is not None:
                 _oublier_injoignable()
             dues = dues.filter(volontaires)

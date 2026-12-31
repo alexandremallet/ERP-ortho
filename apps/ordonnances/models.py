@@ -45,9 +45,11 @@ DEFAUTS_COURRIER = {
         "À la demande de {etablissement}, je vais réaliser dans les prochains jours les "
         "bilans orthophoniques ci-dessous."
     ),
+    # Décision D114 (22/11/2026) : bilan pas encore fait, on demande aussi « une
+    # ordonnance de régularisation » ; aucune date n'y est imposée (aucune variable).
     "phrase_nouvelle_ordonnance": (
         "Pour qu'ils puissent être pris en charge, pourriez-vous établir pour chaque "
-        "patient concerné une nouvelle ordonnance ?"
+        "patient concerné une ordonnance de régularisation ?"
     ),
     "gabarit_identite": "{patient}, né(e) le {date_naissance}",
     "gabarit_identite_sans_naissance": "{patient}",
@@ -114,6 +116,12 @@ DEFAUTS_COURRIER_DOMICILE = {
 # (migration 0004) ; un texte modifié par l'utilisateur est gardé.
 ANCIENNE_INTRODUCTION_DOMICILE_A_VENIR = (
     "Je dois réaliser {etablissement} les bilans orthophoniques ci-dessous."
+)
+# Ancienne demande par défaut pour un bilan pas encore fait (avant D114) : une base
+# restée sur elle passe à la nouvelle (migration 0005) ; un texte modifié est gardé.
+ANCIENNE_PHRASE_NOUVELLE_ORDONNANCE = (
+    "Pour qu'ils puissent être pris en charge, pourriez-vous établir pour chaque "
+    "patient concerné une nouvelle ordonnance ?"
 )
 
 # Moyens de contact d'un médecin (décision D22) : les quatre valeurs acceptées, dans
@@ -223,7 +231,7 @@ class ParametresOrdonnances(SansSuppression):
     introduction_actes_a_venir = _texte(
         "introduction_actes_a_venir", "introduction, actes à venir ({etablissement})")
     phrase_nouvelle_ordonnance = _texte(
-        "phrase_nouvelle_ordonnance", "demande de nouvelle ordonnance (aucune variable)")
+        "phrase_nouvelle_ordonnance", "demande d'ordonnance, bilans à venir (aucune variable)")
     gabarit_identite = _texte(
         "gabarit_identite", "identité ({patient}, {date_naissance})", 200)
     gabarit_identite_sans_naissance = _texte(
@@ -418,6 +426,14 @@ class Ordonnance(SansSuppression):
     zone_ald = models.CharField(
         "zone ALD", max_length=10, choices=ZoneALD.choices, blank=True, default=ZoneALD.VIDE
     )
+    # Décisions D80 et D135 : l'ordonnance ne porte ni partie ni mention ALD ; la zone a été
+    # choisie dans la fenêtre « ALD / Hors ALD / Inconnu » ou reprise de la fiche du patient.
+    # Elle n'est pas imposée par le papier : quand l'ALD de la fiche change ensuite (réponse
+    # du médecin, fiche modifiée), la zone suit la fiche (``ald_fiche.zones_suivent_fiche``).
+    # Faux pour une zone cochée à la main ou lue sur le papier par l'assistant.
+    zone_ald_suit_fiche = models.BooleanField(
+        "zone ALD reprise de la fiche du patient", default=False, editable=False
+    )
     mention_a_domicile = models.BooleanField("mention « à domicile »", default=False)
     numero_prescription_numerique = models.CharField(
         "numéro de prescription numérique", max_length=64, blank=True
@@ -455,11 +471,24 @@ class Ordonnance(SansSuppression):
         return f"Ordonnance n°{self.pk}"
 
     @property
+    def zone_ald_exigee(self) -> bool:
+        """Décision D102 : la zone ALD n'est exigée que si l'un des actes de l'ordonnance
+        est dans un lieu où l'Assurance Maladie paie ; sans acte, si le lieu de vie du
+        patient n'est pas un établissement qui paie lui-même ses soins."""
+        if self.pk is not None:
+            actes = list(self.actes.select_related("visite__lieu"))
+            if actes:
+                return any(acte.ald_et_prescripteur_exiges for acte in actes)
+        if self.patient_id is None:
+            return True
+        return self.patient.ald_et_prescripteur_exiges
+
+    @property
     def cases_renseignees(self) -> bool:
         return None not in (
             self.signature_presente, self.prescripteur_identifie,
             self.patient_identifie, self.libelle_conforme,
-        ) and bool(self.zone_ald)
+        ) and (bool(self.zone_ald) or not self.zone_ald_exigee)
 
     def non_conformites_enum(self) -> tuple[NonConformite, ...]:
         return tuple(NonConformite(v) for v in self.non_conformites or ())

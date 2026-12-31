@@ -9,9 +9,15 @@
       <form method="get" action="{% url 'ordonnances:nouvelle' %}" class="recherche">
         {% if acte_pk %}<input type="hidden" name="acte" value="{{ acte_pk }}">{% endif %}
         <label class="libelle" for="recherche-patient">Rechercher le patient</label>
+        {% load ajout_rapide %}{# « + » : patient créé puis choisi pour l'ordonnance (D101). #}
+        {% url 'ordonnances:nouvelle' as u_nouvelle %}
+        <div class="avec-ajout-rapide">
         <input type="search" id="recherche-patient" name="q" value="{{ recherche }}" autocomplete="off" autofocus
                hx-get="{% url 'ordonnances:recherche_patients' %}" hx-trigger="input changed delay:300ms, search"
                hx-target="#patients-trouves" hx-swap="outerHTML" {% if acte_pk %}hx-vals='{"acte": "{{ acte_pk }}"}'{% endif %}>
+        {% if acte_pk %}{% with pk_acte=acte_pk|stringformat:"s" %}{% with suite="?patient=__pk__&acte="|add:pk_acte %}{% ajout_rapide "patient" mode="aller" aller=u_nouvelle|add:suite recherche="#recherche-patient" %}{% endwith %}{% endwith %}
+        {% else %}{% ajout_rapide "patient" mode="aller" aller=u_nouvelle|add:"?patient=__pk__" recherche="#recherche-patient" %}{% endif %}
+        </div>
         <noscript><button type="submit" class="bouton">Rechercher</button></noscript>
       </form>
       {% include "ordonnances/_patients_trouves.html" %}
@@ -35,7 +41,8 @@
         <div class="grille-champs">
           <div class="champ">
             <label class="libelle" for="{{ form.prescripteur.id_for_label }}">{{ form.prescripteur.label }}</label>
-            {{ form.prescripteur }}
+            {% load ajout_rapide %}{# « + » : médecin créé puis choisi, sans perdre la saisie (D101). #}
+            <div class="avec-ajout-rapide">{{ form.prescripteur }}{% ajout_rapide "medecin" mode="select" cible="#"|add:form.prescripteur.id_for_label libelle="Ajouter un médecin prescripteur" %}</div>
             <p class="aide">Pré-rempli : prescripteur habituel, sinon médecin traitant.</p>
             {% if form.prescripteur.errors %}<ul class="erreurs">{% for e in form.prescripteur.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
           </div>

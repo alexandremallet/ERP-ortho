@@ -90,9 +90,14 @@ def demandes_recues(context):
     a_trier = boite.nombre_a_trier()
     if not lignes and not a_trier:
         return ""
+    # Décision D110 : les messages à trier un par un (une dizaine), puis « Voir les N autres ».
+    a_trier_liste = boite.messages_a_trier() if a_trier else []
     request = context.get("request")
     return mark_safe(render_to_string("assistant/_demandes_recues.html", {
-        "lignes": lignes, "a_trier": a_trier, "url_boite": reverse("assistant:boite"),
+        "lignes": lignes, "a_trier": a_trier, "a_trier_liste": a_trier_liste,
+        "a_trier_autres": max(0, a_trier - len(a_trier_liste)),
+        "url_boite": reverse("assistant:boite"),
+        "url_a_trier": reverse("assistant:boite") + "?a_trier=1",
         "request_path": getattr(request, "path", "") or "/",
     }))
 

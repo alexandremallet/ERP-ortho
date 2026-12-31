@@ -5,9 +5,13 @@
 - D78 « On garde des logs sans cesse, on les consolide juste tout les 30 jours » : ce que
   l'assistant a lu est rangé dans les archives du journal avant d'être retiré de la base.
 - D74 « l'assistant ne dois pas etre appelé par le user, il est masqué » : les aides « à la
-  demande » sont masquées par défaut.
+  demande » peuvent être masquées (affichées par défaut depuis D122 du 22/11/2026).
+- D121 du 22/11/2026 : une seconde plage, 23 h – 6 h par défaut (tests détaillés dans
+  test_decisions_22_11.py).
 
-Faux modèle seulement (ClientIASimule), heure simulée."""
+Faux modèle seulement (ClientIASimule), heure simulée. Les heures de travail ne
+concernent que le modèle de la maison : depuis la décision D132 du 23/11/2026 (modèle payant
+par défaut), ces tests le choisissent explicitement (`MAISON`)."""
 import html as html_module
 import json
 import logging
@@ -21,7 +25,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.assistant import essais, plage, rendu, services
-from apps.assistant.models import DemandeIA, ParametresIA, Proposition
+from apps.assistant.models import DemandeIA, Fournisseur, ParametresIA, Proposition
 from apps.socle import journaux
 from apps.socle.models import Incident, Journal, Tache
 from connecteurs.ia import IAInjoignable
@@ -29,6 +33,7 @@ from connecteurs.ia import IAInjoignable
 from .conftest import CODE, TEMOIN
 
 pytestmark = pytest.mark.django_db
+MAISON = Fournisseur.MAISON  # D132 : les heures de travail ne valent que pour la maison
 
 
 def local(heure, minute=0, jour=14, mois=11):
@@ -65,25 +70,26 @@ def _page(client, url):
 
 def test_reglages_par_defaut_de_18_h_a_20_h():
     p = ParametresIA.charger()
-    assert (p.heure_debut, p.heure_fin, p.a_toute_heure, p.aides_a_la_demande) == \
-        (18, 20, False, False)
-    assert plage.texte_plage(p) == "de 18 h à 20 h"
+    assert (p.heure_debut, p.heure_fin, p.a_toute_heure) == (18, 20, False)
+    assert (p.heure_debut_2, p.heure_fin_2, p.aides_a_la_demande) == (23, 6, True)  # D121, D122
+    assert plage.texte_plage(p) == "de 18 h à 20 h et de 23 h à 6 h"
 
 
 @pytest.mark.parametrize("heure, minute, dedans", [
-    (17, 59, False), (18, 0, True), (19, 59, True), (20, 0, False), (3, 0, False),
+    (17, 59, False), (18, 0, True), (19, 59, True), (20, 0, False), (3, 0, True),
+    (12, 0, False),
 ])
 def test_dans_la_plage(heure, minute, dedans):
     assert plage.dans_la_plage(ParametresIA.charger(), local(heure, minute)) is dedans
 
 
 def test_plage_qui_passe_minuit_et_a_toute_heure():
-    p = ParametresIA(heure_debut=22, heure_fin=6)
+    p = ParametresIA(fournisseur=MAISON, heure_debut=22, heure_fin=6)
     assert plage.dans_la_plage(p, local(23)) and plage.dans_la_plage(p, local(5, 59))
     assert not plage.dans_la_plage(p, local(6)) and not plage.dans_la_plage(p, local(12))
     assert plage.texte_reprise(p, local(12)) == "L'assistant reprendra à 22 h"
     assert plage.dans_la_plage(ParametresIA(heure_debut=9, heure_fin=9), local(3))
-    toujours = ParametresIA(a_toute_heure=True)
+    toujours = ParametresIA(fournisseur=MAISON, a_toute_heure=True)
     assert plage.dans_la_plage(toujours, local(3)) and plage.texte_reprise(toujours) == ""
     assert plage.texte_plage(toujours) == "à toute heure"
     assert plage.texte_plage(ParametresIA(heure_debut=0, heure_fin=24)) == "à toute heure"
@@ -91,15 +97,19 @@ def test_plage_qui_passe_minuit_et_a_toute_heure():
 
 def test_prochaine_reprise_aujourd_hui_ou_demain():
     p = ParametresIA.charger()
+    p.fournisseur = MAISON
     assert plage.prochaine_reprise(p, local(10)) == local(18)
     assert plage.texte_reprise(p, local(10)) == "L'assistant reprendra à 18 h"
+    assert plage.prochaine_reprise(p, local(21)) == local(23)  # seconde plage (D121)
+    assert plage.texte_reprise(p, local(21)) == "L'assistant reprendra à 23 h"
+    p.heure_debut_2 = None  # une seule plage : demain à 18 h
     assert plage.prochaine_reprise(p, local(21)) == local(18, jour=15)
     assert plage.texte_reprise(p, local(21)) == "L'assistant reprendra demain à 18 h"
     assert plage.prochaine_reprise(p, local(18, 30)) is None
 
 
 def test_hors_plage_aucun_essai_aucune_erreur(horloge, tache, caplog):
-    essais.allumer(a_toute_heure=False)
+    essais.allumer(fournisseur=MAISON, a_toute_heure=False)
     regler(horloge, 10)
     demande = services.demander(CODE, objet=tache, entree={"texte": "x"})
     caplog.set_level(logging.INFO, logger="ortho")
@@ -119,14 +129,14 @@ def test_hors_plage_aucun_essai_aucune_erreur(horloge, tache, caplog):
     regler(horloge, 10)
     assert "en attente. L'assistant reprendra à 18 h." in rendu.phrase_etat(demande)
     regler(horloge, 21)
-    assert "L'assistant reprendra demain à 18 h." in rendu.phrase_etat(demande)
+    assert "L'assistant reprendra à 23 h." in rendu.phrase_etat(demande)
     html = _rendre("{% propositions objet %}", objet=tache)
-    assert "L'assistant reprendra demain à 18 h" in html and "Réessayer maintenant" not in html
+    assert "L'assistant reprendra à 23 h" in html and "Réessayer maintenant" not in html
 
 
 def test_reprise_a_18_h_meme_le_lendemain_sans_peremption(horloge, tache):
     """Une demande restée en attente n'expire pas parce que la plage est fermée."""
-    essais.allumer(a_toute_heure=False, delai_secondes=60)
+    essais.allumer(fournisseur=MAISON, a_toute_heure=False, delai_secondes=60)
     regler(horloge, 21)
     demande = services.demander(CODE, objet=tache, entree={"texte": "x"})
     regler(horloge, 17, 59, jour=15)  # 21 heures plus tard
@@ -143,7 +153,7 @@ def test_reprise_a_18_h_meme_le_lendemain_sans_peremption(horloge, tache):
 
 def test_dans_la_plage_injoignable_signale_une_fois_et_reessaie_discretement(
         horloge, tache, caplog, connecte):
-    essais.allumer(a_toute_heure=False)
+    essais.allumer(fournisseur=MAISON, a_toute_heure=False)
     regler(horloge, 18, 12)
     premiere = services.demander(CODE, objet=tache, entree={"texte": "x"})
     seconde = services.demander(CODE, objet=_tache("Autre"), entree={"texte": "y"})
@@ -180,7 +190,7 @@ def test_dans_la_plage_injoignable_signale_une_fois_et_reessaie_discretement(
 
 
 def test_fin_de_plage_oublie_le_signalement(horloge, tache, connecte):
-    essais.allumer(a_toute_heure=False)
+    essais.allumer(fournisseur=MAISON, a_toute_heure=False)
     regler(horloge, 19, 50)
     services.demander(CODE, objet=tache, entree={"texte": "x"})
     with essais.reponses_simulees({CODE: panne}):
@@ -191,11 +201,11 @@ def test_fin_de_plage_oublie_le_signalement(horloge, tache, connecte):
     p = ParametresIA.charger()
     assert p.injoignable_depuis is None and p.reprise_le is None
     page = _page(connecte, reverse("assistant:ecran"))
-    assert "ne répond pas" not in page and "L'assistant reprendra demain à 18 h" in page
+    assert "ne répond pas" not in page and "L'assistant reprendra à 23 h" in page
 
 
 def test_reessayer_part_a_toute_heure(horloge, tache, utilisateur):
-    essais.allumer(a_toute_heure=False)
+    essais.allumer(fournisseur=MAISON, a_toute_heure=False)
     regler(horloge, 10)
     demande = services.demander(CODE, objet=tache, entree={"texte": "x"})
     autre = services.demander(CODE, objet=_tache("Autre"), entree={"texte": "y"})
@@ -216,7 +226,7 @@ def test_reessayer_part_a_toute_heure(horloge, tache, utilisateur):
 
 
 def test_reessayer_hors_plage_injoignable_ne_signale_rien(horloge, tache, utilisateur):
-    essais.allumer(a_toute_heure=False)
+    essais.allumer(fournisseur=MAISON, a_toute_heure=False)
     regler(horloge, 10)
     services.demander(CODE, objet=tache, entree={"texte": "x"})
     services.demander(CODE, objet=_tache("Autre"), entree={"texte": "y"})
@@ -231,7 +241,7 @@ def test_reessayer_hors_plage_injoignable_ne_signale_rien(horloge, tache, utilis
 
 
 def test_essai_de_connexion_a_toute_heure(horloge, connecte):
-    essais.allumer(a_toute_heure=False)
+    essais.allumer(fournisseur=MAISON, a_toute_heure=False)
     regler(horloge, 10)
     reponse = connecte.post(reverse("assistant:tester"))
     assert reponse.status_code == 200
@@ -240,7 +250,7 @@ def test_essai_de_connexion_a_toute_heure(horloge, connecte):
 
 
 def test_a_verifier_hors_plage(horloge, tache, connecte):
-    essais.allumer(a_toute_heure=False)
+    essais.allumer(fournisseur=MAISON, a_toute_heure=False)
     regler(horloge, 10)
     services.demander(CODE, objet=tache, entree={"texte": "x"})
     html = _page(connecte, reverse("assistant:a_verifier"))
@@ -250,7 +260,7 @@ def test_a_verifier_hors_plage(horloge, tache, connecte):
 
 
 def test_ecran_etat_en_mots_simples(horloge, tache, connecte):
-    essais.allumer(a_toute_heure=False, aides_a_la_demande=False)
+    essais.allumer(fournisseur=MAISON, a_toute_heure=False, aides_a_la_demande=False)
     regler(horloge, 10)
     services.demander(CODE, objet=tache, entree={"texte": "x"})
     page = _page(connecte, reverse("assistant:ecran"))
@@ -376,7 +386,9 @@ def test_balise_aides_a_la_demande():
     p = ParametresIA.charger()
     p.active = True
     p.save()
-    assert _rendre(gabarit) == "NON"  # allumé, réglage par défaut : masquées
+    assert _rendre(gabarit) == "OUI"  # allumé, réglage par défaut : affichées (D122)
+    essais.allumer(aides_a_la_demande=False)
+    assert _rendre(gabarit) == "NON"
     essais.allumer()  # outil de test : aides affichées
     assert _rendre(gabarit) == "OUI"
     essais.allumer(active=False)
@@ -413,7 +425,11 @@ def test_interrupteur_de_l_ecran(connecte):
     assert 'name="aides_a_la_demande"' in page
     assert ("Afficher aussi les aides à la demande (coller un e-mail, photo de l'agenda, "
             "reformuler…)") in page
-    assert "Normalement, vous n'avez rien à demander à l'assistant." in page
+    assert "Décochez la case pour les cacher." in page
+    # Affichées par défaut (D122) ; l'interrupteur les recache, puis les remontre.
+    reponse = connecte.post(reverse("assistant:parametre", args=["aides_a_la_demande"]),
+                            {}, HTTP_HX_REQUEST="true")
+    assert reponse.status_code == 200 and ParametresIA.charger().aides_a_la_demande is False
     reponse = connecte.post(reverse("assistant:parametre", args=["aides_a_la_demande"]),
                             {"aides_a_la_demande": "on"}, HTTP_HX_REQUEST="true")
     assert reponse.status_code == 200 and ParametresIA.charger().aides_a_la_demande is True

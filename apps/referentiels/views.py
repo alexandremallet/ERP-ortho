@@ -10,7 +10,7 @@ from collections.abc import Callable
 from datetime import date
 
 from django.contrib import messages
-from django.core.exceptions import ImproperlyConfigured
+from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Q
@@ -27,15 +27,14 @@ from apps.socle import edition as ed
 from apps.socle.journal import tracer
 from apps.socle.models import Tache
 
-from . import annuaire, coordonnees
+from . import annuaire, coordonnees, creation, telephones
 from . import ia as ia_contact
 from .forms import (CreationContactForm, CreationContactLieForm, CreationContactRattacheForm,
                     CreationLieuForm, CreationNotaireForm, CreationPatientForm, EntiteForm,
-                    LienPatientForm, RattachementForm, champs_a_reposter, doublons_probables,
-                    entite_postee, entites_a_choisir, formulaire_creation_assiste,
-                    question_entite)
-from .models import (ALD, Canal, Contact, ContactLieu, ContactPatient, EntiteFacturation,
-                     Lieu, Patient, RoleContact, TypeContact)
+                    LienPatientForm, RattachementForm, champs_a_reposter, entite_postee,
+                    entites_a_choisir, formulaire_creation_assiste, question_entite)
+from .models import (ALD, Canal, Contact, ContactPatient, EntiteFacturation, Lieu,
+                     NumeroTelephone, Patient, RoleContact, SorteNumero, TypeContact)
 from .normalisation import cle
 
 logger = logging.getLogger("ortho.referentiels")
@@ -182,6 +181,9 @@ def historique_patient(patient: Patient) -> list[tuple[date, str, str]]:
 
 CHAMPS_MEDECIN = ("email", "adresse_apicrypt", "adeli", "rpps", "telephone_secretariat")
 CHAMPS_AUTRE_CONTACT = ("email", "telephone_portable")
+# Le médecin traitant reste signalé : c'est lui qui reçoit le compte rendu (D102 ne vise que
+# l'ALD et le prescripteur).
+CHAMPS_PATIENT_FACULTATIFS_DOTATION = frozenset({"ald", "ald_date", "prescripteur_habituel"})
 
 
 def _config(objet):
@@ -200,6 +202,11 @@ def importants(objet) -> set[str]:
         noms.add("email_facturation")
     elif isinstance(objet, Contact):
         noms.update(CHAMPS_MEDECIN if objet.type == TypeContact.MEDECIN else CHAMPS_AUTRE_CONTACT)
+    elif isinstance(objet, Patient) and not objet.ald_et_prescripteur_exiges:
+        # Décision D102 : le lieu de vie paie lui-même ses soins ; l'ALD et le médecin
+        # (traitant, prescripteur habituel) ne changent rien à la facture : une ALD
+        # « inconnue » ou un médecin manquant n'est plus signalé en gris.
+        noms -= CHAMPS_PATIENT_FACULTATIFS_DOTATION
     return noms
 
 
@@ -270,6 +277,9 @@ def rendre_champ(objet, champ: str, *, form=None, etat: str = "", erreurs=(),
         "hx-swap": "outerHTML",
         "hx-sync": "this:replace",
         "aria-describedby": f"{bloc}-etat",
+        # Même protection que apps/socle/edition.py : un contrôle sans classe pouvait
+        # rester affiché « Enregistrement… » après un échange HTMX (22/11/2026).
+        "class": "controle-champ",
     }
     if erreurs:
         attrs["aria-invalid"] = "true"
@@ -493,29 +503,23 @@ def arbre(request):
 # Création rapide
 # =====================================================================================
 
-def _creation(request, form, *, titre: str, gabarit_aide: str = "", apres=None,
-              fenetre=None, extra=None):
-    """Valide, signale les doublons probables, crée puis ouvre la fiche.
+def _creation(request, form, *, titre: str, gabarit_aide: str = "", fenetre=None, extra=None):
+    """Valide, signale les doublons probables, crée puis ouvre la fiche (mêmes règles que
+    la fenêtre « + » : ``creation.creer_fiche``).
 
-    ``fenetre(form)`` : rend le contexte d'une fenêtre de choix obligatoire à afficher
-    avant de créer (décision D12), ou None pour créer tout de suite.
+    ``fenetre(form, entites)`` : contexte de la fenêtre de choix obligatoire de l'entité à
+    afficher avant de créer (décision D12).
     """
     doublons = []
     contexte_fenetre = None
-    if request.method == "POST" and form.is_valid():
-        doublons = list(doublons_probables(form.instance)[:10])
-        if not doublons or request.POST.get("creer_quand_meme") == "1":
-            contexte_fenetre = fenetre(form) if fenetre else None
-            if contexte_fenetre is None:
-                with transaction.atomic():
-                    objet = form.save()
-                    tracer("creation", objet, utilisateur=request.user,
-                           doublon_signale=bool(doublons))
-                    if apres:
-                        apres(objet, form)
-                messages.success(request,
-                                 "Créé : complétez la fiche, chaque champ s'enregistre seul.")
-                return redirect(url_fiche(objet))
+    if request.method == "POST":
+        resultat = creation.creer_fiche(form, request.POST, request.user)
+        if resultat.cree:
+            messages.success(request, "Créé : complétez la fiche, chaque champ s'enregistre seul.")
+            return redirect(url_fiche(resultat.objet))
+        doublons = resultat.doublons
+        if resultat.entites and fenetre:
+            contexte_fenetre = fenetre(form, resultat.entites)
     return render(request, "referentiels/creation.html", {
         "titre": titre, "form": form, "doublons": doublons, "aide": gabarit_aide,
         "fenetre": contexte_fenetre, **(extra or {}),
@@ -534,27 +538,15 @@ def creer_patient(request):
         initial["lieu_de_vie"] = int(lieu)
     form = CreationPatientForm(request.POST or None, initial=initial)
 
-    def fenetre(form):
+    def fenetre(form, entites):
         """Lieu de vie à plusieurs entités : la création attend le choix (D12)."""
-        lieu_ = form.cleaned_data["lieu_de_vie"]
-        entites = entites_a_choisir(form.instance, lieu_)
-        if not entites:
-            return None
-        entite = entite_postee(request.POST, lieu_)
-        if entite is not None:
-            form.instance.entite_facturation = entite
-            return None
         return fenetre_entite(
-            patient_designation=form.instance.reference, lieu=lieu_, entites=entites,
-            action=request.get_full_path(), champs=champs_a_reposter(request.POST),
+            patient_designation=form.instance.reference, lieu=form.cleaned_data["lieu_de_vie"],
+            entites=entites, action=request.get_full_path(),
+            champs=champs_a_reposter(request.POST),
             annuler_fermer=True, annuler_libelle="Revenir au formulaire sans créer")
 
-    def apres(objet, form):
-        if objet.entite_facturation_id is not None:
-            tracer("patient_entite", objet, utilisateur=request.user,
-                   entite=objet.entite_facturation_id)
-
-    return _creation(request, form, titre="Nouveau patient", fenetre=fenetre, apres=apres)
+    return _creation(request, form, titre="Nouveau patient", fenetre=fenetre)
 
 
 def creer_contact(request):
@@ -675,7 +667,106 @@ def contact_texte(request, pk: int):
 def _contexte_champs_contact(objet: Contact) -> dict:
     from apps.assistant import services as assistant
 
-    return {"contact": objet, "assistant_actif": assistant.actif()}
+    return {"contact": objet, "assistant_actif": assistant.actif(),
+            **contexte_numeros(objet)}
+
+
+# =====================================================================================
+# Autres numéros de téléphone d'une fiche (décision D124)
+# =====================================================================================
+
+MODELES_NUMEROS = {"contact": Contact, "lieu": Lieu}
+
+
+def id_numeros(fiche) -> str:
+    return f"numeros-{'lieu' if isinstance(fiche, Lieu) else 'contact'}-{fiche.pk}"
+
+
+def contexte_numeros(fiche, *, message: str = "", erreur: str = "", retire=None,
+                     saisie: dict | None = None) -> dict:
+    """Bloc « Autres numéros » d'une fiche : liste (bouton « Appeler » et « Retirer » par
+    numéro), ajout en un geste, numéros lus dans un e-mail à accepter."""
+    modele = "lieu" if isinstance(fiche, Lieu) else "contact"
+    return {"numeros": {
+        "fiche": fiche, "modele": modele, "id": id_numeros(fiche),
+        "autres": list(telephones.autres_actifs(fiche)),
+        "modifiable": not fiche.est_archive,
+        "sortes": SorteNumero.choices,
+        "code_proposition": telephones.CODE,
+        # Le bloc d'un lieu se recharge seul après une proposition acceptée ; sur la fiche
+        # d'un contact, c'est la zone des champs qui l'englobe qui se recharge.
+        "recharger": modele == "lieu",
+        "message": message, "erreur": erreur, "retire": retire,
+        "saisie": saisie or {},
+    }}
+
+
+def _rendre_numeros(request, fiche, *, status: int = 200, **extra):
+    if request.headers.get("HX-Request"):
+        return render(request, "referentiels/_numeros.html", contexte_numeros(fiche, **extra),
+                      status=status)
+    if extra.get("erreur"):
+        messages.error(request, extra["erreur"])
+    elif extra.get("message"):
+        messages.success(request, extra["message"])
+    return redirect(url_fiche(fiche) + f"#{id_numeros(fiche)}")
+
+
+def _fiche_numeros(modele: str, pk: int):
+    classe = MODELES_NUMEROS.get(modele)
+    if classe is None:
+        raise Http404("Type de fiche inconnu.")
+    return get_object_or_404(classe, pk=pk)
+
+
+@require_GET
+def numeros(request, modele: str, pk: int):
+    fiche = _fiche_numeros(modele, pk)
+    return render(request, "referentiels/_numeros.html", contexte_numeros(fiche))
+
+
+@require_POST
+def numero_ajouter(request, modele: str, pk: int):
+    """Ajoute un numéro aux « Autres numéros » de la fiche, sans la quitter."""
+    fiche = _fiche_numeros(modele, pk)
+    saisie = {"numero": request.POST.get("numero", "")[:40],
+              "sorte": request.POST.get("sorte", ""),
+              "note": request.POST.get("note", "")[:telephones.NOTE_MAX]}
+    try:
+        ajout = telephones.ajouter(fiche, saisie["numero"], sorte=saisie["sorte"],
+                                   note=saisie["note"], regle=telephones.AUTRES,
+                                   utilisateur=request.user, source="fiche")
+    except ValidationError as erreur:
+        return _rendre_numeros(request, fiche, status=422, erreur=" ".join(erreur.messages),
+                               saisie=saisie)
+    return _rendre_numeros(request, fiche, message=f"Numéro {ajout.numero} ajouté.")
+
+
+def _autre_numero(pk: int):
+    autre = get_object_or_404(NumeroTelephone, pk=pk)
+    return autre, autre.fiche
+
+
+@require_POST
+def numero_retirer(request, pk: int):
+    """Retire un numéro : archivé (gardé en base avec sa date), « Remettre » possible."""
+    autre, fiche = _autre_numero(pk)
+    try:
+        telephones.retirer(autre, request.user)
+    except ValidationError as erreur:
+        return _rendre_numeros(request, fiche, status=422, erreur=" ".join(erreur.messages))
+    return _rendre_numeros(request, fiche, message=f"Numéro {autre.numero} retiré de la fiche.",
+                           retire=autre)
+
+
+@require_POST
+def numero_remettre(request, pk: int):
+    autre, fiche = _autre_numero(pk)
+    try:
+        telephones.remettre(autre, request.user)
+    except ValidationError as erreur:
+        return _rendre_numeros(request, fiche, status=422, erreur=" ".join(erreur.messages))
+    return _rendre_numeros(request, fiche, message=f"Numéro {autre.numero} remis sur la fiche.")
 
 
 @require_GET
@@ -753,6 +844,7 @@ def _contexte_lieu(lieu: Lieu, **extra) -> dict:
         "form_rattache": extra.pop("form_rattache", None) or CreationContactRattacheForm(
             auto_id="nouveau-contact-%s"),
         "dossier_lieu": lieu,
+        **contexte_numeros(lieu),
         **extra,
     }
 
@@ -781,10 +873,8 @@ def ajouter_entite(request, pk: int):
 
 
 def _rattacher(request, lieu_: Lieu, contact: Contact, fonction: str) -> None:
-    lien, cree = ContactLieu.objects.get_or_create(contact=contact, lieu=lieu_,
-                                                   defaults={"fonction": fonction})
+    _lien, cree = creation.rattacher_contact_lieu(lieu_, contact, fonction, request.user)
     if cree:
-        tracer("rattachement", lieu_, utilisateur=request.user, contact_id=contact.pk)
         messages.success(request, f"{contact} est rattaché(e) à ce lieu.")
     else:
         messages.info(request, f"{contact} était déjà rattaché(e) à ce lieu.")
@@ -807,14 +897,13 @@ def creer_contact_rattache(request, pk: int):
     if _refuser_si_archive(request, objet):
         return redirect(url_fiche(objet))
     form = CreationContactRattacheForm(request.POST, auto_id="nouveau-contact-%s")
+    resultat = creation.creer_fiche(
+        form, request.POST, request.user,
+        apres=lambda contact: _rattacher(request, objet, contact, form.cleaned_data["fonction"]))
+    if resultat.cree:
+        return redirect(url_fiche(objet) + "#contacts")
     if form.is_valid():
-        doublons = list(doublons_probables(form.instance)[:10])
-        if not doublons or request.POST.get("creer_quand_meme") == "1":
-            with transaction.atomic():
-                contact = form.save()
-                tracer("creation", contact, utilisateur=request.user, doublon_signale=bool(doublons))
-                _rattacher(request, objet, contact, form.cleaned_data["fonction"])
-            return redirect(url_fiche(objet) + "#contacts")
+        doublons = resultat.doublons
         return render(request, "referentiels/creation.html", {
             "titre": f"Nouveau contact pour {objet}", "form": form, "doublons": doublons,
             "action": reverse("referentiels:creer_contact_rattache", args=[objet.pk]),
@@ -878,15 +967,13 @@ def creer_notaire(request, pk: int):
         messages.error(request, "Le notaire se renseigne seulement pour un patient décédé.")
         return redirect(url_fiche(objet))
     form = CreationNotaireForm(request.POST, auto_id="nouveau-notaire-%s")
+    resultat = creation.creer_fiche(
+        form, request.POST, request.user,
+        apres=lambda contact: _lier(request, objet, contact, RoleContact.NOTAIRE))
+    if resultat.cree:
+        return redirect(retour)
     if form.is_valid():
-        doublons = list(doublons_probables(form.instance)[:10])
-        if not doublons or request.POST.get("creer_quand_meme") == "1":
-            with transaction.atomic():
-                contact = form.save()
-                tracer("creation", contact, utilisateur=request.user,
-                       doublon_signale=bool(doublons))
-                _lier(request, objet, contact, RoleContact.NOTAIRE)
-            return redirect(retour)
+        doublons = resultat.doublons
         return render(request, "referentiels/creation.html", {
             "titre": "Nouveau notaire (succession)", "form": form, "doublons": doublons,
             "action": reverse("referentiels:creer_notaire", args=[objet.pk]),
@@ -932,22 +1019,12 @@ def exporter_patient(request, pk: int):
 
 
 def _lier(request, patient_: Patient, contact: Contact, role: str) -> ContactPatient:
-    lien = ContactPatient.objects.filter(patient=patient_, contact=contact, role=role).first()
-    if lien is not None and lien.archive_le is None:
+    # DÉCISION PROVISOIRE (dans creation.lier_contact_patient) : le premier payeur ajouté
+    # devient le payeur par défaut.
+    lien, deja = creation.lier_contact_patient(patient_, contact, role, request.user)
+    if deja:
         messages.info(request, f"{contact} a déjà ce rôle auprès du patient.")
         return lien
-    with transaction.atomic():
-        sans_payeur = not patient_.liens_contacts.filter(
-            payeur_par_defaut=True, archive_le__isnull=True).exists()
-        if lien is not None:  # lien retiré puis rétabli : l'unicité (patient, contact, rôle)
-            lien.archive_le = None
-            lien.save(update_fields=["archive_le"])
-        else:
-            lien = ContactPatient.objects.create(patient=patient_, contact=contact, role=role)
-        tracer("lien_contact", patient_, utilisateur=request.user, lien_id=lien.pk, role=role)
-        if role == RoleContact.PAYEUR and sans_payeur:
-            # DÉCISION PROVISOIRE : le premier payeur ajouté devient le payeur par défaut.
-            lien.definir_payeur_par_defaut()
     messages.success(request, f"{contact} est lié(e) au patient ({lien.get_role_display()}).")
     return lien
 
@@ -970,14 +1047,13 @@ def creer_contact_lie(request, pk: int):
     if _refuser_si_archive(request, objet):
         return redirect(url_fiche(objet))
     form = CreationContactLieForm(request.POST, auto_id="nouveau-contact-%s")
+    resultat = creation.creer_fiche(
+        form, request.POST, request.user,
+        apres=lambda contact: _lier(request, objet, contact, form.cleaned_data["role"]))
+    if resultat.cree:
+        return redirect(url_fiche(objet) + "#contacts")
     if form.is_valid():
-        doublons = list(doublons_probables(form.instance)[:10])
-        if not doublons or request.POST.get("creer_quand_meme") == "1":
-            with transaction.atomic():
-                contact = form.save()
-                tracer("creation", contact, utilisateur=request.user, doublon_signale=bool(doublons))
-                _lier(request, objet, contact, form.cleaned_data["role"])
-            return redirect(url_fiche(objet) + "#contacts")
+        doublons = resultat.doublons
         return render(request, "referentiels/creation.html", {
             "titre": "Nouveau contact du patient", "form": form, "doublons": doublons,
             "action": reverse("referentiels:creer_contact_lie", args=[objet.pk]),

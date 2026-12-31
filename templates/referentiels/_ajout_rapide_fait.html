@@ -1,0 +1,10 @@
+{% comment %}Fiche créée (ou existante choisie) dans la fenêtre « + » : static/js/ajout_rapide.js
+   lit ces attributs, ferme la fenêtre et choisit la fiche sur l'écran d'origine.{% endcomment %}
+<div class="ajout-rapide-contenu" data-ajout-rapide-resultat
+     data-pk="{{ pk }}"{% if objet.lieu_de_vie_id %} data-lieu="{{ objet.lieu_de_vie_id }}"{% endif %} data-libelle="{{ libelle }}" data-detail="{{ detail }}" data-message="{{ message }}">
+  <h2 id="ajout-rapide-titre">{{ message }}</h2>
+  <p>{{ libelle }}{% if detail %} <span class="discret">· {{ detail }}</span>{% endif %}</p>
+  <div class="ajout-rapide-actions">
+    <button type="button" class="bouton" data-ajout-rapide-fermer>Fermer</button>
+  </div>
+</div>

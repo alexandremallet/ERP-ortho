@@ -7,280 +7,191 @@ pas claire, écris simplement `RÉPONSE : je ne comprends pas` et je la reformul
 **Ce que tu n'as pas besoin de faire.** Répondre à tout. Chaque question indique ce que
 l'application fait « en attendant » : rien n'est bloqué par une question sans réponse.
 
-Tes réponses du 13, du 14 et du 15/11 sont rangées en bas, dans « Traitées », avec ce que
-j'en ai fait. Les fichiers d'origine avec tes réponses sont gardés dans `docs/archives/`.
+Tes réponses du 13, du 14, du 15, du 22 et du 23/11 sont rangées en bas, dans « Traitées », avec
+ce que j'en ai fait. Les fichiers d'origine avec tes réponses sont gardés dans `docs/archives/`.
 
 ---
 
 ## Questions en attente
 
-Les quatre premières décident de ce que l'assistant « masqué » pourra vraiment faire.
+### 50 — L'essai sur de vraies ordonnances est fait : à toi de relire
 
-### 26 — Le dossier `templates/IMPORTS` est vide
+Tu as écrit « regarde n'importe quel dossier, vas-y ». J'ai donc lancé moi-même la commande
+sur tout le dossier `Patients`, **sans regarder dedans** : je n'ai vu que des nombres. Rien
+n'a été modifié dans le dossier.
 
-Tu m'as écrit d'aller voir les documents dans `templates\IMPORTS` pour reprendre leur mise en
-forme. Le dossier existe, mais il est **vide**, sur ce poste comme sur Google Drive (regardé
-le 15/11 à 15 h). Les fichiers n'ont sans doute pas fini d'être copiés.
+**Ce que disent les nombres**
 
-- **a.** Je les remets dedans : préviens-moi quand c'est fait.
-- **b.** Ils sont ailleurs : dis-moi où.
+- Le dossier contient 2 162 fichiers : 245 photos, 919 PDF, et 343 fichiers que le logiciel
+  n'a pas pu ouvrir (sans doute des raccourcis Google Docs, qui ne sont pas de vrais
+  fichiers).
+- Dix photos (les dix premières par ordre alphabétique) sont parties au modèle payant. Les
+  dix ont été lues, sans erreur, en 10 secondes en moyenne.
+- Sur ces dix : date de l'ordonnance trouvée 8 fois, nom du médecin 9 fois, nom du patient
+  8 fois, prénom du patient 6 fois, texte de la prescription 8 fois, signature vue 9 fois.
+  Le modèle a jugé 3 photos « peu lisibles ».
+- **La date de naissance du patient n'a été trouvée sur aucune des dix.** Soit elle n'est
+  pas écrite sur ces ordonnances, soit le modèle ne la voit pas : toi seul peux le dire.
 
-**En attendant :** le compte rendu garde la mise en page du modèle Word du 13/11. Je n'ai
-proposé aucune amélioration de mise en forme, faute de documents à regarder.
+**Ce que je ne sais pas** : si ce qui a été lu est *juste*. Je ne sais même pas si ces dix
+photos sont bien des ordonnances. C'est le fichier ci-dessous qui le montre.
 
-RÉPONSE :
+**Ce que j'attends de toi.** Ouvre `C:\EssaisAssistant\essai-ordonnances-20261123-205740.html`
+(double-clic). Pour chaque photo, tu vois l'image et, à côté, ce que le modèle a lu.
+Dis-moi ensuite, sans me donner de nom :
 
-### 27 — Transcrire un message vocal : ton Gemma n'écoute pas
+1. Ces dix photos sont-elles bien des ordonnances ?
+2. Qu'est-ce qui est faux le plus souvent (la date ? le médecin ? l'écriture à la main ?) ?
+3. La date de naissance est-elle écrite sur ces ordonnances ?
 
-J'ai essayé avec un faux message (une voix de synthèse) : ton modèle Gemma refuse le son. Il
-lit du texte et des images, pas de l'audio. Il faut donc un autre outil pour passer du MP3 au
-texte. Tout le reste de la chaîne est construit : boîte mail relevée, demandes créées, fiche
-de l'EHPAD, tâches.
+**Ce fichier contient de vraies données de santé : supprime-le après relecture.**
 
-- **a.** Un programme de transcription gratuit (« Whisper »), installé sur l'ordinateur de
-  l'assistant. Rien ne sort de la maison. Il faut télécharger une fois un fichier d'environ
-  500 Mo ; je te guide.
-- **b.** Un service payant en ligne. Simple, mais le son du message (avec les noms des
-  patients) sort de la maison.
-- **c.** Pas de transcription : une tâche « Écouter le message vocal », avec le lecteur dans
-  la page et une case pour taper ce qui est dit. Le logiciel fait ensuite le reste.
+Si tu préfères que je regarde moi-même les photos et les résultats pour juger, écris-le en
+toutes lettres (« tu peux ouvrir le fichier de résultats »). Je ne le fais pas sans cela :
+c'est une exception à la règle du projet « aucune donnée réelle sous les yeux de l'assistant
+de développement ».
 
-**Ma recommandation : a.** **En attendant :** c (cela marche déjà).
+RÉPONSE (24/11 21h23) : j'ai rempli une partie du fichier certain vignette ne s'affichaient pas
+tu peux repasser aussi tu peux ouvrir le fichier de résultats en plus
 
-RÉPONSE :
+### 51 — Modèle payant pour tout : c'est réglé ; il reste la clé à coller sur la Surface
 
-### 28 — Le modèle payant (« genre Haiku ») : une décision à prendre à deux
+Tu as répondu « b ». Après la prochaine mise à jour, la Surface passera d'elle-même sur le
+modèle payant. Mais elle n'a pas encore de clé : tant que la clé n'est pas collée,
+l'assistant ne lit rien et l'accueil affiche « Pour que l'assistant travaille, collez la clé
+dans Plus → Assistant ».
 
-Tu as écrit : « si le modèle est lent on passe sur un modèle payant ». Je ne l'ai **pas**
-branché cette nuit, pour trois raisons : je n'ai pas le droit de faire un appel payant la
-nuit, le système m'a refusé l'installation de la bibliothèque nécessaire, et surtout cela
-change une règle de ton document de départ.
+**À faire une fois, sur la Surface :** Plus → Assistant → coller la clé → Enregistrer.
 
-**Ce que cela apporterait.** Une ordonnance lue en quelques secondes au lieu de 3 minutes, à
-toute heure, y compris sur place avec la tablette en 5G (ton Gemma, lui, ne répond que de
-18 h à 20 h, à la maison). Coût : moins d'un centime par ordonnance.
+- **a.** Je colle la clé d'essai (celle de `anthropic-tests.key`) pour commencer.
+- **b.** Je crée une clé réservée à ce logiciel sur le site d'Anthropic et je colle celle-là.
 
-**Ce que cela change.** Les photos d'ordonnances, les e-mails et les messages vocaux
-(noms, dates de naissance, motifs médicaux) partiraient sur les serveurs d'une entreprise,
-hors de France. Ton document de départ dit que les données de santé ne quittent pas le
-poste. C'est le secret professionnel de ta femme qui est en jeu : c'est à elle de dire oui.
+**Ma recommandation : b**, dès que tu passes aux vraies données : une clé à part permet de
+voir ce que coûte ce logiciel seul et de la couper sans gêner ton autre projet.
 
-- **a.** On reste sur Gemma seul. Ce qui est scanné dans la journée est lu le soir, entre
-  18 h et 20 h.
-- **b.** On passe au modèle payant pour tout. Il me faudra : une clé (tu la crées, elle est
-  rangée dans le coffre de Windows), l'autorisation d'installer une bibliothèque, et un
-  essai à quelques centimes fait ensemble.
-- **c.** Le modèle payant seulement pour ce qui ne contient aucun nom (reformuler un message
-  type, trouver un écran). Peu utile.
+Un rappel, une seule fois : avec ce réglage, ce que l'assistant lit (ordonnances, e-mails,
+relevés) part chez Anthropic. Le document de départ demandait « un contrat adapté aux données
+de santé » pour ce cas ; c'est à toi et à ta femme de voir si celui d'Anthropic vous convient.
 
-**Ma recommandation : a pour commencer**, le temps de voir si la lecture du soir suffit.
-**En attendant :** a.
+RÉPONSE (24/11 21h23) : a. our l'instant
 
-RÉPONSE :
+### 52 — Le compte rendu sur deux pages (pour votre femme)
 
-### 11 — Gmail : le même réglage sert maintenant à lire la boîte
+C'est fait : mêmes tailles que ton modèle (texte en 10 points), une case par ligne, deux
+pages. Regarde `sorties\reponses-2311-soir\crbo-typique.pdf` et `crbo-tres-rempli.pdf`.
 
-La relève de la boîte mail toutes les 2 heures est prête, mais elle tourne sur une boîte
-**simulée** : pour lire la vraie boîte, il faut le même réglage Gmail que pour envoyer (le
-« mot de passe d'application », question 11 que tu avais mise en suspens), plus une case à
-cocher dans Gmail (« activer IMAP »). Le logiciel ne fait que lire : il ne marque rien comme
-lu, ne déplace rien, ne supprime rien.
+Si un bilan très rempli dépasse deux pages, le texte est réduit juste ce qu'il faut, jamais
+en dessous de 8 points. S'il dépasse encore, le logiciel demande de raccourcir un commentaire.
 
-- **a.** On le fait ensemble maintenant : je te guide pas à pas (10 minutes).
-- **b.** Plus tard.
-
-**En attendant :** aucun e-mail réel n'est lu ni envoyé. On peut toujours coller un e-mail à
-la main (Plus → Assistant → « Afficher aussi les aides à la demande »).
-
-RÉPONSE :
-
-### 29 — Le « lien » pour que l'EHPAD dépose l'ordonnance
-
-Le logiciel tourne sur la Surface, pas sur Internet : un lien envoyé à l'EHPAD ne peut pas
-mener jusqu'à lui.
-
-- **a.** L'EHPAD **répond à l'e-mail** en joignant l'ordonnance (photo ou PDF). Le logiciel
-  relève la boîte, range l'ordonnance et la lit. *(C'est ce que dit l'e-mail aujourd'hui.)*
-- **b.** Un lien vers un dossier Google Drive où l'EHPAD dépose le fichier. Les ordonnances
-  passent alors par Google, et il faut encore les faire entrer dans le logiciel.
-
-**Ma recommandation : a.** **En attendant :** a.
-
-RÉPONSE :
-
-### 30 — Le notaire : deux précisions
-
-- **30.1 Le rythme « rapide ».** J'ai mis : première relance 10 jours après la déclaration,
-  puis 20 jours, 30 jours, lettre recommandée à 40 jours, puis un rappel tous les 30 jours.
-  **a.** D'accord. **b.** Autre rythme : lequel ? (Il se règle aussi dans **Réglages
-  relances**.)
-- **30.2 Quand le notaire a répondu.** Le courrier postal n'est plus proposé. Mais les
-  relances, elles, continuent tant que les factures ne sont pas payées. **a.** D'accord.
-  **b.** Non : sa réponse arrête aussi les relances.
+- **52.1** **a.** Ces deux pages conviennent. **b.** Voici ce qui ne va pas : …
+- **52.2** Le logiciel exige maintenant « dysphagie » ou « presbyphagie » avant de terminer
+  le compte rendu. **Exemple :** ta femme fait un bilan et conclut que M. EXEMPLE avale
+  normalement. Aujourd'hui, elle ne peut pas terminer ce compte rendu : aucune des deux cases
+  ne convient. Faut-il une troisième case ?
+  **a.** Non, ce cas n'arrive pas. **b.** Oui : ajoute « Pas de trouble de la déglutition ».
 
 **En attendant :** a et a.
 
 RÉPONSE :
 
-### 31 — ALD choisie à la main sur une ordonnance
+### 53 — L'ordonnance photographiée sans faire le bilan (ancienne 38.2, avec un exemple)
 
-Quand ni l'ordonnance ni la fiche du patient ne disent rien, le logiciel te demande :
-« ALD », « Hors ALD » ou « Inconnu ».
+**Exemple.** Mardi, EHPAD Les Tilleuls, 3 bilans prévus. Le logiciel a préparé 3 cartes
+« bilan vide », sans nom. Sur place, depuis l'une de ces cartes, ta femme photographie une
+ordonnance. Puis, pour une raison ou une autre (le patient dort, on l'appelle ailleurs),
+elle **ne remplit pas** le bilan dans le logiciel. Le soir, l'assistant lit la photo et
+reconnaît M. EXEMPLE.
 
-**Exemple.** Tu touches « ALD » pour l'ordonnance de Mme EXEMPLE. Sa fiche, elle, dit
-toujours « ALD : inconnue » : le courrier au médecin lui pose donc quand même la question.
+Que doit dire le logiciel pour M. EXEMPLE ?
 
-- **a.** Garde ainsi : l'ordonnance et la fiche du patient sont deux choses différentes.
-- **b.** Quand je choisis « ALD » ou « Hors ALD », écris-le aussi sur la fiche du patient :
-  plus de question au médecin.
+- **a.** « Bilan fait mardi » : l'acte est compté et part vers la facturation. Si le bilan
+  n'a pas eu lieu, il faut penser à l'annuler d'un toucher. (C'est ce qu'il fait aujourd'hui.)
+- **b.** « Ordonnance reçue, bilan à faire » : rien n'est compté ni facturé tant que le
+  compte rendu n'a pas été commencé dans le logiciel.
 
-**En attendant :** a.
-
-RÉPONSE :
-
-### 32 — Courrier au médecin quand le bilan n'est pas encore fait : un mot
-
-J'ai repris ta phrase : « Je vais réaliser à domicile dans les prochains jours les bilans
-orthophoniques ci-dessous. » Je l'ai mise aussi dans le courrier pour un EHPAD (« À la
-demande de…, je vais réaliser dans les prochains jours… »).
-
-Pour la demande qui suit, j'ai gardé « pourriez-vous établir **une nouvelle ordonnance** »
-plutôt que « une ordonnance de régularisation » : ce mot se dit d'un bilan déjà fait.
-
-- **a.** Garde « une nouvelle ordonnance ».
-- **b.** Mets « une ordonnance de régularisation », comme je l'ai écrit.
-
-**En attendant :** a. (Le texte se modifie dans **Ordonnances → Paramètres**.)
+**Ma recommandation : b**, puisque tu m'écris que « le bilan s'effectue toujours sur le
+logiciel » : un bilan pas rempli est un bilan pas fait. **En attendant : a.**
 
 RÉPONSE :
 
-### 33 — Le déplacement : un cas à confirmer (pour votre femme)
+### 54 — Deux choses que j'ai décidées seul (ancienne 48, plus simplement)
 
-Ta règle est en place : en EHPAD hors dotation globale, quand aucune ordonnance ne dit « à
-domicile », on demande la mention pour **un** patient ; son bilan attend le retour de
-l'ordonnance et porte les kilomètres ; les autres sont facturés tout de suite.
+Tu n'as **rien à faire** si elles te conviennent : écris « ok ». Sinon écris le numéro qui
+ne va pas.
 
-**Cas.** Une visite à domicile chez un couple : deux bilans, aucune ordonnance ne dit « à
-domicile ».
-
-- **a.** On demande la mention pour un seul des deux (il n'y a qu'un déplacement).
-  *(Aujourd'hui.)*
-- **b.** On la demande pour les deux.
-
-**En attendant :** a.
+1. **Un message vocal arrive.** Exemple : Mme EXEMPLE, infirmière de l'EHPAD Les Tilleuls,
+   laisse un message depuis le 04 00 00 00 00. Le logiciel ajoute ce numéro à la fiche de
+   l'EHPAD **et** à la fiche de Mme EXEMPLE, sans te demander.
+2. **Un numéro est écrit dans un e-mail.** Exemple : M. EXEMPLE signe son e-mail avec son
+   06. Le logiciel te demande une fois « Ajouter ce numéro à la fiche de M. EXEMPLE ? ».
+   Rien n'est écrit si tu réponds non.
 
 RÉPONSE :
 
-### 34 — Le mot de passe de la sauvegarde
+### 55 — Le brief pour chercher le meilleur modèle : il me manque deux renseignements
 
-La sauvegarde est maintenant un fichier ZIP chiffré : il s'ouvre avec 7-Zip (gratuit) sur
-n'importe quel ordinateur, avec ton mot de passe. Deux choses à savoir :
+Le texte à donner à l'outil de recherche est prêt : `docs\BRIEF_RECHERCHE_MODELE_IA.md`.
+Il contient deux trous que je ne peux pas remplir à ta place.
 
-- Dans ce format, **seule la longueur du mot de passe protège**. Sur Google Drive, quelqu'un
-  qui obtiendrait le fichier pourrait essayer des millions de mots de passe par seconde.
-  Prends cinq ou six mots au hasard, ou 20 caractères.
-- Pas de lettre accentuée dans le mot de passe : 7-Zip les relit mal.
+1. **L'ordinateur de la maison qui fait tourner Gemma** : sa carte graphique et sa mémoire.
+   Exemple de réponse : « carte RTX 4070 12 Go, 32 Go de mémoire ».
+2. **Les quantités par semaine**, à peu près. Exemple de réponse : « 15 ordonnances,
+   40 e-mails, 10 bilans, 1 relevé de banque ».
 
-Le logiciel exige 12 caractères au moins. **a.** Garde 12. **b.** Passe à 16.
-
-**Ma recommandation : b.** **En attendant :** a.
-
-RÉPONSE :
-
-### 35 — Le bloc « Envoyer le compte rendu » sous le bilan (pour votre femme)
-
-- **35.1** Une case est grisée ; elle touche « + Ajouter » et saisit l'e-mail du médecin.
-  La case devient disponible. **a.** Elle reste à cocher à la main (aujourd'hui).
-  **b.** Elle se coche toute seule.
-- **35.2** Cocher l'IDEC écrit aussi sur le compte rendu « copie remise à l'équipe
-  soignante ». **a.** D'accord. **b.** Non, ce sont deux choses séparées.
-- **35.3** La date du bilan est celle de l'acte ; pour la changer, un lien mène à l'acte.
-  **a.** D'accord. **b.** Je veux la changer directement sur le compte rendu.
-
-**En attendant :** a partout.
+Écris-les ici, je complète le brief. Si cette recherche ne t'intéresse plus maintenant que
+le modèle payant fait tout, écris « plus besoin ».
 
 RÉPONSE :
 
-### 36 — La boîte mail : trois détails
+### 56 — Trois petits choix faits en appliquant tes réponses (« ok », ou le numéro à changer)
 
-- **36.1** Un message vocal vient d'un EHPAD déjà connu, dont la fiche n'a pas de
-  téléphone. **a.** Le numéro de l'appelant est seulement noté sur la demande (aujourd'hui).
-  **b.** Il est recopié sur la fiche de l'EHPAD.
-- **36.2** Les e-mails que le logiciel ne sait pas classer (ni demande, ni ordonnance, ni
-  notaire) : l'accueil affiche seulement « 3 messages à trier ». **a.** D'accord.
-  **b.** Je veux les voir un par un sur l'accueil.
-- **36.3** Un e-mail d'un inconnu, sans pièce jointe, n'est lu par l'assistant que s'il
-  contient un mot comme « bilan », « orthophonie », « déglutition », « ordonnance ».
-  **a.** D'accord. **b.** Lis tout.
-
-**En attendant :** a partout.
-
-RÉPONSE :
-
-### 37 — Le journal des problèmes
-
-Le logiciel garde maintenant ses journaux sans limite, les regroupe tous les 30 jours, et
-l'écran **Plus → Journal** permet de créer un « rapport de problème » (un fichier sans aucun
-nom de patient, fait pour m'être transmis).
-
-- **37.1** Quand un problème est enregistré, faut-il le signaler sur l'accueil (« 2
-  problèmes à voir ») ? **a.** Oui. **b.** Non, l'écran Journal suffit (aujourd'hui).
-
-**En attendant :** b.
-
-RÉPONSE :
-
-### 38 — Le jour de la visite (pour votre femme)
-
-Le jour J, l'accueil affiche « Aujourd'hui : EHPAD X, 3 bilans ». Dans « Ma journée », chaque
-bilan a sa carte ; il n'y a plus de bouton « Bilan fait » : le bilan est fait quand il est
-rempli.
-
-- **38.1** Quand on ajoute un bilan, on choisit son type (déglutition…). Faut-il choisir
-  aussi « premier bilan » ou « renouvellement » ? **a.** Non : « premier bilan » d'office,
-  on corrige sur l'acte si besoin (aujourd'hui). **b.** Oui, à chaque fois.
-- **38.2** Elle scanne l'ordonnance d'un « bilan vide » sur place, et l'assistant reconnaît
-  le patient le soir. Le bilan est alors noté « fait » à la date de la visite ; si le
-  patient était absent, on l'annule d'un toucher. **a.** D'accord. **b.** Non : rien n'est
-  noté « fait » tant qu'elle n'a pas ouvert le bilan elle-même.
-- **38.3** La carte Vitale se note avant le bilan. L'attestation de droits (le papier, quand
-  il n'y a pas la carte) ne se note qu'une fois le bilan commencé. **a.** D'accord.
-  **b.** Je veux la noter avant, elle aussi.
-
-**En attendant :** a partout.
-
-RÉPONSE :
-
-### 39 — L'assistant : ses heures et ses aides
-
-- **39.1** Ses heures se règlent à l'heure pleine (18 h, 20 h). **a.** D'accord.
-  **b.** Je veux régler à la demi-heure.
-- **39.2** Les aides que l'on déclenche soi-même (coller un e-mail, photo de l'agenda,
-  reformuler un message, dicter des notes) sont masquées, comme tu l'as demandé. Un
-  interrupteur dans **Plus → Assistant** les fait réapparaître. Tant que Gmail n'est pas
-  branché, coller un e-mail est le seul moyen de faire lire un vrai e-mail.
-  **a.** Laisse-les masquées. **b.** Affiche-les en attendant Gmail.
-- **39.3 Une proposition.** Au relevé bancaire, les virements que les règles ne
-  reconnaissent pas pourraient partir tout seuls chez l'assistant (aujourd'hui il faut un
-  bouton, maintenant masqué). **a.** Oui, fais-le. **b.** Non.
-
-**En attendant :** a, a, b.
+1. **ALD synchronisée.** Tu touches « ALD » sur une ordonnance : la fiche du patient passe à
+   « ALD : oui » et le médecin n'est plus interrogé. Mais si la fiche disait déjà le
+   **contraire** (« ALD : non »), le logiciel te demande avant d'écraser : « Mettre la fiche
+   à jour ? Oui / Non, poser la question au médecin ».
+2. **Premier bilan ou renouvellement.** Le choix est demandé chaque fois que quelqu'un ajoute
+   un bilan à la main. Les bilans que le logiciel prépare tout seul (à partir d'une demande
+   reçue, ou d'une ordonnance lue par l'assistant) sont « premier bilan » d'office ; deux
+   boutons sur la carte permettent de changer d'un toucher.
+3. **Attestation de droits.** Tu as écrit « la carte Vitale est passée après mais aussi
+   avant ». J'ai compris que les pièces se notent à tout moment : l'attestation se note donc
+   maintenant avant le bilan, elle aussi, juste sous la carte Vitale.
 
 RÉPONSE :
 
 ---
 
+## À essayer sur la Surface (ce poste ne peut pas le vérifier)
+
+Après la mise à jour (double-clic sur **Mettre-a-jour.cmd** du nouveau paquet) :
+
+1. **Clé de l'assistant** : Plus → Assistant, coller la clé (voir question 51).
+2. **Fenêtre** : elle s'ouvre agrandie, et la barre des tâches de Windows reste visible.
+3. **Icône « Relancer Gestion orthophonique »** : elle est sur le bureau ; un double-clic
+   ferme et rouvre le logiciel en quelques secondes.
+4. **Photo d'ordonnance** : le message doit dire « Caméra utilisée : … Rear » (celle du dos).
+   Si ce n'est pas le cas, note-moi les noms affichés par « Changer de caméra ».
+5. **PDF** : refais le geste qui avait tout obscurci (choisir un PDF, puis enregistrer). Je
+   n'ai pas réussi à reproduire le blocage par « Choisir un fichier » ; j'ai trouvé et
+   corrigé deux façons d'arriver sur un écran gris sans sortie (un PDF lâché à côté de la
+   zone, et « Ouvrir en grand »). Si l'écran s'obscurcit encore : ne ferme pas tout de
+   suite, prends-le en photo avec ton téléphone.
+6. **Micro** : touche-le dans un champ du bilan et dis-moi ce que Chrome répond.
+
+---
+
 ## En suspens, à ta demande
+
+### 11 — Gmail (tu as répondu « plus tard » le 22/11)
+
+Aucun e-mail réel n'est lu ni envoyé tant que ce réglage n'est pas fait ensemble.
 
 ### 12 — En attente de ta part
 
-- **Les images de la fiche-patient** (les pictogrammes que l'orthophoniste entoure : paille,
-  verre, textures…). En attendant, des vignettes provisoires.
-- **Les libellés des trois textures** et de l'échelle de gravité des troubles de la
-  déglutition. En attendant : « normale / hachée / mixée » et « légère / modérée / sévère ».
+- **Les images de la fiche-patient** : la fiche utilise mes dessins (tu as répondu que la page
+  convient). Ceux de ta femme, si elle en a, les remplaceront un par un.
+- **Les libellés des trois textures.** En attendant : « normale / hachée / mixée ».
 - **Le formulaire de feuille de soins** (le PDF que l'on remplit après un paiement).
-
-Ils étaient peut-être dans `templates/IMPORTS` : voir la question 26.
 
 ---
 
@@ -295,17 +206,91 @@ Ce sont des choix que j'ai faits pour avancer. Ils sont faciles à changer : dis
 - **Les tarifs** viennent de l'affiche 2026 de la fédération des orthophonistes ; ils sont à
   relire une fois avant le premier vrai usage (un écran le rappelle).
 - **Un acte saisi sans visite** est rattaché au lieu de vie du patient.
-- **« Inconnu » pour l'ALD d'une ordonnance** est enregistré comme « Hors ALD » sur
-  l'ordonnance ; la fiche du patient reste « inconnue », donc la question part au médecin.
+- **« Inconnu » pour l'ALD d'une ordonnance** : la fiche du patient reste « inconnue », donc
+  la question part au médecin ; sa réponse met à jour la fiche et l'ordonnance.
 - **Courrier au notaire après 7 jours** : c'est une nouvelle lettre, datée du jour, avec les
   sommes encore dues ce jour-là.
 - **Boîte mail** : 15 Mo par pièce jointe au plus ; à la première relève, les 7 derniers
   jours ; un message sans nombre de bilans donne une seule demande.
 - **Signature** : image PNG ou JPEG, 2 Mo au plus.
 - **Demi-journée d'une visite** : si on choisit deux fois, le dernier choix l'emporte.
-- **Heures de l'assistant** : à l'heure pleine.
+- **Heures du modèle de la maison** (18 h – 20 h et 23 h – 6 h) : elles ne servent plus tant
+  que le modèle payant fait tout ; elles restent réglées pour le jour où tu y reviendrais.
 
 ---
+
+## Traitées — tes réponses du 23/11/2026, et ce que j'en fais
+
+| Question | Ta réponse | État |
+| --- | --- | --- |
+| 47 — Essai sur de vraies ordonnances | « Regarde n'importe quel dossier, vas-y » | Fait, sans que je voie les données : dix photos lues sur dix — voir question 50 |
+| 40 — Réglage du modèle | b : le modèle payant pour tout | Fait — voir question 51 pour la clé |
+| 43.1 — Compte rendu | Deux pages | Fait, aux tailles de ton modèle — voir question 52 |
+| 43.2 — Diagnostic | Le logiciel exige le choix du trouble ; la presbyphagie n'a pas d'échelle, la dysphagie en a cinq | Fait : sans ce choix, le compte rendu ne peut être ni terminé ni envoyé ; « Presbyphagie » s'écrit sans degré — voir question 52 |
+| 44 — Fiche-patient | a : la page convient | Rien à changer |
+| 45 — Déplacement d'une visite à un seul patient | a : on garde | Rien à changer |
+| 46 — Établissement qui paie lui-même | b : signale de nouveau « ordonnance absente » | Fait : signalée en gris, sans rien bloquer ; la facture de l'établissement part quand même |
+| 48 — Quatre choix du soir | « Je n'ai pas compris » | Reformulée — voir questions 54 et 55 |
+| 31 — ALD choisie à la main | b : « cela synchronise tout » | Fait dans les deux sens (ordonnance → fiche, fiche → ordonnances et courriers en préparation) — voir question 56 |
+| 38.1 — Premier bilan ou renouvellement | b : à chaque fois | Fait — voir question 56 |
+| 38.2 — Ordonnance d'un bilan vide | « Précise avec un exemple » | Reformulée — voir question 53 |
+| 38.3 — Carte Vitale et attestation | « La carte Vitale est passée après mais aussi avant » | La carte se notait déjà à tout moment ; l'attestation aussi désormais — voir question 56 |
+
+## Traitées — tes réponses du 22/11/2026 au soir, et ce que j'en fais
+
+| Question | Ta réponse | État |
+| --- | --- | --- |
+| 40 — Modèle payant | Bibliothèque installée ; on reste sur la clé d'essai ; la clé doit se saisir dans le logiciel et être rangée chiffrée ; le modèle de la maison travaille de 18 h à 20 h et de 23 h à 6 h | Fait : essai réel réussi (2 à 3 secondes) ; clé dans le coffre de Windows ; deux plages horaires — voir question 40 pour le choix du réglage |
+| 40 — Données réelles du dossier `Patients` | « Regarde… pour t'entraîner », puis ton choix : l'essai sans que je voie les données | Commande prête ; je n'ai pas ouvert le dossier — voir question 47 |
+| 41 — Dictée | d : le micro gratuit de Chrome pour commencer | Rien à changer |
+| 42 — Notaire | a : e-mail, puis courrier après 7 jours | Rien à changer |
+| 46.1 — Micro « sur la tablette » par défaut | Oui | Rien à changer |
+| 46.2 — Téléphone dans la fenêtre du « + » | Oui, mais plusieurs numéros possibles | Fait : « Autres numéros » sur les fiches de contact et de lieu, autant qu'il en faut |
+| 46.3 — Numéros appris | « Si tu peux en ajouter » | Fait : numéro d'un message vocal ajouté d'office ; numéro lu dans un e-mail proposé — voir question 48 |
+| 46.4 — Date du bilan dans le futur | « On n'empêche rien » | Fait |
+| 46.5 — Établissement qui paie lui-même | « Laisse ce point ouvert » | Inchangé — voir question 46 |
+| 46.6 — Couple à domicile | Les deux ordonnances doivent avoir la mention | Fait |
+| 39.2 — Boutons de l'assistant | « Montre-les voir » | Fait : affichés ; l'interrupteur reste dans Plus → Assistant |
+| 39.3 — Virements non reconnus | « Oui tant que tu proposes » | Fait : ils partent d'office chez l'assistant, qui propose ; tu valides |
+| 39 — Brief pour chercher le meilleur modèle | Demandé | Fait — voir question 48 |
+
+## Traitées — tes retours et tes réponses du 22/11/2026, et ce que j'en fais
+
+**Tes retours des premiers tests sur la Surface**
+
+| Sujet | Ta demande | État |
+| --- | --- | --- |
+| Caméra | Celle du dos de la tablette, pas celle du selfie | Fait ; bouton « Changer de caméra ». À vérifier sur la Surface |
+| Écran obscurci après un PDF | Plus jamais d'écran sans sortie | Deux causes trouvées et corrigées ; ton geste exact n'a pas été reproduit — voir « À essayer sur la Surface » |
+| Relance après blocage | Simple, sans réinstaller | Fait : l'icône habituelle se répare seule, et une icône « Relancer Gestion orthophonique » |
+| Fenêtre | Agrandie, barre des tâches visible | Fait |
+| Textes des messages | Par défaut, par établissement, par contact | Fait : Plus → Messages, « Pour qui est ce texte ? » |
+| « + » à côté des recherches | Créer une fiche sans quitter l'écran, bilan compris | Fait sur 13 écrans — voir question 46 |
+| Établissement qui paie lui-même | ALD non bloquante, prescripteur facultatif | Fait — voir question 46 |
+| Montant du déplacement | Il ne s'actualisait pas | Fait : ligne « Total de l'acte (avec le déplacement) » — voir question 45 |
+| « Débuter le bilan » | Un bouton sur l'acte | Fait |
+| Diagnostic | Cinq degrés ; dysphagie ou presbyphagie | Fait — voir question 43 |
+| Micro | Sur chaque champ texte | Fait — voir questions 41 et 46 |
+| Fiche-patient | Plus belle, seulement les bons pictogrammes | Fait — voir question 44 |
+| Compte rendu | Une page, comme le modèle Google Doc | Fait en version compacte — voir question 43 |
+
+**Tes réponses aux questions**
+
+| Question | Ta réponse | État |
+| --- | --- | --- |
+| 26 — Modèle du compte rendu | Le Google Doc « CRBO-Template » | Fait : c'est lui qui a servi de référence |
+| 27 — Transcription | La qualité de la dictée de l'application Claude, en payant un peu | Ce service n'est pas ouvert aux autres logiciels — voir question 41 |
+| 28 — Modèle payant | Oui ; clé dans un dossier secret local ; clé de test en attendant | Construit, pas encore essayé : il manque une installation — voir question 40 |
+| 11 — Gmail | Plus tard | Rien de changé |
+| 29 — Ordonnance de l'EHPAD | Réponse par e-mail | Rien à changer |
+| 30 — Notaire | Une question en retour | Voir question 42 |
+| 32 — Courrier, bilan pas encore fait | « une ordonnance de régularisation » | Fait |
+| 33 — Couple à domicile | La mention est demandée pour les deux | Fait — voir question 46 |
+| 34 — Mot de passe de la sauvegarde | Long et complexe, rangé dans KeePass | Fait : bouton « Générer un mot de passe fort » dans l'écran Sauvegarde (64 caractères, fabriqués sur la tablette, affichés une seule fois) ; 16 caractères au moins à la main |
+| 35 — Envoyer le compte rendu | 1a, 2a, 3b | Fait : la date du bilan se change sur le compte rendu — voir question 46 |
+| 36 — Boîte mail | Second numéro ; messages un par un ; lire tout | Fait — voir question 46 |
+| 37 — Problèmes | Les signaler sur l'accueil | Fait : bandeau « N problèmes à voir » |
+| 39 — L'assistant | « C'est quoi ? » ; il propose, tu valides | Reformulée — voir question 39 |
 
 ## Traitées — tes réponses du 15/11/2026 et ce que j'en fais
 

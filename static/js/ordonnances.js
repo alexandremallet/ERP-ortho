@@ -17,6 +17,73 @@
     return champ ? champ.value : "";
   }
 
+  /* --- Choix de la caméra (décision D97) ----------------------------------------------
+     Sur Windows, Chrome ne renseigne pas « facingMode » : la demande « caméra arrière »
+     est ignorée et la caméra par défaut d'une Surface est celle de face (selfie). Une fois
+     l'accès autorisé (avant, les noms des caméras sont vides), on choisit donc d'après le
+     nom : « Microsoft Camera Rear », « Back camera », « Caméra arrière »… Les caméras
+     infrarouges (reconnaissance du visage, « Microsoft IR Camera Front ») sont écartées.
+     Un choix fait avec « Changer de caméra » est mémorisé sur ce poste et repris ensuite.
+     Fonctions pures, sans navigateur : testées dans tests/interface/test_camera.py. */
+  var CLE_CAMERA = "ordonnances.camera";
+  var NOM_ARRIERE = /\b(rear|back|environment|world)\b|arri[eè]re|\bdos\b/i;
+  var NOM_AVANT = /\b(front|user|selfie|facetime)\b|\bavant\b|\bface\b/i;
+  var NOM_INFRAROUGE = /(^|[^a-z])ir([^a-z]|$)|infra-?red|infra-?rouge/i;
+
+  function camerasUtiles(appareils) {
+    return (appareils || []).filter(function (a) {
+      return a && (!a.kind || a.kind === "videoinput") && a.deviceId
+        && !NOM_INFRAROUGE.test(a.label || "");
+    });
+  }
+
+  /* Caméra à utiliser (son identifiant), ou null s'il n'y en a aucune :
+     1. celle mémorisée sur ce poste, si elle est toujours là (même identifiant, ou même nom) ;
+     2. une caméra arrière d'après son nom ;
+     3. une caméra qui n'est pas de face d'après son nom ;
+     4. la première de la liste. */
+  function choisirCamera(appareils, memoire) {
+    var utiles = camerasUtiles(appareils);
+    if (!utiles.length) { return null; }
+    var i;
+    if (memoire && memoire.id) {
+      for (i = 0; i < utiles.length; i++) { if (utiles[i].deviceId === memoire.id) { return utiles[i].deviceId; } }
+    }
+    if (memoire && memoire.libelle) {
+      for (i = 0; i < utiles.length; i++) { if (utiles[i].label === memoire.libelle) { return utiles[i].deviceId; } }
+    }
+    for (i = 0; i < utiles.length; i++) { if (NOM_ARRIERE.test(utiles[i].label || "")) { return utiles[i].deviceId; } }
+    for (i = 0; i < utiles.length; i++) {
+      if (utiles[i].label && !NOM_AVANT.test(utiles[i].label)) { return utiles[i].deviceId; }
+    }
+    return utiles[0].deviceId;
+  }
+
+  /* Caméra suivante pour « Changer de caméra » (tour à tour), ou null s'il n'y en a qu'une. */
+  function cameraSuivante(appareils, actuelle) {
+    var utiles = camerasUtiles(appareils);
+    if (utiles.length < 2) { return null; }
+    for (var i = 0; i < utiles.length; i++) {
+      if (utiles[i].deviceId === actuelle) { return utiles[(i + 1) % utiles.length].deviceId; }
+    }
+    return utiles[0].deviceId;
+  }
+
+  window.OrthoCamera = { choisir: choisirCamera, suivante: cameraSuivante, utiles: camerasUtiles };
+
+  function lireCameraMemorisee() {
+    try {
+      var valeur = JSON.parse(window.localStorage.getItem(CLE_CAMERA) || "null");
+      return valeur && typeof valeur === "object" ? valeur : null;
+    } catch (e) { return null; }
+  }
+
+  function memoriserCamera(appareil) {
+    try {
+      window.localStorage.setItem(CLE_CAMERA, JSON.stringify({ id: appareil.deviceId, libelle: appareil.label || "" }));
+    } catch (e) { /* stockage indisponible : le choix vaut pour cette fois */ }
+  }
+
   /* --- Capture : caméra, choix de fichier, glisser-déposer ------------------------- */
   var TYPES = /^(image\/(png|jpeg|webp)|application\/pdf)$/;
   var EXTENSIONS = /\.(png|jpe?g|webp|pdf)$/i;
@@ -86,20 +153,41 @@
       depot.addEventListener("drop", function (evt) {
         evt.preventDefault();
         depot.classList.remove("survol");
-        var fichiers = evt.dataTransfer && evt.dataTransfer.files;
-        if (fichiers && fichiers.length > 1) {
-          afficher(message, "Un seul fichier à la fois : le premier est retenu.", false);
-        }
-        definir(fichiers && fichiers[0]);
+        deposer(evt.dataTransfer && evt.dataTransfer.files);
       });
     }
 
-    function couper() {
+    function deposer(fichiers) {
+      if (!fichiers || !fichiers.length) { return; }
+      definir(fichiers[0]);
+      if (fichiers.length > 1 && input.files && input.files.length) {
+        afficher(message, "Un seul fichier à la fois : le premier est retenu. Vérifiez l'aperçu, "
+          + "puis enregistrez l'ordonnance.", false);
+      }
+    }
+    // Fichier lâché ailleurs sur la page (voir plus bas, « Fichier lâché hors de la zone »).
+    bloc.deposerFichiers = function (fichiers) {
+      deposer(fichiers);
+      if (depot && depot.scrollIntoView) { depot.scrollIntoView({ block: "nearest" }); }
+    };
+
+    var changer = bloc.querySelector("[data-camera-changer]");
+    var cameras = [];          // caméras utilisables (après autorisation : avec leur nom)
+    var cameraActuelle = null; // identifiant de la caméra du flux en cours
+
+    function arreterFlux() {
       if (flux) { flux.getTracks().forEach(function (piste) { piste.stop(); }); flux = null; }
-      if (video) { video.srcObject = null; video.hidden = true; }
+      if (video) { video.srcObject = null; }
+    }
+
+    function couper() {
+      arreterFlux();
+      cameraActuelle = null;
+      if (video) { video.hidden = true; }
       if (photo) { photo.hidden = true; }
       if (arreter) { arreter.hidden = true; }
-      if (activer) { activer.hidden = false; }
+      if (changer) { changer.hidden = true; changer.disabled = false; }
+      if (activer) { activer.hidden = false; activer.disabled = false; }
     }
 
     if (!activer || !video) { return; }
@@ -108,29 +196,104 @@
       afficher(message, "Caméra indisponible dans ce navigateur : choisissez un fichier ou glissez-le ici.", false);
       return;
     }
+
+    function ouvrirFlux(identifiant) {
+      var demande = { width: { ideal: 3840 }, height: { ideal: 2160 } };
+      if (identifiant) { demande.deviceId = { exact: identifiant }; }
+      else { demande.facingMode = { ideal: "environment" }; }  // suffit hors de Windows
+      return navigator.mediaDevices.getUserMedia({ audio: false, video: demande });
+    }
+
+    function nomCamera(identifiant) {
+      for (var i = 0; i < cameras.length; i++) {
+        if (cameras[i].deviceId === identifiant) { return cameras[i].label || ""; }
+      }
+      return "";
+    }
+
+    function brancherFlux(s) {
+      arreterFlux();
+      flux = s;
+      var piste = s.getVideoTracks()[0];
+      var reglages = piste && piste.getSettings ? piste.getSettings() : {};
+      cameraActuelle = reglages.deviceId || null;
+      if (!cameraActuelle && piste) {
+        for (var i = 0; i < cameras.length; i++) {
+          if (cameras[i].label && cameras[i].label === piste.label) { cameraActuelle = cameras[i].deviceId; }
+        }
+      }
+      video.srcObject = s;
+      video.hidden = false;
+      photo.hidden = false;
+      arreter.hidden = false;
+      activer.hidden = true;
+      return video.play();
+    }
+
+    function listerCameras() {
+      if (!navigator.mediaDevices.enumerateDevices) { return Promise.resolve([]); }
+      return navigator.mediaDevices.enumerateDevices().then(camerasUtiles, function () { return []; });
+    }
+
+    // Passe sur une autre caméra ; si elle refuse de s'ouvrir, reprend la caméra par défaut.
+    function basculerVers(identifiant) {
+      arreterFlux();
+      return ouvrirFlux(identifiant).catch(function () { return ouvrirFlux(null); }).then(brancherFlux);
+    }
+
+    function pret() {
+      if (changer) { changer.hidden = cameras.length < 2; changer.disabled = false; }
+      var nom = nomCamera(cameraActuelle);
+      afficher(message, "Cadrez l'ordonnance, puis « Prendre la photo »."
+        + (nom && cameras.length > 1 ? " Caméra utilisée : " + nom + "." : ""), false);
+    }
+
+    function echec(erreur) {
+      couper();
+      var nom = erreur && erreur.name;
+      var texte = "Aucune caméra disponible : choisissez un fichier ou glissez-le ici.";
+      if (nom === "NotAllowedError" || nom === "SecurityError") {
+        texte = "Accès à la caméra refusé : autorisez-la dans le navigateur, ou choisissez un fichier.";
+      } else if (nom === "NotReadableError" || nom === "AbortError") {
+        texte = "La caméra est occupée par une autre application (par exemple l'application Caméra) : "
+          + "fermez-la puis réessayez, ou choisissez un fichier.";
+      }
+      afficher(message, texte, true);
+    }
+
     activer.addEventListener("click", function () {
       afficher(message, "Ouverture de la caméra…", false);
-      navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: { ideal: "environment" }, width: { ideal: 3840 }, height: { ideal: 2160 } }
-      }).then(function (s) {
-        flux = s;
-        video.srcObject = s;
-        video.hidden = false;
-        photo.hidden = false;
-        arreter.hidden = false;
-        activer.hidden = true;
-        return video.play();
-      }).then(function () {
-        afficher(message, "Cadrez l'ordonnance, puis « Prendre la photo ».", false);
-      }).catch(function (erreur) {
-        couper();
-        var refus = erreur && (erreur.name === "NotAllowedError" || erreur.name === "SecurityError");
-        afficher(message, refus
-          ? "Accès à la caméra refusé : autorisez-la dans le navigateur, ou choisissez un fichier."
-          : "Aucune caméra disponible : choisissez un fichier ou glissez-le ici.", true);
-      });
+      activer.disabled = true;
+      var memoire = lireCameraMemorisee();
+      // Caméra mémorisée d'abord ; si elle a disparu, la caméra par défaut.
+      ouvrirFlux(memoire && memoire.id).catch(function (erreur) {
+        if (memoire && memoire.id && erreur && erreur.name !== "NotAllowedError"
+            && erreur.name !== "SecurityError") { return ouvrirFlux(null); }
+        throw erreur;
+      }).then(brancherFlux).then(listerCameras).then(function (liste) {
+        cameras = liste;
+        var voulue = choisirCamera(cameras, memoire);
+        if (voulue && voulue !== cameraActuelle) {
+          afficher(message, "Passage sur l'autre caméra…", false);
+          return basculerVers(voulue);
+        }
+      }).then(pret).catch(echec);
     });
+
+    if (changer) {
+      changer.addEventListener("click", function () {
+        var suivante = cameraSuivante(cameras, cameraActuelle);
+        if (!suivante) { return; }
+        changer.disabled = true;
+        afficher(message, "Changement de caméra…", false);
+        basculerVers(suivante).then(function () {
+          for (var i = 0; i < cameras.length; i++) {
+            if (cameras[i].deviceId === cameraActuelle) { memoriserCamera(cameras[i]); }
+          }
+          pret();
+        }).catch(echec);
+      });
+    }
     photo.addEventListener("click", function () {
       if (!video.videoWidth) { afficher(message, "La caméra n'est pas encore prête.", true); return; }
       var toile = document.createElement("canvas");
@@ -148,7 +311,64 @@
     window.addEventListener("pagehide", couper);
   }
 
-  document.querySelectorAll("[data-capture]").forEach(brancherCapture);
+  var captures = document.querySelectorAll("[data-capture]");
+  Array.prototype.forEach.call(captures, brancherCapture);
+
+  /* --- Fichier lâché hors de la zone de dépôt ---------------------------------------------
+     Sans ceci, Chrome OUVRE le fichier lâché dans une page à lui : un PDF s'affiche alors
+     dans le lecteur gris foncé de Chrome, sans le menu de l'application ni bouton de retour
+     (reproduit le 22/11/2026, retours des essais sur la Surface). Ici, un
+     fichier lâché n'importe où sur la page va dans la capture de la page s'il y en a une ;
+     sinon il est ignoré (le pointeur l'annonce). */
+  function contientFichiers(evt) {
+    var types = evt.dataTransfer && evt.dataTransfer.types;
+    if (!types) { return false; }
+    for (var i = 0; i < types.length; i++) { if (types[i] === "Files") { return true; } }
+    return false;
+  }
+  function captureDeLaPage() {
+    return captures.length === 1 && captures[0].deposerFichiers ? captures[0] : null;
+  }
+  ["dragenter", "dragover"].forEach(function (nom) {
+    window.addEventListener(nom, function (evt) {
+      if (!contientFichiers(evt)) { return; }
+      evt.preventDefault();
+      if (evt.dataTransfer) { evt.dataTransfer.dropEffect = captureDeLaPage() ? "copy" : "none"; }
+    });
+  });
+  window.addEventListener("drop", function (evt) {
+    var dejaTraite = evt.defaultPrevented;  // lâché dans la zone de dépôt : déjà pris
+    if (!contientFichiers(evt)) { return; }
+    evt.preventDefault();
+    var bloc = captureDeLaPage();
+    if (!dejaTraite && bloc) { bloc.deposerFichiers(evt.dataTransfer.files); }
+  });
+
+  /* --- Enregistrement : on voit qu'il est en cours, et il ne part qu'une fois ------------- */
+  document.querySelectorAll("form.formulaire-capture").forEach(function (form) {
+    var message = form.querySelector("[data-capture-message]");
+    form.addEventListener("submit", function (evt) {
+      if (form.getAttribute("data-envoi-en-cours")) { evt.preventDefault(); return; }
+      form.setAttribute("data-envoi-en-cours", "1");
+      form.querySelectorAll("button[type=submit]").forEach(function (b) { b.setAttribute("aria-busy", "true"); });
+      afficher(message, "Enregistrement en cours… Un PDF ou une grande photo peut prendre quelques secondes.", false);
+      // Jamais bloqué pour de bon : passé une minute, le bouton répond de nouveau.
+      window.setTimeout(function () {
+        if (!form.getAttribute("data-envoi-en-cours")) { return; }
+        form.removeAttribute("data-envoi-en-cours");
+        form.querySelectorAll("button[aria-busy]").forEach(function (b) { b.removeAttribute("aria-busy"); });
+        afficher(message, "L'enregistrement prend plus de temps que prévu. Patientez encore un peu, "
+          + "ou touchez de nouveau le bouton pour réessayer.", true);
+      }, 60000);
+    });
+  });
+  // Retour arrière vers une page gardée en mémoire : de nouveau prête.
+  window.addEventListener("pageshow", function () {
+    document.querySelectorAll("form.formulaire-capture[data-envoi-en-cours]").forEach(function (form) {
+      form.removeAttribute("data-envoi-en-cours");
+      form.querySelectorAll("button[aria-busy]").forEach(function (b) { b.removeAttribute("aria-busy"); });
+    });
+  });
 
   /* --- Redressement pour Soins 2000 : quarts de tour et recadrage au doigt ----------- */
   // DÉCISION PROVISOIRE : image exportée en JPEG qualité 0,92, pleine résolution.

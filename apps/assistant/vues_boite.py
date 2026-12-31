@@ -49,15 +49,21 @@ def _retour_message(message: MessageRecu):
 
 @require_GET
 def boite_reception(request):
-    """Liste des messages relevés (les plus récents d'abord)."""
+    """Liste des messages relevés (les plus récents d'abord). ``?a_trier=1`` : seulement les
+    messages encore à trier (lien « Voir les N autres » de l'accueil, décision D110)."""
     parametres = ParametresIA.charger()
-    page = Paginator(MessageRecu.objects.select_related("lieu").order_by("-recu_le", "-pk"),
-                     MESSAGES_PAR_PAGE).get_page(request.GET.get("page"))
+    seulement_a_trier = request.GET.get("a_trier") == "1"
+    messages_releves = MessageRecu.objects.select_related("lieu").order_by("-recu_le", "-pk")
+    if seulement_a_trier:
+        messages_releves = messages_releves.filter(etat=EtatMessage.A_TRIER,
+                                                   vu_le__isnull=True)
+    page = Paginator(messages_releves, MESSAGES_PAR_PAGE).get_page(request.GET.get("page"))
     a_classer = (MessageRecu.objects.filter(pieces__etat=EtatPiece.A_CLASSER).distinct()
                  .order_by("-recu_le", "-pk")[:20])
     return render(request, "assistant/boite.html", {
         "parametres": parametres,
         "page": page,
+        "seulement_a_trier": seulement_a_trier,
         "a_classer": list(a_classer),
         "releve_due": boite.releve_due(parametres),
         "etat_assistant": services.etat(),

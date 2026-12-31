@@ -53,7 +53,8 @@ def enregistrer_regle_relance(regle: Callable[[Contact], bool]) -> None:
 
 
 def relance_sans_moyen(contact: Contact) -> bool:
-    if contact.email or contact.telephone_portable:
+    # Un portable parmi les « Autres numéros » compte aussi (D124).
+    if contact.email or contact.a_un_portable:
         return False
     return any(regle(contact) for regle in _REGLES_RELANCE)
 

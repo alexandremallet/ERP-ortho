@@ -268,20 +268,26 @@ def _tronque(texte: str, longueur: int = 120) -> str:
 # --- Mise en file ---------------------------------------------------------------------------
 
 
+def type_image_des_octets(debut: bytes) -> str | None:
+    """Type MIME d'une image lisible par l'assistant d'après les premiers octets d'un
+    fichier (16 suffisent), ou None (PDF, autre type)."""
+    from .forms import type_de_fichier
+
+    trouve = type_de_fichier(debut)
+    if trouve is None or trouve[1] not in TYPES_IMAGES:
+        return None
+    return trouve[1]
+
+
 def type_image(document) -> str | None:
     """Type MIME d'une image lisible par l'assistant (premiers octets du fichier rangé),
     ou None (PDF, fichier absent ou d'un autre type)."""
-    from .forms import type_de_fichier
-
     try:
         with open(document.chemin_absolu, "rb") as fichier:
             debut = fichier.read(16)
     except Exception:  # fichier absent, chemin refusé… : pas une photo lisible
         return None
-    trouve = type_de_fichier(debut)
-    if trouve is None or trouve[1] not in TYPES_IMAGES:
-        return None
-    return trouve[1]
+    return type_image_des_octets(debut)
 
 
 def lisible_par_assistant(ordonnance: Ordonnance) -> bool:
@@ -309,6 +315,16 @@ def demander_lecture(ordonnance: Ordonnance, utilisateur=None) -> DemandeIA | No
 COTE_IMAGE = 1100
 
 
+def requete_lecture(contenu: bytes, type_mime: str) -> RequeteIA:
+    """Question posée au modèle pour la photo d'une ordonnance, à partir des octets du
+    fichier : image réduite, consigne et schéma de la compétence. Seule fabrique de cette
+    question : `preparer` l'utilise, et la commande d'essai `assistant_essai_dossier`
+    (décision D131) aussi, pour mesurer exactement la lecture de la compétence."""
+    image = reduire(contenu, type_mime, cote_max=COTE_IMAGE)
+    return RequeteIA(systeme=CONSIGNE, utilisateur=QUESTION, images=(image,), schema=SCHEMA,
+                     max_jetons=MAX_JETONS)
+
+
 def preparer(demande: DemandeIA) -> RequeteIA:
     """Relit le fichier d'origine (empreinte vérifiée) au moment du traitement, le réduit
     et construit la question. Rien n'est gardé dans la demande."""
@@ -324,9 +340,7 @@ def preparer(demande: DemandeIA) -> RequeteIA:
         contenu = ouvrir(ordonnance.document).read_bytes()
     except (DocumentAltere, OSError):
         raise ErreurDefinitive(MESSAGE_FICHIER_ALTERE) from None
-    image = reduire(contenu, type_mime, cote_max=COTE_IMAGE)
-    return RequeteIA(systeme=CONSIGNE, utilisateur=QUESTION, images=(image,), schema=SCHEMA,
-                     max_jetons=MAX_JETONS)
+    return requete_lecture(contenu, type_mime)
 
 
 # --- interpreter -------------------------------------------------------------------------------
@@ -585,6 +599,9 @@ def _propositions_libelle(ordonnance: Ordonnance, texte: str) -> list:
 # ALD » d'office. `regles/ordonnances.py` n'est pas modifié : il reçoit la zone retenue.
 CHOIX_ZONE = (("ald", "ALD"), ("hors_ald", "Hors ALD"), ("inconnu", "Inconnu"))
 VALEUR_INCONNU = "inconnu"
+# Repère, dans l'explication, d'une zone reprise de la fiche du patient (ordonnance sans
+# partie ni mention ALD) : à l'acceptation, la zone suit ensuite la fiche (D135).
+REPERE_FICHE = "d'après la fiche du patient"
 
 
 def _propositions_zone(ordonnance: Ordonnance, zone_lue) -> list:
@@ -604,7 +621,7 @@ def _propositions_zone(ordonnance: Ordonnance, zone_lue) -> list:
     ald_patient = ordonnance.patient.ald if ordonnance.patient_id else None
     if ald_patient in (ALD.OUI, ALD.NON):
         zone = ZoneALD.ALD if ald_patient == ALD.OUI else ZoneALD.HORS_ALD
-        raison = (f"ordonnance sans partie ALD ni mention ALD : d'après la fiche du patient "
+        raison = (f"ordonnance sans partie ALD ni mention ALD : {REPERE_FICHE} "
                   f"(ALD : {'oui' if ald_patient == ALD.OUI else 'non'}).")
         _proposer_case(projets, "zone_ald", zone.value, ordonnance.zone_ald,
                        "ALD" if zone == ZoneALD.ALD else "Hors ALD", raison,
@@ -724,7 +741,9 @@ def _zone_inconnue() -> str:
     alors la question ALD au médecin dans le courrier (tableau de concordance du §7), comme
     quand la précision manque. Le modèle Ordonnance n'a pas de valeur « inconnue » pour la
     zone. Si le réglage « ALD inconnue sur la fiche : reprendre ce que dit l'ordonnance »
-    est actif, la question ne serait pas posée : « Inconnu » est alors refusé."""
+    est actif, la question ne serait pas posée : « Inconnu » est alors refusé.
+    Décision D135 : la fiche n'est pas modifiée ; la zone ainsi choisie suit ensuite la
+    fiche (``zone_ald_suit_fiche``), donc la réponse du médecin la fixe."""
     from .models import ParametresOrdonnances
 
     if ParametresOrdonnances.charger().ald_inconnue_suit_ordonnance:
@@ -770,6 +789,24 @@ def _fixer_rpps(contact, rpps, utilisateur) -> None:
                source="assistant")
 
 
+def _accepter_zone(proposition: Proposition, ordonnance: Ordonnance, valeur, utilisateur) -> None:
+    """Zone ALD validée par l'utilisateur. Décision D135 : ce choix synchronise la fiche du
+    patient (``ald_fiche.apres_choix_zone`` : fiche « inconnue » écrite aussitôt ; fiche
+    contraire : confirmation demandée sur l'écran de l'ordonnance). « Inconnu » ne change
+    rien à la fiche : la question part au médecin. Une zone choisie faute de partie ou de
+    mention ALD (fenêtre à trois boutons, ou reprise de la fiche) suit ensuite la fiche."""
+    from . import ald_fiche, services
+
+    inconnu = _cle(valeur) == VALEUR_INCONNU
+    zone = _zone(valeur)
+    suit_fiche = inconnu or bool(proposition.choix) or REPERE_FICHE in (proposition.explication
+                                                                        or "")
+    services.enregistrer_case(ordonnance, "zone_ald", zone, utilisateur,
+                              zone_suit_fiche=suit_fiche)
+    if not inconnu:
+        ald_fiche.apres_choix_zone(ordonnance, utilisateur)
+
+
 def accepter(proposition: Proposition, utilisateur, valeur) -> None:
     """Applique une proposition acceptée par les services des ordonnances (les mêmes que
     les cases de l'écran : journal, invitation à recontrôler). Ne lance jamais le
@@ -785,7 +822,7 @@ def accepter(proposition: Proposition, utilisateur, valeur) -> None:
     if champ in CASES_OUI_NON:
         services.enregistrer_case(ordonnance, champ, _booleen(valeur), utilisateur)
     elif champ == "zone_ald":
-        services.enregistrer_case(ordonnance, champ, _zone(valeur), utilisateur)
+        _accepter_zone(proposition, ordonnance, valeur, utilisateur)
     elif champ == "date_ordonnance":
         jour = lire_date(valeur)
         if jour is None:

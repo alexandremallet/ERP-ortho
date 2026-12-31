@@ -315,6 +315,7 @@ def test_conservation_dans_l_entretien_avant_la_sauvegarde(settings):
 # --- Écran de réglages ----------------------------------------------------------------------------
 
 def test_tableau_des_competences(connecte):
+    ParametresIA.objects.update_or_create(pk=1, defaults={"fournisseur": "maison"})  # D132
     html = connecte.get(reverse("assistant:ecran")).content.decode()
     assert "Ce que l'assistant sait faire" in html
     assert ("L'assistant prépare ; rien n'est envoyé, facturé ni validé sans vous. "

@@ -3,7 +3,11 @@
 
 Depuis la décision D50, le compte rendu reproduit la mise en page du modèle de
 l'orthophoniste : chaque rubrique à choix liste TOUS ses choix, une case cochée devant
-ceux retenus (repères ``data-rubrique``, ``data-choix``, ``data-retenu``)."""
+ceux retenus (repères ``data-rubrique``, ``data-choix``, ``data-retenu``). Deux exceptions,
+comme dans le modèle : le diagnostic n'écrit que le trouble retenu et sa sévérité (décision
+D104) ; les stratégies d'adaptation écrivent les choix retenus à la suite de leur libellé
+(le modèle laisse « Texture : » à compléter). Décision D133 : deux pages A4 au plus, aux
+tailles du modèle (vrais PDF : test_deux_pages.py) ; D134 : le trouble est exigé."""
 import html as html_mod
 import re
 
@@ -19,13 +23,16 @@ from apps.documents.models import Document, TypeDocument
 from apps.documents.stockage import ouvrir
 from apps.socle.models import Journal, Tache
 
-from .conftest import valeur_complete
+from .conftest import DIAGNOSTIC_COMPLET, choisir_le_trouble, valeur_complete
 from apps.actes.reglages import regler_acces_direct
 
 pytestmark = pytest.mark.django_db
 
 SCHEMA = sch.schema()
 REPAS = {r.code for r in SCHEMA.bloc_de("mastication").rubriques}
+# Rubriques dont le compte rendu n'écrit que les choix retenus (D104, stratégies du modèle).
+ECRITES = {"nature_trouble", "severite_dysphagie"} | {
+    r.code for r in SCHEMA.bloc_de("texture").rubriques}
 
 # Intitulés du modèle de compte rendu (templates/bilans/crbo.docx), recopiés à la main,
 # dans l'ordre du document ; AUCUNE coordonnée ni nom réel (ceux-ci viennent des
@@ -66,7 +73,9 @@ INTITULES_DU_MODELE = [
     "Toux directe", "Toux secondaire", "Hemmage / Voix mouillée",
     "Stases buccales après déglutition", "Incontinence labiale", "Reflux nasal",
     "Retard de déclenchement pharyngé",
-    "Diagnostic Orthophonique", "Sévérité de la dysphagie :",
+    # Décision D104 : « Sévérité de la dysphagie : … » devient le trouble retenu suivi de
+    # sa sévérité (« Dysphagie légère à modérée », « Presbyphagie modérée »).
+    "Diagnostic Orthophonique",
     "Défaut de transport laryngé (ascension laryngée)", "Défaut de vidange buccale",
     "Défaut de protection des voies aériennes", "Défaut de mastication",
     "Défaut de mécanisme d’expulsion", "Défaut de motricité bucco-faciale impactant",
@@ -159,6 +168,12 @@ def test_critere_lot7_chaque_rubrique_du_schema_dans_le_crbo(rubrique, complet):
         colonne = _difficultes(html, rubrique.code)
         assert retenus <= _retenus(colonne)
         assert set(rubrique.codes_proposes) <= _listes(colonne)
+    elif rubrique.code in ECRITES:
+        # Seuls les choix retenus sont écrits ; les autres n'apparaissent pas.
+        assert _retenus(morceau) == retenus, rubrique.code
+        assert _listes(morceau) == retenus, rubrique.code
+        for code in set(rubrique.codes_proposes) - retenus:
+            assert rubrique.libelle_choix(code) not in _texte(morceau), (rubrique.code, code)
     else:
         assert _retenus(morceau) == retenus, rubrique.code
         assert _listes(morceau) == set(rubrique.codes_proposes), rubrique.code
@@ -212,7 +227,8 @@ def test_valeurs_communes_dans_le_crbo(bilan, medecin, cabinet):
     assert sch.TITRE_DEGLUTITION.upper() in _texte(html)
 
 
-def test_aucune_rubrique_omise_dans_un_bilan_vide(bilan):
+def test_aucune_rubrique_omise_dans_un_bilan_vide(bilan_vide):
+    bilan = bilan_vide
     html = rendu.html_crbo(bilan)
     for rubrique in SCHEMA.rubriques:
         if rubrique.code in ("observations_generales", "conclusion", "projet_therapeutique"):
@@ -291,7 +307,8 @@ def test_finalisation_refusee_si_en_tete_incomplet(acte, utilisateur, faux_pdf, 
     bilan = services.creer_pour_acte(acte, utilisateur)  # indications vides
     with pytest.raises(services.EnTeteIncomplete) as erreur:
         services.finaliser(bilan, utilisateur, generer_pdf=faux_pdf)
-    assert [c for c, _ in erreur.value.manquants] == ["indications"]
+    # Décision D134 : le trouble manque aussi (il est exigé, jamais déduit).
+    assert [c for c, _ in erreur.value.manquants] == ["indications", "nature_trouble"]
     bilan.refresh_from_db()
     assert bilan.statut == StatutBilan.BROUILLON and bilan.document_id is None
     assert faux_pdf.html == []
@@ -303,7 +320,8 @@ def test_finalisation_refusee_sans_naissance_ni_destinataire(lieu, creer_patient
     bilan = services.creer_pour_acte(creer_acte(patient), utilisateur)
     with pytest.raises(services.EnTeteIncomplete) as erreur:
         services.finaliser(bilan, utilisateur, generer_pdf=faux_pdf)
-    assert {c for c, _ in erreur.value.manquants} == {"naissance", "indications", "destinataire"}
+    assert {c for c, _ in erreur.value.manquants} == {"naissance", "indications", "destinataire",
+                                                      "nature_trouble"}
 
 
 def test_finalisation_fige_le_compte_rendu(bilan, remplir, utilisateur, faux_pdf):
@@ -409,7 +427,7 @@ def test_renouvellement_part_d_une_copie(bilan, remplir, utilisateur, faux_pdf, 
     nouveau = services.copier_pour_renouvellement(precedent, acte2, utilisateur)
     assert nouveau.precedent_id == precedent.pk and nouveau.pk != precedent.pk
     assert nouveau.deglutition.donnees == {k: sch.normaliser(SCHEMA.rubrique(k), v)
-                                           for k, v in valeurs.items()}
+                                           for k, v in {**DIAGNOSTIC_COMPLET, **valeurs}.items()}
     assert nouveau.conclusion == "Conclusion fictive initiale"
     assert nouveau.statut == StatutBilan.BROUILLON
     # Modifiable sans toucher l'original.
@@ -438,6 +456,7 @@ def test_taches_rediger_puis_envoyer(acte, utilisateur, faux_pdf, cabinet):
     assert Tache.objects.get(cle=cle).ouverte  # pas encore rédigé
     bilan.indications = "Indication fictive"
     bilan.save()
+    choisir_le_trouble(bilan, utilisateur)
     services.finaliser(bilan, utilisateur, generer_pdf=faux_pdf)
     assert Tache.objects.get(cle=cle).statut == Tache.Statut.FAITE
     envoyer = Tache.objects.get(cle=services.cle_tache_envoyer(bilan.pk))
@@ -548,3 +567,154 @@ def test_d82_indications_reprises_de_la_demande_a_defaut_d_ordonnance(acte, util
     html = rendu.html_crbo(bilan)
     assert "Bilan initial" in _valeur(html, "type_bilan")
     assert "AMO 33,99" in _valeur(html, "cotation")
+
+
+# --- Décision D104 : un seul trouble, dysphagie OU presbyphagie, cinq degrés ------------------
+
+
+@pytest.mark.parametrize("nature, severite, attendu, absent", [
+    ("dysphagie", "legere_a_moderee", "Dysphagie légère à modérée", "resbyphagie"),
+    ("dysphagie", "moderee_a_severe", "Dysphagie modérée à sévère", "resbyphagie"),
+])
+def test_d104_le_compte_rendu_n_ecrit_que_le_trouble_retenu(bilan, utilisateur, nature,
+                                                             severite, attendu, absent):
+    services.enregistrer_rubrique(bilan, "nature_trouble", {"choix": nature}, utilisateur)
+    services.enregistrer_rubrique(bilan, "severite_dysphagie", {"choix": severite},
+                                  utilisateur)
+    html = rendu.html_crbo(Bilan.objects.get(pk=bilan.pk))
+    texte = re.sub(r"\s+", " ", _texte(html))
+    assert attendu in texte
+    assert absent not in texte  # jamais la mention de l'autre trouble
+    # Ni les autres degrés.
+    for libelle in ("Légère", "Modérée", "Sévère", "Légère à modérée", "Modérée à sévère"):
+        assert f"{nature.capitalize()} {libelle.lower()}" == attendu or \
+            f"{nature.capitalize()} {libelle.lower()}" not in texte.replace(attendu, "")
+
+
+def test_d134_presbyphagie_sans_degre(bilan, utilisateur):
+    """« La presbyphagie n'a pas d'échelle » : la choisir efface le degré déjà coché (le
+    commentaire du diagnostic reste), un degré est ensuite refusé, et le compte rendu écrit
+    « Presbyphagie » seule."""
+    services.enregistrer_rubrique(bilan, "severite_dysphagie",
+                                  {"choix": "moderee", "commentaire": "Commentaire fictif"},
+                                  utilisateur)
+    services.enregistrer_rubrique(bilan, "nature_trouble", {"choix": "presbyphagie"},
+                                  utilisateur)
+    donnees = BilanDeglutition.objects.get(bilan=bilan).donnees
+    assert donnees["nature_trouble"] == {"choix": "presbyphagie"}
+    assert donnees["severite_dysphagie"] == {"commentaire": "Commentaire fictif"}
+    with pytest.raises(services.RubriqueInvalide) as erreur:
+        services.enregistrer_rubrique(bilan, "severite_dysphagie", {"choix": "legere"},
+                                      utilisateur)
+    assert "presbyphagie n'a pas de degré" in str(erreur.value)
+    html = rendu.html_crbo(Bilan.objects.get(pk=bilan.pk))
+    trouble = re.search(r'<div class="trouble"[^>]*>(.*?)</div>', html, re.S).group(1)
+    assert re.sub(r"<[^>]+>|\s", "", trouble) == "Presbyphagie"
+    assert "ysphagie" not in _texte(trouble) and "Commentaire fictif" in _texte(html)
+    assert services.manquants_entete(bilan) == []  # pas de degré à demander
+
+
+def test_d134_trouble_exige_jamais_deduit(bilan_vide, utilisateur, faux_pdf):
+    """Un degré coché sans trouble : rien n'est déduit, le compte rendu n'écrit aucun
+    trouble et ne peut pas être finalisé (donc pas envoyé) ; une dysphagie sans degré non
+    plus. La saisie, elle, est enregistrée."""
+    bilan = bilan_vide
+    services.enregistrer_rubrique(bilan, "severite_dysphagie", {"choix": "severe"},
+                                  utilisateur)
+    assert re.search(r'<div class="trouble"[^>]*hidden>', rendu.html_crbo(bilan))
+    with pytest.raises(services.EnTeteIncomplete) as erreur:
+        services.finaliser(bilan, utilisateur, generer_pdf=faux_pdf)
+    assert erreur.value.manquants == [("nature_trouble", sch.MANQUE_TROUBLE)]
+    assert "Trouble (dysphagie ou presbyphagie)" in str(erreur.value)
+    services.enregistrer_rubrique(bilan, "severite_dysphagie", {"choix": None}, utilisateur)
+    services.enregistrer_rubrique(bilan, "nature_trouble", {"choix": "dysphagie"}, utilisateur)
+    assert services.manquants_entete(bilan) == [("severite_dysphagie", sch.MANQUE_SEVERITE)]
+    with pytest.raises(services.EnTeteIncomplete):
+        services.finaliser(bilan, utilisateur, generer_pdf=faux_pdf)
+    assert faux_pdf.html == [] and Bilan.objects.get(pk=bilan.pk).statut == StatutBilan.BROUILLON
+    services.enregistrer_rubrique(bilan, "severite_dysphagie", {"choix": "legere"}, utilisateur)
+    finalise = services.finaliser(bilan, utilisateur, generer_pdf=faux_pdf)
+    assert "Dysphagie légère" in re.sub(r"\s+", " ", _texte(faux_pdf.html[-1]))
+    assert finalise.statut == StatutBilan.FINALISE
+
+
+def test_d104_un_bilan_d_avant_se_lit_dysphagie(bilan, utilisateur, faux_pdf):
+    deglutition = bilan.deglutition
+    deglutition.version_schema = 3
+    deglutition.donnees = {"severite_dysphagie": {"choix": "moderee"}}
+    deglutition.save()
+    finalise = services.finaliser(bilan, utilisateur, generer_pdf=faux_pdf)
+    texte = re.sub(r"\s+", " ", _texte(rendu.html_crbo(finalise)))
+    assert "Dysphagie modérée" in texte and "resbyphagie" not in texte
+
+
+def test_d104_rien_d_ecrit_sans_diagnostic(bilan_vide):
+    bilan = bilan_vide
+    html = rendu.html_crbo(bilan)
+    assert re.search(r'<div class="trouble"[^>]*hidden>', html)
+    # Aucun trouble écrit (le libellé masqué « Sévérité de la dysphagie » sert aux tests).
+    assert "Dysphagie" not in _texte(html) and "Presbyphagie" not in _texte(html)
+
+
+# --- Structure du modèle (D50), document autonome mis en page en deux pages au plus (D133) ---
+
+
+def test_d133_document_autonome_et_mis_en_page(bilan):
+    """Le document imprimé ne charge rien : polices et script intégrés, aucun lien."""
+    html = rendu.html_crbo(bilan)
+    assert "<link" not in html and 'src="http' not in html and "url(http" not in html
+    assert "<script src=" not in html and "crbo-mesure" in html
+    assert 'class="page-crbo"' in html
+    assert "size: A4" in html
+    assert "{#" not in html and "#}" not in html  # aucun commentaire de gabarit imprimé
+
+
+def test_d50_strategies_ecrivent_les_choix_retenus_a_la_suite(bilan, utilisateur):
+    services.enregistrer_rubrique(bilan, "texture", {"choix": "texture_hachee"}, utilisateur)
+    services.enregistrer_rubrique(bilan, "hydratation",
+                                  {"choix": ["eau_gelifiee", "liquides_epaissis"]}, utilisateur)
+    html = rendu.html_crbo(Bilan.objects.get(pk=bilan.pk))
+    texte = re.sub(r"\s+", " ", _texte(html))
+    assert "Texture : Texture hachée" in texte
+    assert "Hydratation : Eau gélifiée, Tout liquide à épaissir" in texte
+    assert "Eau plate" not in texte and "Texture mixée" not in texte
+    # Une rubrique sans choix garde son libellé, comme dans le modèle (« Pain : »).
+    assert "Pain : " in texte
+
+
+def test_d50_ordre_et_disposition_du_modele(complet):
+    """Blocs du modèle dans l'ordre ; tableau des observations (libellé puis cinq colonnes) ;
+    motricité (Zone, Praxies évaluées, Perturbations) ; repas (SOLIDES / LIQUIDES) ;
+    diagnostic puis stratégies ; mentions et signature côte à côte."""
+    bilan, _ = complet
+    html = rendu.html_crbo(bilan)
+    blocs = re.findall(r'data-bloc="([a-z_]+)"', html)
+    assert blocs[:9] == ["entete", "destinataire", "observations_generales",
+                         "motricite_bucco_faciale", "commentaires_specifiques",
+                         "observations_repas", "diagnostic", "strategies", "pied"]
+    observations = html[html.index('class="grille observations"'):]
+    assert observations.index("<colgroup>") < observations.index("</colgroup>")
+    assert observations[:observations.index("</colgroup>")].count("<col ") == 6
+    texte = _texte(html)
+    assert texte.index("Zone") < texte.index("Praxies évaluées") < texte.index("Perturbations")
+    assert texte.index("SOLIDES") < texte.index("LIQUIDES")
+    # Conclusion et projet (données communes) sous le diagnostic, avant les stratégies.
+    assert texte.index("Diagnostic Orthophonique") < texte.index("Conclusion fictive") \
+        < texte.index("Stratégies d’adaptation")
+
+
+def test_d133_tailles_et_dispositions_du_modele(complet):
+    """Aux tailles du modèle : texte de 10 pt, marges de 5 mm ; une case par ligne pour les
+    difficultés au repas, les défauts et les stratégies (plus de colonnes ni de « à la
+    suite ») ; cadre de 5 cm des commentaires ; case grise à droite du diagnostic."""
+    bilan, _ = complet
+    html = rendu.html_crbo(bilan)
+    assert "font-size: calc(10pt * var(--e))" in html
+    assert "margin: 5mm 5mm 14mm 5mm" in html
+    assert "column-count" not in html and "en-ligne" not in html
+    assert "height: calc(50mm * var(--e))" in html
+    assert 'class="cadre case-grise"' in html
+    # Morceaux insécables : titres collés à ce qui suit, signature à ce qui précède.
+    assert html.count('<h2 class="titre-bloc" data-insecable="titre">') == 4
+    assert re.search(r'<tr class="pied"[^>]*data-insecable="suite"', html)
+    assert html.count('<li data-insecable="">') == 12  # un défaut par ligne

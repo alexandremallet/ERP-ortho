@@ -364,7 +364,7 @@ def test_lexique_recherche_au_fil_de_la_frappe(page, url):
     page.goto(url("/lexique/"))
     total = page.locator(".lexique-entree").count()
     assert total >= 40
-    champ = page.get_by_label("Chercher un mot")
+    champ = page.get_by_label("Chercher un mot", exact=True)
     champ.fill("modérateur")
     expect(page.locator("#terme-ticket_moderateur")).to_be_visible()
     expect(page.locator("#terme-ald")).to_be_hidden()

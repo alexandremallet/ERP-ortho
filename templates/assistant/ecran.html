@@ -2,8 +2,16 @@
 {% block titre %}Assistant{% endblock %}
 {% block contenu %}
   <h1>Assistant</h1>
+  {% if mode_payant %}
+    {# Décision D132 : phrase claire et permanente tant que le modèle payant est choisi. #}
+    <p class="avertissement avertissement-attention" id="assistant-transparence"><strong>Modèle payant : {{ transparence_payant }}</strong></p>
+  {% endif %}
+  {% if cle_a_coller %}
+    <p class="avertissement avertissement-attention" id="assistant-cle-manquante"><strong>L'assistant attend sa clé.</strong> Pour qu'il travaille, collez la clé du modèle payant dans le champ prévu plus bas. Tant qu'elle manque, rien n'est envoyé : les demandes attendent.
+      <a href="#assistant-cle">Aller au champ de la clé</a></p>
+  {% endif %}
   <section class="groupe-champs assistant-savoir-faire" aria-labelledby="assistant-savoir-faire-titre">
-    <p class="assistant-principe"><strong>L'assistant prépare ; rien n'est envoyé, facturé ni validé sans vous. Il ne parle qu'à un ordinateur de votre réseau.</strong></p>
+    <p class="assistant-principe"><strong>L'assistant prépare ; rien n'est envoyé, facturé ni validé sans vous.{% if fournisseur == "maison" %} Il ne parle qu'à un ordinateur de votre réseau.{% endif %}</strong></p>
     <h2 id="assistant-savoir-faire-titre">Ce que l'assistant sait faire</h2>
     {% if competences %}
       <table class="tableau assistant-competences">
@@ -27,36 +35,90 @@
     <p>Il ne modifie jamais rien lui-même : chaque proposition attend que vous la vérifiiez,
       puis que vous l'acceptiez, la corrigiez ou l'ignoriez. Il n'envoie rien, ne facture
       rien et ne coche jamais « vérifié ».</p>
-    <p>Il tourne sur un ordinateur de la maison : vos données ne partent jamais sur Internet.
-      Quand cet ordinateur est éteint, les demandes attendent, sans alerte.</p>
+    {% if fournisseur == "maison" %}
+      <p>Il tourne sur un ordinateur de la maison : vos données ne partent jamais sur Internet.
+        Quand cet ordinateur est éteint, les demandes attendent, sans alerte.</p>
+    {% elif mode_payant %}
+      <p>Il utilise le modèle payant, à toute heure, dès que la tablette a Internet. Sans
+        Internet, les demandes attendent et repartent toutes seules.</p>
+    {% else %}
+      <p class="avertissement avertissement-attention"><strong>{{ avertissement_payant }}</strong></p>
+    {% endif %}
   </section>
 
   <section class="groupe-champs" id="assistant-etat-zone">
     {% include "assistant/_etat.html" %}
   </section>
 
+  <section class="groupe-champs" id="assistant-fournisseur" aria-labelledby="assistant-fournisseur-titre">
+    <h2 id="assistant-fournisseur-titre">Qui lit pour l'assistant</h2>
+    <ul class="assistant-etat-liste">
+      <li><strong>Modèle de la maison</strong> : il tourne sur l'ordinateur de la maison. Rien ne sort du poste ni du réseau de la maison. Il ne répond qu'aux heures de travail ci-dessous, et il est lent (plusieurs minutes pour une photo).</li>
+      <li><strong>Modèle payant (Claude, d'Anthropic)</strong> (réglage par défaut depuis le 23/11/2026) : il répond en quelques secondes, à toute heure, même hors de la maison. Chaque lecture coûte un peu d'argent.</li>
+      <li><strong>Maison d'abord</strong> : le modèle de la maison quand son ordinateur répond ; le modèle payant sinon (hors des heures de travail, ou ordinateur éteint).</li>
+    </ul>
+    <p class="avertissement avertissement-attention" id="assistant-avertissement-payant"><strong>Modèle payant : {{ avertissement_payant }}</strong></p>
+    <p class="aide">Quel que soit votre choix, l'assistant ne fait que proposer : vous vérifiez et validez toujours.</p>
+    {{ reglage_fournisseur }}
+    <div class="assistant-etat-payant" id="assistant-etat-payant">
+      <h3>Modèle payant sur ce poste</h3>
+      <ul class="assistant-etat-liste">
+        <li><strong>Installation :</strong> {% if payant.bibliotheque %}faite.{% else %}Le modèle payant n'est pas encore installé sur ce poste.{% endif %}</li>
+      </ul>
+      {% include "assistant/_cle.html" %}
+      <h3>Ce mois-ci ({{ consommation.mois }})</h3>
+      <p id="assistant-cout-mois">{% if consommation.appels %}{{ consommation.appels }} lecture{{ consommation.appels|pluralize }} par le modèle payant : {{ consommation.jetons_entree }} jetons lus et {{ consommation.jetons_sortie }} jetons écrits, soit {{ consommation.cout_texte }}.{% else %}Aucune lecture par le modèle payant.{% endif %}</p>
+      <p class="aide">Un « jeton » est un petit morceau de texte ; une photo en compte beaucoup. Le montant est une estimation, d'après les prix ci-dessous ; la facture d'Anthropic fait foi.</p>
+      <details class="assistant-avances">
+        <summary>Réglages du modèle payant</summary>
+        {% for html in reglages_payant %}{{ html }}{% endfor %}
+        {% for html in reglages_prix %}{{ html }}{% endfor %}
+      </details>
+    </div>
+  </section>
+
   <section class="groupe-champs" id="assistant-plage">
-    <h2>Heures de travail</h2>
-    <p>L'ordinateur de la maison où tourne l'assistant n'est allumé qu'à certaines heures. En dehors, le logiciel ne cherche pas à le joindre : les demandes attendent tranquillement et repartent à l'heure prévue. Le bouton « Réessayer » d'une demande la fait partir tout de suite, à toute heure.</p>
-    {% for html in reglages_plage %}{{ html }}{% endfor %}
+    {% if mode_payant %}
+      {# Décision D132 : réglages gardés visibles, mais marqués comme réservés au modèle de la maison. #}
+      <h2>Heures de travail du modèle de la maison</h2>
+      <p class="aide" id="assistant-plage-inutile"><strong>Ces heures ne servent qu'au modèle de la maison.</strong> Vous utilisez le modèle payant : il travaille à toute heure, ces réglages sont ignorés. Ils ne resserviront que si vous revenez au modèle de la maison.</p>
+    {% else %}
+      <h2>Heures de travail</h2>
+      <p>L'ordinateur de la maison fait travailler l'assistant aux heures où personne n'utilise la tablette : il peut alors tourner à fond sans gêner. En dehors de ces heures, le logiciel ne lui demande rien : les demandes attendent tranquillement et repartent à l'heure prévue. Le bouton « Réessayer » d'une demande la fait partir tout de suite, à toute heure. Ces heures ne concernent pas le modèle payant, qui répond à toute heure.</p>
+    {% endif %}
+    <div class="assistant-plage-ligne" id="assistant-plage-1">{% for html in plage_1 %}{{ html }}{% endfor %}</div>
+    <div class="assistant-plage-ligne" id="assistant-plage-2">{% for html in plage_2 %}{{ html }}{% endfor %}</div>
+    {% if not mode_payant %}<p class="aide">Première ligne : la plage habituelle. Seconde ligne, facultative : une autre plage, qui peut passer minuit (de 23 h à 6 h) ; choisissez « aucune » pour n'en garder qu'une. Même heure de début et de fin sur la première ligne : à toute heure.</p>{% endif %}
+    {{ reglage_toute_heure }}
   </section>
 
   <section class="groupe-champs" id="assistant-aides">
     <h2>Aides à la demande</h2>
-    <p>Normalement, vous n'avez rien à demander à l'assistant. Si vous le souhaitez, des boutons supplémentaires peuvent apparaître dans certains écrans pour lui confier un travail vous-même : coller un e-mail ou une signature, lire une photo de l'agenda, reformuler un message, chercher où se trouve une réponse.</p>
+    <p>L'assistant travaille seul sur ce qui arrive ; en plus, des boutons « Demander à l'assistant » apparaissent dans certains écrans pour lui confier un travail vous-même : coller un e-mail ou une signature, lire une photo de l'agenda, reformuler un message, chercher où se trouve une réponse. Décochez la case pour les cacher.</p>
     {{ reglage_aides }}
   </section>
 
   <section class="groupe-champs" id="assistant-reglages">
     <h2>Réglages</h2>
     <p class="aide">Chaque réglage s'enregistre dès que vous le quittez.</p>
-    {% for html in reglages %}{{ html }}{% endfor %}
+    {{ reglage_active }}
+    {% if mode_payant %}
+      {# D132 : l'adresse et le modèle de l'ordinateur de la maison ne servent pas au modèle payant. #}
+      <details class="assistant-avances" id="assistant-reglages-maison">
+        <summary>Ordinateur de la maison (ne sert pas au modèle payant)</summary>
+        {% for html in reglages_maison %}{{ html }}{% endfor %}
+      </details>
+    {% else %}
+      <div id="assistant-reglages-maison">{% for html in reglages_maison %}{{ html }}{% endfor %}</div>
+    {% endif %}
     <div class="assistant-test">
       <button type="button" class="bouton bouton-principal"
               hx-post="{% url 'assistant:tester' %}" hx-target="#assistant-resultat-test"
               hx-swap="innerHTML" hx-disabled-elt="this">Tester la connexion</button>
-      <p class="aide">Demande à l'ordinateur de l'assistant la liste de ses modèles, puis lui
-        fait répondre « OK » pour mesurer son temps de réponse.</p>
+      {% if mode_payant %}<p class="aide">Vérifie que tout est en place pour le modèle payant (installation, clé), sans rien lui envoyer : un essai réel serait payant.</p>
+      {% else %}<p class="aide">Demande à l'ordinateur de l'assistant la liste de ses modèles, puis lui
+        fait répondre « OK » pour mesurer son temps de réponse. Avec le modèle payant, il
+        vérifie seulement que tout est en place, sans rien lui envoyer.</p>{% endif %}
       <div id="assistant-resultat-test" aria-live="polite"></div>
     </div>
     <details class="assistant-avances">

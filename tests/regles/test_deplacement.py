@@ -14,6 +14,7 @@ from regles.deplacement import (
     calculer_deplacement,
     choisir_acte_porteur,
     indemnite_kilometrique,
+    mentions_exigees_a_domicile,
     montant_indemnite_forfaitaire,
     type_indemnite_forfaitaire,
 )
@@ -402,3 +403,209 @@ def test_d90_montants_avant_et_apres_le_retour_de_l_ordonnance(grille_2026, coef
     assert porteur.identifiant == 1
     assert bascule[1] == (Decimal("100.75"), Decimal("12.38"))
     assert sum(du for du, _ in bascule.values()) == Decimal("277.49")
+
+
+# --- Décision D115 : visite à domicile de plusieurs patients, aucune mention -----------
+#
+# Question 33, réponse « b » : chez un couple, la mention « à domicile » est demandée pour
+# CHACUN des patients ; le déplacement reste porté par un seul acte (une visite, un
+# déplacement). En établissement hors dotation globale (D90) et en dotation globale, rien
+# ne change.
+
+
+@pytest.mark.parametrize(
+    ("actes", "dotation", "domicile", "attendu"),
+    [
+        # Domicile, un couple : la mention est demandée pour les deux, le premier porte.
+        pytest.param([_acte(1, attente=True), _acte(2, attente=True)], False, True,
+                     ChoixPorteur(1, True, attend_ordonnance=True,
+                                  autres_mentions_a_demander=(2,)),
+                     id="domicile-couple-les-deux"),
+        # Domicile, trois patients : pour chacun, dans l'ordre de saisie.
+        pytest.param([_acte("c", ordre=3), _acte("a", ordre=1), _acte("b", ordre=2)], False,
+                     True, ChoixPorteur("a", True, autres_mentions_a_demander=("b", "c")),
+                     id="domicile-trois-patients-ordre-de-saisie"),
+        # Domicile, case D11 cochée : elle choisit le porteur ; la mention reste demandée
+        # pour tous.
+        pytest.param([_acte(1, attente=True), _acte(2, attente=True, choisi=True)], False,
+                     True, ChoixPorteur(2, True, manuel=True, attend_ordonnance=True,
+                                        autres_mentions_a_demander=(1,)),
+                     id="domicile-couple-case-cochee"),
+        # Domicile, un seul patient : rien de plus qu'avant (D90).
+        pytest.param([_acte(1, attente=True)], False, True,
+                     ChoixPorteur(1, True, attend_ordonnance=True), id="domicile-un-patient"),
+        # Domicile, un acte annulé ne reçoit pas de demande.
+        pytest.param([_acte(1), _acte(2, realise=False)], False, True,
+                     ChoixPorteur(1, True), id="domicile-acte-annule-ignore"),
+        # Domicile, une ordonnance porte déjà la mention : elle porte ; D126 : la mention
+        # reste demandée pour l'autre, qui attend.
+        pytest.param([_acte(1, attente=True), _acte(2, mention=True)], False, True,
+                     ChoixPorteur(2, True, autres_mentions_a_demander=(1,),
+                                  porteur_a_la_mention=True),
+                     id="domicile-une-mention-l-autre-reste-demandee"),
+        # Établissement hors dotation globale : un seul patient (D90 inchangée).
+        pytest.param([_acte(1, attente=True), _acte(2), _acte(3)], False, False,
+                     ChoixPorteur(1, True, attend_ordonnance=True), id="ehpad-un-seul"),
+        # Dotation globale : jamais demandée, même si le lieu était un domicile.
+        pytest.param([_acte(1), _acte(2)], True, False, ChoixPorteur(1, False),
+                     id="dotation-jamais"),
+        pytest.param([_acte(1), _acte(2)], True, True, ChoixPorteur(1, False),
+                     id="dotation-domicile-jamais"),
+    ],
+)
+def test_d115_mention_demandee_pour_chacun_a_domicile(actes, dotation, domicile, attendu):
+    choix = choisir_acte_porteur(actes, dotation_globale=dotation, domicile=domicile)
+    assert choix == attendu
+
+
+@pytest.mark.parametrize(
+    ("domicile", "demandee_pour"),
+    [pytest.param(True, (1, 2), id="domicile"), pytest.param(False, (1,), id="ehpad")],
+)
+def test_d115_mention_demandee_pour(domicile, demandee_pour):
+    choix = choisir_acte_porteur([_acte(1, attente=True), _acte(2, attente=True)],
+                                 domicile=domicile)
+    assert choix.mention_demandee_pour == demandee_pour
+    # Un seul porteur du déplacement dans les deux cas.
+    assert choix.identifiant == 1
+
+
+def test_d115_rien_a_demander_aucune_demande():
+    assert choisir_acte_porteur([_acte(1, mention=True), _acte(2, mention=True)],
+                                domicile=True).mention_demandee_pour == ()
+    assert choisir_acte_porteur([], domicile=True).mention_demandee_pour == ()
+    # Hors domicile, une mention dans la visite suffit (§7 règle 4, inchangé).
+    assert choisir_acte_porteur([_acte(1, mention=True), _acte(2)]).mention_demandee_pour == ()
+
+
+def test_d115_couple_a_domicile_un_seul_deplacement(grille_2026, coefficient_bilan):
+    """Deux bilans 33,99 chez un couple à 30 km aller-retour : une fois les deux
+    ordonnances revenues, un seul IFD et une seule IK, total 88,37 × 2 + 12,38 = 189,12 €."""
+    deplacement = calculer_deplacement(
+        Decimal("30"),
+        type_indemnite_forfaitaire(coefficient_bilan, DATE_ACTE, grille_2026),
+        grille_2026,
+    )
+    parts = parts_acte(montant_acte(coefficient_bilan, grille_2026), grille_2026,
+                       ald_en_rapport=False)
+    avant = choisir_acte_porteur([_acte(1, attente=True), _acte(2, attente=True)], domicile=True)
+    assert avant.mention_demandee_pour == (1, 2) and avant.identifiant == 1
+    apres = choisir_acte_porteur([_acte(1, mention=True), _acte(2, mention=True)], domicile=True)
+    assert apres == ChoixPorteur(1, False)
+    total = sum(
+        repartir(Circuit.F, parts, deplacement.total if i == apres.identifiant else Decimal("0"),
+                 grille_2026).total
+        for i in (1, 2)
+    )
+    assert total == Decimal("189.12")
+
+
+def test_d115_domicile_doit_etre_un_booleen():
+    with pytest.raises(TypeError):
+        choisir_acte_porteur([_acte(1)], domicile=1)
+
+
+# --- Décision D126 : à domicile, CHAQUE ordonnance doit porter la mention -----------------
+#
+# Question 46, point 6 (« il faut que les 2 ordo aient la mention ») : dans un lieu de type
+# domicile hors dotation globale, la mention est exigée sur l'ordonnance de chaque acte
+# réalisé tant que cette ordonnance-là ne la porte pas, même si une autre de la visite la
+# porte. L'acte sans la mention attend (circuit E) ; le déplacement reste unique, porté de
+# préférence par un acte avec la mention, jamais par un acte en attente tant qu'un autre
+# peut le porter (D10). Établissement hors dotation globale et dotation globale : inchangés.
+#
+# Colonnes : actes, dotation globale, domicile, porteur, actes pour lesquels la mention
+# est demandée, déplacement en attente (aucun porteur).
+
+
+@pytest.mark.parametrize(
+    ("actes", "dotation", "domicile", "porteur", "demandee_pour", "tous_en_attente"),
+    [
+        # Domicile.
+        pytest.param([_acte(1, mention=True), _acte(2, attente=True)], False, True,
+                     1, (2,), False, id="domicile-1-avec-2-sans"),
+        pytest.param([_acte(1, attente=True), _acte(2, mention=True)], False, True,
+                     2, (1,), False, id="domicile-1-sans-2-avec-le-2-porte"),
+        pytest.param([_acte(1, attente=True), _acte(2, attente=True)], False, True,
+                     1, (1, 2), False, id="domicile-aucune-mention-d90-d115"),
+        pytest.param([_acte(1, mention=True), _acte(2, mention=True)], False, True,
+                     1, (), False, id="domicile-les-deux-avec"),
+        pytest.param([_acte(1, mention=True), _acte(2, attente=True), _acte(3, attente=True)],
+                     False, True, 1, (2, 3), False, id="domicile-trois-un-avec"),
+        # L'acte avec la mention attend pour une autre raison (signature) : personne ne
+        # peut porter le déplacement, il est « à venir » (D10) ; la mention reste demandée
+        # pour l'autre.
+        pytest.param([_acte(1, mention=True, attente=True), _acte(2, attente=True)], False,
+                     True, None, (2,), True, id="domicile-avec-mention-en-attente-autre-raison"),
+        # Case D11 cochée sur l'acte qui attend la mention : refusée, l'autre porte (D10).
+        pytest.param([_acte(1, mention=True), _acte(2, attente=True, choisi=True)], False,
+                     True, 1, (2,), False, id="domicile-case-cochee-sur-acte-en-attente"),
+        # Case D11 cochée sur un acte qui a la mention : il porte.
+        pytest.param([_acte(1, mention=True), _acte(2, mention=True, choisi=True),
+                      _acte(3, attente=True)], False, True, 2, (3,), False,
+                     id="domicile-case-cochee-avec-mention"),
+        # Acte annulé : rien ne lui est demandé.
+        pytest.param([_acte(1, mention=True), _acte(2, realise=False)], False, True,
+                     1, (), False, id="domicile-acte-annule"),
+        # Établissement hors dotation globale : une mention dans la visite suffit.
+        pytest.param([_acte(1, mention=True), _acte(2)], False, False,
+                     1, (), False, id="ehpad-une-mention-suffit"),
+        pytest.param([_acte(1), _acte(2, mention=True)], False, False,
+                     2, (), False, id="ehpad-une-mention-suffit-2"),
+        pytest.param([_acte(1, attente=True), _acte(2)], False, False,
+                     1, (1,), False, id="ehpad-aucune-mention-d90-un-seul"),
+        # Dotation globale : jamais demandée, même au domicile.
+        pytest.param([_acte(1, mention=True), _acte(2)], True, True,
+                     1, (), False, id="dotation-domicile-jamais"),
+        pytest.param([_acte(1), _acte(2)], True, True, 1, (), False,
+                     id="dotation-domicile-aucune-mention-jamais"),
+        pytest.param([_acte(1), _acte(2)], True, False, 1, (), False,
+                     id="dotation-etablissement-jamais"),
+    ],
+)
+def test_d126_mention_exigee_sur_chaque_ordonnance_a_domicile(
+        actes, dotation, domicile, porteur, demandee_pour, tous_en_attente):
+    choix = choisir_acte_porteur(actes, dotation_globale=dotation, domicile=domicile)
+    assert choix.identifiant == porteur
+    assert choix.mention_demandee_pour == demandee_pour
+    assert choix.mention_a_demander is bool(demandee_pour)
+    assert choix.tous_en_attente is tous_en_attente
+    # Jamais porté par un acte en attente (D10), sauf l'exception D90 : aucune ordonnance
+    # réalisée de la visite n'a la mention.
+    realises = [a for a in actes if a.realise]
+    if porteur in {a.identifiant for a in realises if a.en_attente}:
+        assert choix.attend_ordonnance
+        assert not any(a.mention_a_domicile for a in realises)
+
+
+def test_d126_mentions_exigees_a_domicile():
+    actes = [_acte("c", ordre=3), _acte("a", ordre=1, mention=True), _acte("b", ordre=2),
+             _acte("d", ordre=4, realise=False)]
+    assert mentions_exigees_a_domicile(actes) == ("b", "c")
+    assert mentions_exigees_a_domicile([]) == ()
+
+
+def test_d126_couple_a_domicile_un_seul_deplacement(grille_2026, coefficient_bilan):
+    """Chez un couple à 30 km aller-retour : la première ordonnance revient avec la
+    mention, elle part avec le déplacement (88,37 + 12,38) ; la seconde attend. Une fois
+    la seconde revenue, total 189,12 € avec un seul IFD et une seule IK."""
+    deplacement = calculer_deplacement(
+        Decimal("30"),
+        type_indemnite_forfaitaire(coefficient_bilan, DATE_ACTE, grille_2026),
+        grille_2026,
+    )
+    parts = parts_acte(montant_acte(coefficient_bilan, grille_2026), grille_2026,
+                       ald_en_rapport=False)
+    pendant = choisir_acte_porteur([_acte(1, mention=True), _acte(2, attente=True)],
+                                   domicile=True)
+    assert pendant.identifiant == 1 and pendant.mention_demandee_pour == (2,)
+    assert repartir(Circuit.F, parts, deplacement.total, grille_2026).total == Decimal("100.75")
+    apres = choisir_acte_porteur([_acte(1, mention=True), _acte(2, mention=True)],
+                                 domicile=True)
+    assert apres.identifiant == 1 and apres.mention_demandee_pour == ()
+    total = sum(
+        repartir(Circuit.F, parts, deplacement.total if i == apres.identifiant else Decimal("0"),
+                 grille_2026).total
+        for i in (1, 2)
+    )
+    assert total == Decimal("189.12")

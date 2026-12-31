@@ -285,8 +285,12 @@ def _valider_contenu(canal: str, corps: str, pieces: list[Document]) -> None:
 
 
 def preparer(*, canal, destinataire=None, adresse="", objet="", corps="", pieces=(),
-             objet_lie=None) -> Envoi:
-    """Crée un envoi `a_confirmer`. Rien ne part."""
+             objet_lie=None, texte_personnalise: str = "") -> Envoi:
+    """Crée un envoi `a_confirmer`. Rien ne part.
+
+    ``texte_personnalise`` : phrase de ``personnalisation.mention`` quand le texte vient
+    d'un modèle personnalisé pour un établissement ou un contact (décision D100) ;
+    montrée dans l'aperçu de l'envoi."""
     if canal not in CanalEnvoi.values:
         raise ValueError(f"Canal d'envoi inconnu : {canal}")
     adresse = (adresse or "").strip() or adresse_du_contact(destinataire, canal)
@@ -310,6 +314,7 @@ def preparer(*, canal, destinataire=None, adresse="", objet="", corps="", pieces
             corps=corps,
             objet_type=objet_lie._meta.label_lower if objet_lie is not None else "",
             objet_id=objet_lie.pk if objet_lie is not None else None,
+            texte_personnalise=(texte_personnalise or "")[:300],
         )
         if pieces:
             envoi.pieces.set(pieces)
@@ -333,6 +338,7 @@ def apercu(envoi: Envoi) -> dict:
             for d in envoi.pieces.order_by("pk")
         ],
         "simulation": registre.simulation_active(envoi.canal),
+        "texte_personnalise": envoi.texte_personnalise,
     }
 
 

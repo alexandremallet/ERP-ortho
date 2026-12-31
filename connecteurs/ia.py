@@ -85,6 +85,9 @@ class ReponseIA:
     jetons_sortie: int | None
     modele: str
     simule: bool
+    # Vrai si la réponse vient du modèle payant (connecteurs.ia_claude) : ses jetons sont
+    # comptés pour le suivi du coût (apps.assistant.services).
+    payant: bool = False
 
 
 class ErreurIA(Exception):
@@ -93,6 +96,11 @@ class ErreurIA(Exception):
 
 class IAInjoignable(ErreurIA):
     """Réseau absent, délai dépassé, serveur éteint : on réessaiera plus tard."""
+
+
+class ErreurIADefinitive(ErreurIA):
+    """Refaire la même demande ne changerait rien (refus du modèle, clé refusée, modèle
+    inconnu…) : la demande passe tout de suite « en échec », sans nouvel essai."""
 
 
 class ReponseIAInvalide(ErreurIA):

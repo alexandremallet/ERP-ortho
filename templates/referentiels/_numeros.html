@@ -1,0 +1,63 @@
+{% comment %}« Autres numéros » d'une fiche de contact ou de lieu (décision D124 du 22/11/2026).
+Chaque numéro : bouton « Appeler », sorte, note, « Retirer » (le numéro est archivé, jamais
+supprimé). Ajout en un geste, sans quitter la fiche. Les numéros lus dans un e-mail par
+l'assistant attendent ici votre accord (D125). Contexte : `numeros` (views.contexte_numeros).{% endcomment %}
+{% load dossiers assistant %}{% with n=numeros %}
+<div class="autres-numeros" id="{{ n.id }}" aria-labelledby="{{ n.id }}-titre"
+     {% if n.recharger %}hx-get="{% url 'referentiels:numeros' n.modele n.fiche.pk %}" hx-trigger="assistant-change from:body delay:400ms" hx-swap="outerHTML" hx-target="this"{% endif %}>
+  <h3 id="{{ n.id }}-titre">Autres numéros</h3>
+  {% if n.message %}
+    <p class="numeros-message" role="status">{{ n.message }}{% if n.retire and n.modifiable %}
+      <button type="button" class="bouton" hx-post="{% url 'referentiels:numero_remettre' n.retire.pk %}" hx-target="#{{ n.id }}" hx-swap="outerHTML">Remettre ce numéro</button>{% endif %}</p>
+  {% endif %}
+  {% if n.erreur %}<p class="numeros-erreur" role="alert">{{ n.erreur }}</p>{% endif %}
+  {% if n.autres %}
+    <ul class="liste-numeros">
+      {% for autre in n.autres %}
+        <li class="numero-ligne" id="numero-{{ autre.pk }}">
+          <a class="bouton bouton-appel-numero" href="tel:{{ autre.numero|tel }}" aria-label="Appeler le {{ autre.numero }}">Appeler</a>
+          <span class="numero-texte">
+            <strong class="numero-valeur">{{ autre.numero }}</strong>
+            <span class="numero-sorte">{{ autre.get_sorte_display }}</span>
+            {% if autre.note %}<span class="numero-note">{{ autre.note }}</span>{% endif %}
+          </span>
+          {% if n.modifiable %}
+          <form method="post" action="{% url 'referentiels:numero_retirer' autre.pk %}" class="numero-retirer"
+                hx-post="{% url 'referentiels:numero_retirer' autre.pk %}" hx-target="#{{ n.id }}" hx-swap="outerHTML">
+            {% csrf_token %}
+            <button type="submit" class="bouton" aria-label="Retirer le {{ autre.numero }}">Retirer</button>
+          </form>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="vide">Aucun autre numéro.</p>
+  {% endif %}
+  {% if n.modifiable %}
+  <form method="post" action="{% url 'referentiels:numero_ajouter' n.modele n.fiche.pk %}" class="ajout-numero"
+        hx-post="{% url 'referentiels:numero_ajouter' n.modele n.fiche.pk %}" hx-target="#{{ n.id }}" hx-swap="outerHTML">
+    {% csrf_token %}
+    <div class="ajout-numero-champ ajout-numero-numero">
+      <label class="libelle" for="{{ n.id }}-numero">Numéro à ajouter</label>
+      <input type="tel" inputmode="tel" id="{{ n.id }}-numero" name="numero" maxlength="30" autocomplete="off"
+             placeholder="01 00 00 00 12" value="{{ n.saisie.numero }}" required>
+    </div>
+    <div class="ajout-numero-champ">
+      <label class="libelle" for="{{ n.id }}-sorte">Sorte de ligne</label>
+      <select id="{{ n.id }}-sorte" name="sorte">
+        <option value="">Selon le numéro</option>
+        {% for code, libelle in n.sortes %}<option value="{{ code }}"{% if n.saisie.sorte == code %} selected{% endif %}>{{ libelle }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="ajout-numero-champ ajout-numero-note">
+      <label class="libelle" for="{{ n.id }}-note">Note (facultatif)</label>
+      <input type="text" id="{{ n.id }}-note" name="note" maxlength="80" autocomplete="off"
+             placeholder="accueil de nuit, ligne directe…" value="{{ n.saisie.note }}">
+    </div>
+    <button type="submit" class="bouton bouton-principal">Ajouter ce numéro</button>
+  </form>
+  {% endif %}
+  {% propositions n.fiche titre="Numéro lu dans un e-mail : l'ajouter ?" competences=n.code_proposition %}
+</div>
+{% endwith %}

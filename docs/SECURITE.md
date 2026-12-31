@@ -391,3 +391,111 @@ d'erreur avec les valeurs).
   la logique métier interne des services seulement par recherche ciblée.
 - Les fichiers en cours d'écriture par les autres agents (`apps/documents/views.py`,
   `messagerie.py`, `connecteurs/smtp.py`, `brouillon.py`) : relus partiellement.
+
+## 8. Flux ajoutés après l'audit
+
+### Dictée à la voix (décision D105, 22/11/2026)
+
+Un micro est posé à côté de chaque champ de texte libre (`static/js/dictee.js`). Ce qui est
+dicté contient des données de santé et des noms : le réglage « Dictée à la voix »
+(Paramètres du cabinet, champ `ParametresCabinet.mode_dictee`) dit où la voix est reconnue.
+
+| Mode | Ce qui sort du poste | État par défaut |
+| --- | --- | --- |
+| Sur la tablette (`appareil`) | **Rien de ce qui est dicté.** Chrome reconnaît la voix sur l'appareil (`processLocally`). Une seule fois, au premier toucher du micro, Chrome télécharge depuis Google la reconnaissance du français (`SpeechRecognition.install`) : un téléchargement, sans envoi du son ni du texte | **Allumé** |
+| En ligne (`en_ligne`) | **Le son de tout ce qui est dicté**, envoyé par Chrome au service de reconnaissance de Google, qui renvoie le texte | Éteint : seulement si l'utilisateur le choisit lui-même |
+| Éteinte (`eteinte`) | Rien : aucun micro affiché | — |
+
+Garde-fous :
+- En mode « sur la tablette », si ce Chrome ne sait pas reconnaître le français sur
+  l'appareil (méthode `available` absente, réglage `processLocally` absent ou ignoré,
+  réponse `unavailable`, téléchargement refusé, erreur `service-not-allowed` ou
+  `language-not-supported`), le micro affiche un message et **ne lance aucune
+  reconnaissance** : jamais de bascule silencieuse vers le service en ligne (vérifié par
+  `tests/interface/test_dictee.py`, qui compte les reconnaissances créées).
+- Le mode « en ligne » ne s'allume que par un choix exprès dans les Paramètres, avec le
+  texte « Le son de ce que vous dictez est envoyé au service de reconnaissance de Chrome,
+  chez Google ». Chaque changement de mode est tracé au journal d'audit
+  (`reglage_dictee`, ancien et nouveau mode : des codes, aucune donnée saisie).
+- Le script ne fait lui-même aucun appel réseau et ne journalise rien : le texte reconnu
+  reste dans le champ et suit le chemin normal d'enregistrement (édition en ligne).
+- Micro : Chrome demande l'autorisation au premier usage, pour l'origine 127.0.0.1 de
+  l'application. Aucun en-tête `Permissions-Policy` n'est posé : `microphone` et
+  `on-device-speech-recognition` valent pour la page elle-même (défaut `self`) ; aucun cadre
+  d'une autre origine ne peut s'afficher (`frame-src 'self'`).
+- Le mode « en ligne » ferait de Google un destinataire de données de santé : à n'allumer
+  qu'après une décision de l'utilisateur, en connaissance de cause (comme le modèle d'IA
+  payant, brief §17).
+
+Point ouvert : quand la dictée sur la tablette n'est pas disponible, le message propose la
+dictée de Windows (touche Windows + H). Cette dictée est hors de l'application, et la
+saisie vocale de Windows s'appuie, à notre connaissance, sur une reconnaissance en ligne
+de Microsoft (non vérifié sur la Surface, sans réseau ici) : le son sortirait alors du
+poste, vers Microsoft. À trancher (garder la suggestion, la retirer, ou l'assortir d'un
+avertissement).
+
+### Modèle payant de l'assistant (décision D108, 22/11/2026)
+
+L'assistant peut lire avec un modèle payant (Claude, d'Anthropic) en plus du modèle de la
+maison. Réglage « Qui lit pour l'assistant » (écran Plus → Assistant, champ
+`ParametresIA.fournisseur`) :
+
+| Choix | Ce qui sort du poste | État par défaut |
+| --- | --- | --- |
+| Modèle de la maison (`maison`) | **Rien** : le modèle tourne sur un ordinateur du réseau de la maison (`connecteurs/ia.py`, adresses privées seulement) | **Choisi** |
+| Modèle payant (`payant`) | **Tout ce que l'assistant lit** : consigne, texte (e-mails, notes dictées, messages vocaux transcrits) et images (photos d'ordonnances, de l'agenda), envoyés à Anthropic (`https://api.anthropic.com`), hors de France, avec la clé du compte | Éteint : seulement si l'utilisateur le choisit |
+| Maison d'abord (`maison_puis_payant`) | La même chose, pour les demandes que l'ordinateur de la maison ne traite pas (hors de ses heures, ou injoignable) | Éteint |
+
+Garde-fous :
+- Le connecteur (`connecteurs/ia_claude.py`) passe par la bibliothèque officielle
+  `anthropic`, importée seulement au premier appel ; tant qu'elle n'est pas installée,
+  l'écran dit « Le modèle payant n'est pas encore installé sur ce poste. ». L'adresse du
+  service est passée explicitement (une variable d'environnement ne peut pas la détourner).
+- **Où vit la clé (décision D120, 22/11/2026).** Elle se colle sur l'écran Plus → Assistant
+  (champ masqué comme un mot de passe, sans saisie automatique ni micro, bouton
+  « Enregistrer la clé ») et part dans le **gestionnaire d'identifiants de Windows** (le
+  « coffre », service `OrthoGestion`, nom `assistant-anthropic`), par le même mécanisme que
+  la phrase de la sauvegarde et le mot de passe de la messagerie (`apps/sauvegarde/coffre.py`,
+  bibliothèque `keyring`) : Windows la chiffre pour la session de l'utilisateur
+  (`apps/assistant/cle.py`). Seul un contrôle de forme est fait (non vide, sans espace ni
+  retour à la ligne, de 20 à 500 caractères) ; elle n'est pas vérifiée par un appel (payant).
+- Elle n'est plus jamais affichée, ni en entier ni en partie : l'écran dit « Clé enregistrée
+  le … » ou « Aucune clé », et propose « Remplacer » et « Retirer la clé ». Elle n'est jamais
+  dans la base (seule la date de l'enregistrement y est, `ParametresIA.cle_enregistree_le`),
+  ni dans la session (la réponse est une redirection, les messages ne la citent pas), une
+  adresse, un journal, le journal d'audit (qui note seulement le geste :
+  `ia_cle_enregistree`, `ia_cle_retiree`, `ia_cle_fichier_range`), une sauvegarde ou le
+  paquet d'installation. Les vues sont marquées `sensitive_post_parameters` /
+  `sensitive_variables` (rapports d'erreur de Django) et `never_cache` (en plus du
+  `Cache-Control: no-store` de toutes les pages). En test, le vrai coffre n'est jamais
+  utilisé (coffre en mémoire sous `ASSISTANT_CLIENT_REEL_INTERDIT`).
+- Ordre de lecture à l'usage : le coffre d'abord ; sinon, ancienne façon gardée pour un
+  essai, le fichier `<dossier des données>/secrets/anthropic.key` ou le fichier désigné par
+  la variable `ORTHO_FICHIER_CLE_ANTHROPIC`. Un fichier trouvé dans le dossier `secrets`
+  (clé en clair sur le disque, moins sûre) fait apparaître le bouton « Ranger cette clé dans
+  le coffre et effacer le fichier » : geste explicite, jamais automatique ; le fichier n'est
+  effacé qu'après relecture de la clé dans le coffre. Le fichier désigné par la variable
+  n'est jamais touché. Le dossier `secrets` n'est plus créé d'office. La sauvegarde
+  n'emporte que la base, `documents/` et `journaux/` : le dossier `secrets/` n'y est jamais
+  (vérifié par `tests/sauvegarde/test_secrets_exclus.py`) ; le paquet d'installation écarte
+  tout dossier `secrets` et tout fichier `*.key`.
+- Rien de ce qui est envoyé ou reçu n'est journalisé : les messages d'erreur sont des
+  phrases fixes (jamais le message du service), les journaux de la bibliothèque et de sa
+  couche réseau sont ramenés au niveau « avertissement ». Le journal d'audit garde le
+  changement de fournisseur (`ia_fournisseur`, ancien et nouveau code) et les essais
+  (`ia_essai_payant`) ; la table `ConsommationIA` garde, par appel payant, la date, la
+  compétence, le modèle et le nombre de jetons, sans contenu.
+- Le bouton « Tester la connexion » n'appelle jamais le modèle payant ; l'essai réel se fait
+  par `manage.py assistant_essai_payant --reel` (une question sans aucune donnée, et avec
+  `--image` une fausse ordonnance fabriquée sur place).
+- Essai sur de vraies ordonnances (décision D131) : `manage.py assistant_essai_dossier "<dossier>" --sortie "<dossier>" [--limite N] [--reel]` lit le dossier en lecture seule, ne crée rien dans le logiciel, et n'envoie rien sans `--reel` (même question que « Lire l'ordonnance », `apps.ordonnances.ia.requete_lecture`).
+  Écran, journaux et journal d'audit (`ia_essai_dossier`) : des compteurs seulement, jamais un nom de fichier, une valeur lue ni un message d'erreur brut ; le détail va dans `essai-ordonnances-AAAAMMJJ-HHMMSS.html`, fichier autonome du dossier de sortie, pour l'utilisateur seul.
+  Avec `--reel`, refus si la sortie est dans le projet, le dossier des données, le dossier source ou un dossier synchronisé (Drive, OneDrive, Dropbox…), ou si la source est dans le projet ; ce fichier contient des données de santé : à supprimer après relecture.
+- En test, aucun client réel ne peut être obtenu (`ASSISTANT_SIMULE`,
+  `ASSISTANT_CLIENT_REEL_INTERDIT`) ; les tests utilisent un faux module `anthropic`.
+- Le principe ne change pas : l'assistant propose, l'utilisateur vérifie et valide.
+
+Pour l'éteindre : choisir « Modèle de la maison » (écran Assistant), ou « Retirer la clé »
+(et effacer le fichier de clé s'il y en a un). Point ouvert : Anthropic devient destinataire de données de santé ; le contrat et la
+conservation des données chez Anthropic (durée, lieu) restent à vérifier avant un usage réel
+(brief §10, §17 « Modèle payant »).

@@ -2,10 +2,14 @@
   <h2>Ajouter un acte</h2>
   <div class="champ">
     <label class="libelle" for="recherche-patient">Rechercher un patient de {{ visite.lieu }}</label>
+    {% load ajout_rapide %}{# « + » : patient créé sans quitter l'écran, puis choisi (D101). #}
+    <div class="avec-ajout-rapide">
     <input type="search" id="recherche-patient" name="q" autocomplete="off" placeholder="Nom ou prénom"
            hx-get="{% url 'actes:patients_visite' visite.pk %}" hx-trigger="input changed delay:250ms, search"
            hx-include="#recherche-patient, #ajout-acte [name='patient']"
            hx-target="#choix-patients" hx-swap="outerHTML">
+    {% ajout_rapide "patient" mode="radios" cible="#choix-patients" champ="patient" recherche="#recherche-patient" lieu=visite.lieu strict=True libelle="Ajouter un patient (fiche nouvelle)" %}
+    </div>
   </div>
   <form method="post" action="{% url 'actes:ajouter_acte' visite.pk %}">
     {% csrf_token %}
@@ -14,14 +18,15 @@
       <legend class="libelle">Patient</legend>
       {% include "actes/_choix_patients.html" %}
       {% if form_acte.patient.errors %}<ul class="erreurs">{% for e in form_acte.patient.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
-      {% if url_creer_patient %}<p class="aide">Patient absent de la liste ? <a href="{{ url_creer_patient }}">Créer la fiche patient</a>.</p>{% endif %}
+      <p class="aide">Patient absent de la liste ? Touchez « + » à côté de la recherche : sa fiche est créée sans quitter cet écran.</p>
     </fieldset>
     <div class="grille-champs">
-      <div class="champ{% if form_acte.type.errors %} champ-erreur{% endif %}">
-        <span class="libelle">{{ form_acte.type.label }}</span>
+      {# Décision D136 : premier bilan ou renouvellement, choisi à chaque ajout ; rien n'est coché d'office. #}
+      <fieldset class="champ choix segments ajout-acte-type{% if form_acte.type.errors %} champ-erreur{% endif %}">
+        <legend class="libelle">{{ form_acte.type.label }} <span class="discret">(à choisir à chaque fois)</span></legend>
         {{ form_acte.type }}
         {% if form_acte.type.errors %}<ul class="erreurs">{% for e in form_acte.type.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
-      </div>
+      </fieldset>
       <div class="champ{% if form_acte.nomenclature.errors %} champ-erreur{% endif %}{% if not form_acte.nomenclature.value %} champ-vide-important{% endif %}">
         <label class="libelle" for="{{ form_acte.nomenclature.id_for_label }}">{{ form_acte.nomenclature.label }}</label>
         {{ form_acte.nomenclature }}
@@ -30,11 +35,11 @@
       </div>
       <div class="champ champ-large{% if form_acte.prescripteur.errors %} champ-erreur{% endif %}">
         <label class="libelle" for="{{ form_acte.prescripteur.id_for_label }}">{{ form_acte.prescripteur.label }}</label>
-        {{ form_acte.prescripteur }}
+        <div class="avec-ajout-rapide">{{ form_acte.prescripteur }}{% ajout_rapide "medecin" mode="select" cible="#"|add:form_acte.prescripteur.id_for_label libelle="Ajouter un médecin prescripteur" %}</div>
         {% if form_acte.prescripteur.errors %}<ul class="erreurs">{% for e in form_acte.prescripteur.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
       </div>
     </div>
-    <p class="aide">L'acte est créé à la date de la visite, sans pièce cochée et ordonnance absente : complétez ensuite son bloc.</p>
+    <p class="aide">L'acte est créé à la date de la visite, sans pièce cochée et ordonnance absente : complétez ensuite son bloc. Le type (premier bilan ou renouvellement) se change aussi ensuite, sur l'acte.</p>
     <button type="submit" class="bouton bouton-principal">Ajouter l'acte</button>
   </form>
 </section>

@@ -1,0 +1,113 @@
+/* Dictée à la voix : micro des champs de texte (static/js/dictee.js, décision D105).
+
+   Le bouton est posé après le champ, en position absolue ancrée sur le champ (CSS anchor
+   positioning) : il ne prend aucune place, la mise en page ne bouge pas (paysage
+   1440 × 960 comme portrait 960 × 1440). Cible tactile de 44 × 44 px, logée dans le coin
+   droit du champ ; le champ reçoit une marge intérieure à droite pour que le texte ne
+   passe pas sous le micro. Sans ancrage CSS (navigateur ancien), le micro se place sous
+   le champ, dans le flux.
+
+   Les feuilles des applications se chargent après celle-ci : les règles qui doivent
+   l'emporter sur elles portent deux classes (.dictee-champ.dictee-champ). */
+
+.dictee-porteur { position: relative; }
+
+.dictee-micro {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 1.5px solid var(--bord-fort, var(--bord));
+  border-radius: var(--rayon);
+  background: var(--bouton-fond, var(--surface));
+  color: var(--texte-doux);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.dictee-micro svg { width: 24px; height: 24px; flex: none; pointer-events: none; }
+.dictee-micro:active { transform: scale(0.94); }
+.dictee-micro:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+.dictee-micro[aria-busy="true"] { opacity: 0.6; }
+
+/* Ancrage CSS : le micro dans le coin droit du champ (centré sur une ligne, en haut d'une
+   zone de texte). */
+.dictee-ancrage .dictee-micro {
+  position: absolute;
+  z-index: 1;
+  margin: 0;
+  top: calc(anchor(top) + 1px);
+  right: calc(anchor(right) + 2px);
+  border-color: transparent;
+  background: transparent;
+  position-visibility: anchors-visible;
+}
+.dictee-ancrage input.dictee-champ + .dictee-micro { top: calc(anchor(center) - 22px); }
+.dictee-ancrage input.dictee-champ.dictee-champ,
+.dictee-ancrage textarea.dictee-champ.dictee-champ { padding-right: 50px; }
+
+/* Écoute en cours : impossible à manquer. */
+.dictee-micro.dictee-ecoute,
+.dictee-ancrage .dictee-micro.dictee-ecoute {
+  background: var(--erreur);
+  border-color: var(--erreur);
+  color: var(--sur-couleur, #ffffff);
+  animation: dictee-pulsation 1.2s ease-in-out infinite;
+}
+.dictee-champ.dictee-champ-ecoute.dictee-champ-ecoute {
+  border-color: var(--erreur);
+  box-shadow: 0 0 0 4px var(--erreur-pale, rgba(179, 38, 30, 0.25));
+}
+@keyframes dictee-pulsation {
+  0%, 100% { box-shadow: 0 0 0 0 var(--erreur); }
+  50% { box-shadow: 0 0 0 6px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dictee-micro.dictee-ecoute, .dictee-ancrage .dictee-micro.dictee-ecoute { animation: none; }
+}
+
+/* Messages près du champ : écoute, téléchargement, erreurs. */
+.dictee-message {
+  flex-basis: 100%;
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--texte-doux);
+}
+.dictee-message-erreur { color: var(--erreur); font-weight: 600; }
+
+/* Réglage dans les Paramètres du cabinet (templates/socle/_dictee.html). */
+.reglage-dictee .dictee-choix {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--bord-fort, var(--bord));
+  border-radius: var(--rayon);
+  cursor: pointer;
+}
+.reglage-dictee .dictee-choix input { margin-top: 2px; }
+.reglage-dictee .dictee-choix .aide { display: block; margin-top: 2px; }
+.reglage-dictee .dictee-choix:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-pale, transparent);
+}
+.reglage-dictee .etat { display: block; min-height: 1.2em; font-size: 0.85rem; }
+.reglage-dictee.champ-ok .etat { color: var(--ok); font-weight: 600; }
+
+@media print {
+  .dictee-micro, .dictee-message { display: none !important; }
+  .dictee-ancrage input.dictee-champ.dictee-champ,
+  .dictee-ancrage textarea.dictee-champ.dictee-champ { padding-right: revert; }
+}

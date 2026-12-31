@@ -26,6 +26,7 @@
       {% if contact.telephone_portable %}<a class="bouton" href="tel:{{ contact.telephone_portable|tel }}">Portable {{ contact.telephone_portable }}</a>{% endif %}
       {% if contact.telephone_fixe %}<a class="bouton" href="tel:{{ contact.telephone_fixe|tel }}">Fixe {{ contact.telephone_fixe }}</a>{% endif %}
     </p>
+    {% include "referentiels/_numeros.html" %}
   </section>
   <section class="groupe-champs">
     <h2>Adresse postale</h2>

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% load static %}
+{% block titre %}Nouveau mot de passe de la sauvegarde{% endblock %}
+{% block contenu %}
+  {% comment %}Décision D113 : mot de passe fabriqué sur le poste, affiché une seule fois.
+     Rien n'est enregistré tant que la case n'est pas cochée et confirmée. Page en
+     Cache-Control: no-store ; aucun script en ligne (copie : sauvegarde/mot_de_passe.js).{% endcomment %}
+  <link rel="stylesheet" href="{% static 'sauvegarde/sauvegarde.css' %}">
+  <script src="{% static 'sauvegarde/mot_de_passe.js' %}" defer></script>
+  <h1>Nouveau mot de passe de la sauvegarde</h1>
+
+  <section class="groupe-champs mdp-genere" id="mot-de-passe-genere-bloc">
+    <p class="mdp-consigne"><strong>Collez-le maintenant dans votre gestionnaire de mots de passe (KeePass).</strong>
+      Il ne sera plus jamais affiché : le logiciel ne peut pas vous le redonner.</p>
+
+    <form method="post" action="{% url 'sauvegarde:confirmer_generee' %}" autocomplete="off">
+      {% csrf_token %}
+      <label class="libelle" for="mot-de-passe-genere">Mot de passe fabriqué ({{ longueur }} caractères)</label>
+      <div class="mdp-ligne">
+        <input type="text" id="mot-de-passe-genere" name="phrase" class="mdp-valeur"
+               value="{{ mot_de_passe }}" readonly autocomplete="off" autocapitalize="off"
+               spellcheck="false" aria-describedby="mdp-aide">
+        <button type="button" class="bouton bouton-principal mdp-copier" data-copier-mot-de-passe="#mot-de-passe-genere">Copier</button>
+      </div>
+      <p class="mdp-etat" role="status" aria-live="polite"></p>
+      <p class="aide" id="mdp-aide">Dans KeePass : ouvrez ou créez une entrée « Sauvegarde Gestion orthophonique », cliquez dans le champ « Mot de passe », puis Ctrl + V. Enregistrez votre base KeePass.</p>
+
+      {% if form.non_field_errors %}<ul class="erreurs">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      <div class="champ{% if form.enregistre.errors %} champ-erreur{% endif %}">
+        <label class="libelle-case mdp-case">{{ form.enregistre }}<span>{{ form.enregistre.label }}</span></label>
+        {% if form.enregistre.errors %}<ul class="erreurs">{% for e in form.enregistre.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      </div>
+      {% if remplacement %}<p class="aide">Il remplacera le mot de passe actuel. Les sauvegardes déjà faites restent lisibles avec l'ancien mot de passe seulement : gardez-le aussi.</p>{% endif %}
+      <div class="mdp-actions">
+        <button type="submit" class="bouton bouton-principal">Utiliser ce mot de passe pour les sauvegardes</button>
+        <a class="bouton" href="{% url 'sauvegarde:ecran' %}">Annuler (rien n'est enregistré)</a>
+      </div>
+    </form>
+  </section>
+{% endblock %}

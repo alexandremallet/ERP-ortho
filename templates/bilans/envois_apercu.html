@@ -24,7 +24,7 @@
               <div><dt>Pièce jointe</dt><dd>{% for p in x.a.pieces %}{{ p.nom }} <span class="discret">({{ p.taille|filesizeformat }})</span>{% if not forloop.last %}<br>{% endif %}{% empty %}aucune{% endfor %}
                 {% if bilan.document_id %} — <a href="{% url 'bilans:pdf' bilan.pk %}" target="_blank" rel="noopener">voir le PDF</a>{% endif %}</dd></div>
             </dl>
-            <pre class="corps-message">{{ x.a.corps }}</pre>
+            <pre class="corps-message">{{ x.a.corps }}</pre>{% include "documents/_texte_personnalise.html" with texte=x.a.texte_personnalise %}
             {% if x.manuel %}
               <p class="aide">{% if x.envoi.canal == "apicrypt" %}Apicrypt{% else %}MSSanté{% endif %} n'est pas encore relié au logiciel. Si vous préférez l'envoyer vous-même depuis votre messagerie sécurisée, <a href="{% url 'bilans:envoi' bilan.pk x.envoi.pk %}">ouvrez cet envoi seul</a> pour le noter envoyé : il sortira alors de cette liste.</p>
             {% endif %}

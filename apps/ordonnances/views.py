@@ -52,7 +52,7 @@ from regles import demandes_medecin as regles_demandes
 from regles.demandes_medecin import ActionDemande
 from regles.ordonnances import libelle as libelle_non_conformite
 
-from . import demandes
+from . import ald_fiche, demandes
 from . import forms as f
 from . import ia, services
 from .apps import CHAMPS_PARAMETRES
@@ -234,6 +234,28 @@ def recherche_patients(request):
     })
 
 
+MESSAGE_ERREUR_CAPTURE = (
+    "L'ordonnance n'a pas pu être enregistrée : le logiciel a rencontré une erreur "
+    "inattendue. Rien n'a été enregistré. Choisissez de nouveau le fichier (ou reprenez la "
+    "photo) et réessayez ; si l'erreur revient, l'ordonnance peut attendre. L'erreur est "
+    "notée dans le rapport des problèmes.")
+
+
+def noter_erreur_capture(request, erreur: BaseException) -> None:
+    """Erreur imprévue pendant l'enregistrement d'une ordonnance : notée comme un incident
+    (comme le ferait ``IncidentsMiddleware``), puis affichée en clair dans la page de
+    capture, avec le menu et le bouton d'enregistrement, au lieu d'une page d'erreur nue
+    (sans barre d'adresse ni bouton « retour » dans la fenêtre de l'application)."""
+    from apps.socle.journaux import ORIGINE_PAGE, chemin_sur, noter_incident
+    from apps.socle.middleware import IncidentsMiddleware
+
+    setattr(request, IncidentsMiddleware.ATTRIBUT, True)
+    correspondance = getattr(request, "resolver_match", None)
+    noter_incident(ORIGINE_PAGE, erreur, chemin=chemin_sur(request.path),
+                   methode=request.method or "",
+                   vue=getattr(correspondance, "view_name", "") or "")
+
+
 def _nom_fichier(prefixe: str, extension: str) -> str:
     # Aucun nom de patient dans le nom du fichier : il est déjà dans le dossier.
     return f"{prefixe}-{horloge.aujourdhui():%Y-%m-%d}{extension}"
@@ -279,12 +301,16 @@ def nouvelle(request):
                         ordonnance.save(update_fields=["nomenclature_prevue", "modifie_le"])
             except services.OrdonnanceInvalide as erreur:
                 form.add_error(None, str(erreur))
+            except Exception as erreur:  # jamais d'écran sans issue (retours du 22/11/2026)
+                noter_erreur_capture(request, erreur)
+                form.add_error(None, MESSAGE_ERREUR_CAPTURE)
+                status = 500
             else:
                 logger.info("ordonnance_importee ordonnance=%s", ordonnance.pk)
                 messages.success(request, "Ordonnance enregistrée telle quelle. "
                                           "Cochez maintenant la liste de contrôle.")
                 return redirect("ordonnances:fiche", pk=ordonnance.pk)
-        status = 422
+        status = status if status != 200 else 422
     else:
         form = f.CaptureForm(patient, acte=acte)
     return render(request, "ordonnances/nouvelle.html", {
@@ -332,6 +358,28 @@ def scan(request, pk):
     """Scan d'origine, servi tel quel après vérification de l'empreinte."""
     ordonnance = get_object_or_404(Ordonnance.objects.select_related("document"), pk=pk)
     return _servir(ordonnance.document, f"ordonnance-{ordonnance.pk}")
+
+
+@require_GET
+def scan_grand(request, pk):
+    """« Ouvrir en grand » : le fichier d'origine sur toute la largeur, DANS une page de
+    l'application (menu et bouton « Retour à l'ordonnance » toujours visibles).
+
+    Avant, le lien ouvrait le PDF seul dans une nouvelle fenêtre : le lecteur gris foncé de
+    Chrome remplissait l'écran, sans le menu de l'application ni bouton de retour
+    (reproduit le 22/11/2026, retours des essais sur la Surface)."""
+    ordonnance = get_object_or_404(Ordonnance.objects.select_related("patient", "document"),
+                                   pk=pk)
+    type_scan = _type_document(ordonnance.document)
+    return render(request, "ordonnances/scan_grand.html", {
+        "onglet": "liste",
+        "ordonnance": ordonnance,
+        "patient": ordonnance.patient,
+        "dossier_patient": ordonnance.patient,
+        "scan_altere": type_scan is None,
+        "scan_image": bool(type_scan and f.est_image(type_scan[1])),
+        "scan_pdf": bool(type_scan and type_scan[1] == "application/pdf"),
+    })
 
 
 @require_GET
@@ -386,6 +434,8 @@ LIBELLES_CASES = {
     "indication": ("Texte de la prescription",
                    "Recopié de l'ordonnance, tel qu'il est écrit. Facultatif."),
 }
+AIDE_ZONE_ALD_FACULTATIVE = ("Facultatif ici : l'établissement paie lui-même, l'ALD ne "
+                             "change rien à la facture.")
 CASES_LISTE = ("signature_presente", "prescripteur_identifie", "patient_identifie",
                "libelle_conforme", "zone_ald", "mention_a_domicile", "date_ordonnance",
                "numero_prescription_numerique", "indication")
@@ -416,6 +466,11 @@ def rendre_case(ordonnance: Ordonnance, champ: str, *, etat: str = "", erreurs=(
     libelle, aide = LIBELLES_CASES[champ]
     if champ == "libelle_conforme" and aide_libelle:
         aide = aide_libelle
+    # Décision D102 : l'établissement paie lui-même, la zone ALD ne change rien à la
+    # facture ; elle reste saisissable, mais n'est ni grisée ni « à renseigner ».
+    facultatif = champ == "zone_ald" and not ordonnance.zone_ald_exigee
+    if facultatif:
+        aide = AIDE_ZONE_ALD_FACULTATIVE
     choix = []
     if nature == "prescripteur":
         choix = [(str(c.pk), str(c)) for c in f.medecins_actifs(ordonnance.prescripteur)]
@@ -431,6 +486,7 @@ def rendre_case(ordonnance: Ordonnance, champ: str, *, etat: str = "", erreurs=(
         "libelle": libelle,
         "aide": aide,
         "choix": choix,
+        "facultatif": facultatif,
         "etat": etat,
         "erreurs": list(erreurs),
         "url": reverse("ordonnances:case", args=[ordonnance.pk, champ]),
@@ -497,6 +553,7 @@ def _contexte_cases(ordonnance: Ordonnance, actes=None) -> dict:
         "case_nomenclature": rendre_case(ordonnance, "nomenclature_prevue") if not actes else "",
         "intitules": intitules,
         "bandeau_controle": mark_safe(_bandeau_controle(ordonnance)),
+        "ald_fiche": ald_fiche.etat(ordonnance),
         "assistant_actif": assistant.actif(),
     }
 
@@ -587,7 +644,13 @@ def case(request, pk, champ):
         html = rendre_case(frais, champ, etat="erreur", erreurs=erreurs,
                            saisie=request.POST.get(nom, ""))
         return HttpResponse(html, status=422)
-    services.enregistrer_case_validee(form, champ, request.user)
+    synchro = None
+    with transaction.atomic():
+        services.enregistrer_case_validee(form, champ, request.user)
+        if champ == "zone_ald":
+            # Décision D135 : la zone cochée à la main est reportée sur la fiche du patient
+            # (aussitôt si elle disait « inconnue » ; sur confirmation si elle dit le contraire).
+            synchro = ald_fiche.apres_choix_zone(ordonnance, request.user)
     frais = Ordonnance.objects.select_related("nomenclature_prevue").get(pk=pk)
     aide = ""
     if champ == "libelle_conforme":
@@ -596,7 +659,45 @@ def case(request, pk, champ):
         aide = ("Intitulé exact attendu : " + " ; ".join(intitules)) if intitules else ""
     morceaux = [rendre_case(frais, champ, etat="ok", aide_libelle=aide),
                 _bandeau_controle(frais, oob=True)]
-    return HttpResponse("".join(morceaux))
+    if champ == "zone_ald":
+        morceaux.append(_bloc_ald_fiche(request, frais, oob=True))
+    reponse = HttpResponse("".join(morceaux))
+    if synchro is not None and synchro.ecrite and frais.pk in synchro.recontrolees:
+        # Le résultat du contrôle de cette ordonnance a changé : tout l'écran est relu.
+        messages.success(request, synchro.message)
+        reponse["HX-Refresh"] = "true"
+    return reponse
+
+
+def _bloc_ald_fiche(request, ordonnance: Ordonnance, *, oob: bool = False) -> str:
+    """Bloc « fiche du patient » de la liste de contrôle (décision D135) : fiche mise à
+    jour, ou confirmation demandée quand elle dit le contraire de l'ordonnance."""
+    return render_to_string("ordonnances/_ald_fiche.html", {
+        "ordonnance": ordonnance, "ald_fiche": ald_fiche.etat(ordonnance), "oob": oob,
+    }, request=request)
+
+
+@require_POST
+def ald_fiche_choix(request, pk):
+    """Réponse à « Mettre la fiche à jour ? » (décision D135) : « oui » reporte l'ALD de
+    l'ordonnance sur la fiche du patient et recalcule ; « non » garde la fiche, la
+    question ALD sera posée au médecin."""
+    ordonnance = get_object_or_404(Ordonnance, pk=pk)
+    cible = reverse("ordonnances:fiche", args=[pk]) + f"#liste-controle-{pk}"
+    choix = request.POST.get("choix")
+    if choix == "oui":
+        synchro = ald_fiche.mettre_fiche_a_jour(ordonnance, request.user)
+        if synchro.ecrite:
+            messages.success(request, synchro.message)
+        else:
+            messages.info(request, "La fiche du patient dit déjà la même chose : rien à changer.")
+    elif choix == "non":
+        ald_fiche.garder_la_fiche(ordonnance, request.user)
+        messages.info(request, "La fiche du patient n'est pas modifiée : le courrier au médecin "
+                               "lui demandera si ce soin est en rapport avec l'ALD.")
+    else:
+        messages.error(request, "Réponse attendue : oui ou non.")
+    return redirect(cible)
 
 
 SIGNALEMENTS_CONTROLE = {

@@ -11,6 +11,11 @@ Deux fichiers, sans droits administrateur et sans toucher au registre :
    Startup`), créé par l'objet COM `WScript.Shell` via PowerShell. Les chemins passent à
    PowerShell par des variables d'environnement, jamais dans le texte du script.
 
+Un second script, `relancer-ortho.vbs` (même dossier, D98), lance `manage.py relancer`
+sans console : il arrête le logiciel bloqué et ses fenêtres, le redémarre, rouvre la
+fenêtre, puis dit en une phrase si cela a marché. L'icône « Relancer Gestion
+orthophonique » du bureau (posée par deploiement/installer.ps1) pointe vers lui.
+
 Réversible (`retirer`), idempotent, `--dry-run` sans aucune écriture. Le dossier
 « Démarrage » et le créateur de raccourci sont injectables : les tests n'écrivent jamais
 dans le vrai dossier « Démarrage ».
@@ -27,9 +32,17 @@ from pathlib import Path
 
 NOM_RACCOURCI = "Gestion orthophonique.lnk"
 NOM_SCRIPT = "lancer-ortho.vbs"
+NOM_RACCOURCI_RELANCE = "Relancer Gestion orthophonique.lnk"  # posé par installer.ps1
+NOM_SCRIPT_RELANCE = "relancer-ortho.vbs"
 DOSSIER_SCRIPT = "demarrage"
 VARIABLES_TRANSMISES = ("ORTHO_DATA_DIR", "ORTHO_PORT")
-CODE_PORT_PRIS = 3  # voir apps/socle/management/commands/lancer.py
+# Codes de sortie de `manage.py lancer` et `manage.py relancer`, lus par les scripts.
+CODE_PORT_PRIS = 3             # un autre programme occupe le port
+CODE_FENETRE_IMPOSSIBLE = 4    # le serveur tourne, mais la fenêtre ne s'ouvre pas
+CODE_ARRET_IMPOSSIBLE = 5      # le serveur bloqué ne s'arrête pas, même de force
+CODE_DEMARRAGE_IMPOSSIBLE = 6  # le nouveau serveur ne répond pas (relancer)
+CODE_ARRETE_POUR_RELANCE = 7   # serveur arrêté de force pour être relancé : rien à dire
+TITRE_MESSAGE = '"Gestion orthophonique"'
 
 CreateurRaccourci = Callable[[Path, Path, str, Path], None]
 
@@ -64,12 +77,29 @@ def _vbs(texte: str) -> str:
     return '"' + texte.replace('"', '""') + '"'
 
 
-def contenu_script(*, python: Path, manage: Path, dossier_travail: Path,
-                   variables: Mapping[str, str]) -> str:
-    """Texte du script VBScript (écrit en UTF-16 avec BOM : chemins accentués compris)."""
-    commande = f'"{python}" "{manage}" lancer'
+class _Brut(str):
+    """Expression VBScript déjà écrite (n'est pas mise entre guillemets)."""
+
+
+def _avec_code(avant: str, apres: str) -> _Brut:
+    """Phrase qui cite le code de sortie : « avant <code> après »."""
+    return _Brut(f"{_vbs(avant)} & code & {_vbs(apres)}")
+
+
+def _message(*phrases: str, icone: str = "vbExclamation") -> str:
+    """Ligne VBScript « MsgBox » : une phrase par ligne, en français simple."""
+    texte = " & vbCrLf & ".join(p if isinstance(p, _Brut) else _vbs(p) for p in phrases)
+    return f"  MsgBox {texte}, {icone}, {TITRE_MESSAGE}"
+
+
+_POUR_RELANCER = ("Double-cliquez sur l'icône « Relancer Gestion orthophonique » du "
+                  "bureau.")
+_DONNEES_SURES = "Vos données ne risquent rien."
+
+
+def _entete(*, titre: str, dossier_travail: Path, variables: Mapping[str, str]) -> list[str]:
     lignes = [
-        "' Gestion orthophonique : lancement à l'ouverture de session.",
+        f"' Gestion orthophonique : {titre}.",
         "' Généré par « manage.py installer_demarrage » ; retrait : « manage.py "
         "installer_demarrage --retirer ».",
         "Option Explicit",
@@ -80,18 +110,69 @@ def contenu_script(*, python: Path, manage: Path, dossier_travail: Path,
     for nom in VARIABLES_TRANSMISES:
         if nom in variables:
             lignes.append(f"env({_vbs(nom)}) = {_vbs(variables[nom])}")
+    lignes.append(f"sh.CurrentDirectory = {_vbs(str(dossier_travail))}")
+    return lignes
+
+
+def contenu_script(*, python: Path, manage: Path, dossier_travail: Path,
+                   variables: Mapping[str, str]) -> str:
+    """Texte du script de lancement (UTF-16 avec BOM : chemins accentués compris)."""
+    commande = f'"{python}" "{manage}" lancer'
+    lignes = _entete(titre="lancement (icône du bureau et ouverture de session)",
+                     dossier_travail=dossier_travail, variables=variables)
     lignes += [
-        f"sh.CurrentDirectory = {_vbs(str(dossier_travail))}",
         "' 0 : aucune fenêtre ; True : attendre la fin pour lire le code de sortie.",
         f"code = sh.Run({_vbs(commande)}, 0, True)",
-        f"If code = {CODE_PORT_PRIS} Then",
-        '  MsgBox "Gestion orthophonique ne démarre pas : le port est occupé par un autre '
-        'programme." & vbCrLf & "Définissez la variable ORTHO_PORT (par exemple 8766), puis '
-        'relancez « manage.py installer_demarrage ».", vbExclamation, "Gestion orthophonique"',
-        "ElseIf code <> 0 Then",
-        '  MsgBox "Gestion orthophonique n''a pas pu démarrer (code " & code & ")." & vbCrLf & '
-        '"Lancez « manage.py lancer » dans un terminal pour voir le message.", vbExclamation, '
-        '"Gestion orthophonique"',
+        f"If code = 0 Or code = {CODE_ARRETE_POUR_RELANCE} Then",
+        "  ' Fin normale, ou logiciel arrêté par « Relancer » : rien à dire.",
+        f"ElseIf code = {CODE_PORT_PRIS} Then",
+        _message("Gestion orthophonique ne démarre pas : un autre programme occupe sa place "
+                 "sur cet ordinateur.",
+                 "Redémarrez l'ordinateur. Si ce message revient, envoyez-en une photo.",
+                 "(Pour l'informaticien : port occupé, variable ORTHO_PORT.)"),
+        f"ElseIf code = {CODE_FENETRE_IMPOSSIBLE} Then",
+        _message("La fenêtre de Gestion orthophonique ne s'ouvre pas.", _POUR_RELANCER),
+        f"ElseIf code = {CODE_ARRET_IMPOSSIBLE} Then",
+        _message("Gestion orthophonique est bloqué et ne s'arrête pas.",
+                 "Redémarrez l'ordinateur. " + _DONNEES_SURES),
+        "Else",
+        _message(_avec_code("Gestion orthophonique n'a pas pu démarrer (code ", ")."),
+                 _POUR_RELANCER + " Si cela ne suffit pas, redémarrez l'ordinateur."),
+        "End If",
+    ]
+    return "\r\n".join(lignes) + "\r\n"
+
+
+def contenu_script_relance(*, python: Path, manage: Path, dossier_travail: Path,
+                           variables: Mapping[str, str]) -> str:
+    """Texte du script « Relancer » (D98) : arrête proprement le logiciel bloqué et ses
+    fenêtres, le redémarre, rouvre la fenêtre, et le dit en une phrase."""
+    commande = f'"{python}" "{manage}" relancer'
+    lignes = _entete(titre="relance (logiciel bloqué ou fenêtre qui ne s'ouvre plus)",
+                     dossier_travail=dossier_travail, variables=variables)
+    lignes += [
+        "' Message qui se ferme seul après 2 secondes, pour dire que la relance commence.",
+        "sh.Popup " + _vbs("Relance de Gestion orthophonique en cours.") + " & vbCrLf & "
+        + _vbs("Patientez : la fenêtre va se rouvrir dans quelques secondes.")
+        + f", 2, {TITRE_MESSAGE}, vbInformation",
+        f"code = sh.Run({_vbs(commande)}, 0, True)",
+        "If code = 0 Then",
+        _message("Le logiciel a été relancé.", icone="vbInformation"),
+        f"ElseIf code = {CODE_PORT_PRIS} Then",
+        _message("Le logiciel ne peut pas redémarrer : un autre programme occupe sa place "
+                 "sur cet ordinateur.",
+                 "Redémarrez l'ordinateur. " + _DONNEES_SURES,
+                 "(Pour l'informaticien : port occupé, variable ORTHO_PORT.)"),
+        f"ElseIf code = {CODE_FENETRE_IMPOSSIBLE} Then",
+        _message("Le logiciel a redémarré, mais sa fenêtre ne s'ouvre pas.",
+                 "Redémarrez l'ordinateur. " + _DONNEES_SURES),
+        f"ElseIf code = {CODE_ARRET_IMPOSSIBLE} Then",
+        _message("Le logiciel bloqué ne s'arrête pas.",
+                 "Redémarrez l'ordinateur. " + _DONNEES_SURES),
+        "Else",
+        _message(_avec_code("Le logiciel n'a pas pu redémarrer (code ", ")."),
+                 "Redémarrez l'ordinateur. Si le problème revient, envoyez une photo de ce "
+                 "message. " + _DONNEES_SURES),
         "End If",
     ]
     return "\r\n".join(lignes) + "\r\n"
@@ -170,9 +251,18 @@ class Installation:
     def script(self) -> Path:
         return self.dossier_donnees / DOSSIER_SCRIPT / NOM_SCRIPT
 
+    @property
+    def script_relance(self) -> Path:
+        return self.dossier_donnees / DOSSIER_SCRIPT / NOM_SCRIPT_RELANCE
+
     def texte_script(self) -> str:
         return contenu_script(python=self.python, manage=self.manage,
                               dossier_travail=self.dossier_donnees, variables=self.variables)
+
+    def texte_script_relance(self) -> str:
+        return contenu_script_relance(python=self.python, manage=self.manage,
+                                      dossier_travail=self.dossier_donnees,
+                                      variables=self.variables)
 
 
 def preparer(*, dossier_demarrage: Path | None, dossier_donnees: Path, manage: Path,
@@ -192,24 +282,34 @@ def preparer(*, dossier_demarrage: Path | None, dossier_donnees: Path, manage: P
     )
 
 
-def installer(inst: Installation, *, dry_run: bool = False,
-              creer_raccourci: CreateurRaccourci = creer_raccourci_windows) -> Rapport:
-    rapport = Rapport()
-    texte = inst.texte_script()
+def _ecrire_script(rapport: Rapport, chemin: Path, texte: str, nom: str, dry_run: bool) -> None:
     actuel = None
-    if inst.script.is_file():
+    if chemin.is_file():
         try:
             # Octets bruts : read_text convertirait les fins de ligne \r\n.
-            actuel = inst.script.read_bytes().decode("utf-16")
+            actuel = chemin.read_bytes().decode("utf-16")
         except (UnicodeError, OSError):
             actuel = None
     if actuel == texte:
-        rapport.noter(f"Script de lancement déjà à jour : {inst.script}", change=False)
+        rapport.noter(f"Script {nom} déjà à jour : {chemin}", change=False)
     else:
         verbe = "Écrirait" if dry_run else ("Mis à jour" if actuel is not None else "Écrit")
-        rapport.noter(f"{verbe} le script de lancement : {inst.script}")
+        rapport.noter(f"{verbe} le script {nom} : {chemin}")
         if not dry_run:
-            _ecrire_atomiquement(inst.script, texte)
+            _ecrire_atomiquement(chemin, texte)
+
+
+def installer(inst: Installation, *, dry_run: bool = False,
+              creer_raccourci: CreateurRaccourci = creer_raccourci_windows,
+              raccourci_demarrage: bool = True) -> Rapport:
+    """Écrit les deux scripts (lancement, relance) puis, sauf `raccourci_demarrage=False`,
+    le raccourci du dossier « Démarrage »."""
+    rapport = Rapport()
+    _ecrire_script(rapport, inst.script, inst.texte_script(), "de lancement", dry_run)
+    _ecrire_script(rapport, inst.script_relance, inst.texte_script_relance(), "de relance",
+                   dry_run)
+    if not raccourci_demarrage:
+        return rapport
     if inst.raccourci.is_file():
         rapport.noter(f"Raccourci déjà présent : {inst.raccourci}", change=False)
     else:
@@ -224,7 +324,8 @@ def installer(inst: Installation, *, dry_run: bool = False,
 
 def retirer(inst: Installation, *, dry_run: bool = False) -> Rapport:
     rapport = Rapport()
-    for chemin, nom in ((inst.raccourci, "le raccourci"), (inst.script, "le script de lancement")):
+    for chemin, nom in ((inst.raccourci, "le raccourci"), (inst.script, "le script de lancement"),
+                        (inst.script_relance, "le script de relance")):
         if chemin.is_file():
             rapport.noter(("Retirerait" if dry_run else "Retiré") + f" {nom} : {chemin}")
             if not dry_run:

@@ -3,7 +3,7 @@ contact-patient ou un patient change (y compris par l'édition en ligne)."""
 from django.db.models.signals import post_save, pre_save
 
 from . import coordonnees
-from .models import Contact, ContactPatient, Patient
+from .models import Contact, ContactPatient, NumeroTelephone, Patient
 
 _UID = "referentiels.coordonnees."
 
@@ -15,6 +15,13 @@ def _contact_enregistre(sender, instance, raw=False, **kwargs):
 
 def _lien_enregistre(sender, instance, raw=False, **kwargs):
     if not raw:
+        coordonnees.verifier_contact(Contact.objects.filter(pk=instance.contact_id).first())
+
+
+def _numero_enregistre(sender, instance, raw=False, **kwargs):
+    """Un autre numéro ajouté, retiré ou remis (D124) : un portable compte pour la tâche
+    « Trouver le téléphone ou l'e-mail »."""
+    if not raw and instance.contact_id:
         coordonnees.verifier_contact(Contact.objects.filter(pk=instance.contact_id).first())
 
 
@@ -46,5 +53,7 @@ def _patient_enregistre(sender, instance, raw=False, **kwargs):
 def brancher() -> None:
     post_save.connect(_contact_enregistre, sender=Contact, dispatch_uid=_UID + "contact")
     post_save.connect(_lien_enregistre, sender=ContactPatient, dispatch_uid=_UID + "lien")
+    post_save.connect(_numero_enregistre, sender=NumeroTelephone,
+                      dispatch_uid=_UID + "numero")
     pre_save.connect(_patient_avant, sender=Patient, dispatch_uid=_UID + "patient_avant")
     post_save.connect(_patient_enregistre, sender=Patient, dispatch_uid=_UID + "patient")

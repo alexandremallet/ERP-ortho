@@ -35,7 +35,14 @@ from django.db import transaction
 from django.urls import reverse
 
 from apps.actes import services as services_actes
-from apps.actes.models import Acte, BasePriseEnCharge, Nomenclature, Realisation, TypeActe
+from apps.actes.models import (
+    Acte,
+    BasePriseEnCharge,
+    Nomenclature,
+    Realisation,
+    TypeActe,
+    Visite,
+)
 from apps.documents import envois as service_envois
 from apps.documents import stockage
 from apps.documents.models import CanalEnvoi, Envoi, StatutEnvoi, TypeDocument
@@ -51,6 +58,8 @@ from apps.socle import horloge, taches
 from apps.socle.journal import tracer
 from apps.socle.models import ParametresCabinet, Tache
 from connecteurs.base import ConnecteurReelIndisponible
+from regles.circuits import FaitsIncoherents
+from regles.tarifs import AucuneGrilleEnVigueur
 
 from . import fiche as fiche_mod
 from . import rendu
@@ -112,8 +121,16 @@ class CotationRefusee(ErreurBilan):
     """L'acte refuse la cotation (acte facturé, tarif absent…)."""
 
 
+class DateRefusee(ErreurBilan):
+    """La date du bilan (celle de l'acte) n'a pas pu être changée : message en clair."""
+
+
 class PDFInvalide(ErreurBilan):
     pass
+
+
+class CompteRenduTropLong(ErreurBilan):
+    """Décision D133 : même au plus petit texte permis, le compte rendu dépasse deux pages."""
 
 
 class EnvoiImpossible(ErreurBilan):
@@ -320,6 +337,9 @@ def copier_pour_renouvellement(precedent: Bilan, acte: Acte, utilisateur) -> Bil
                 ecartees += 1
                 continue
             copiees[code] = valeur
+        # Décision D134 : un précédent « presbyphagie » avec un degré (version 4) perd son
+        # degré ; un degré sans trouble reste, le trouble sera demandé.
+        copiees = sch.accorder_diagnostic(schema, copiees)
         for champ in ("observations_generales", "conclusion", "projet_therapeutique"):
             setattr(bilan, champ, getattr(precedent, champ))
         bilan.copie_equipe_soignante = precedent.copie_equipe_soignante
@@ -345,7 +365,11 @@ def _brouillon(bilan: Bilan) -> Bilan:
 
 
 def enregistrer_rubrique(bilan: Bilan, code: str, valeur, utilisateur) -> BilanDeglutition:
-    """Sauvegarde partielle d'une rubrique, validée par le schéma du bilan."""
+    """Sauvegarde partielle d'une rubrique, validée par le schéma du bilan.
+
+    Décision D134 (version 5) : un degré est refusé quand le trouble coché est la
+    presbyphagie ; cocher « presbyphagie » efface le degré déjà coché (le commentaire du
+    diagnostic reste)."""
     with transaction.atomic():
         bilan = _brouillon(bilan)
         deglutition = BilanDeglutition.objects.select_for_update().get(bilan=bilan)
@@ -363,10 +387,17 @@ def enregistrer_rubrique(bilan: Bilan, code: str, valeur, utilisateur) -> BilanD
             donnees.pop(code, None)
         else:
             donnees[code] = normalisee
+        if code == sch.SEVERITE and sch.degre_interdit(schema, donnees):
+            raise RubriqueInvalide([sch.MESSAGE_PRESBYPHAGIE_SANS_DEGRE])
+        accordees = sch.accorder_diagnostic(schema, donnees)
+        degre_efface = accordees != donnees
+        donnees = accordees
         if donnees != deglutition.donnees:
             deglutition.donnees = donnees
             deglutition.save(update_fields=["donnees", "modifie_le"])
             tracer("bilan_rubrique", bilan, utilisateur=utilisateur, rubrique=code)
+            if degre_efface:
+                tracer("bilan_rubrique", bilan, utilisateur=utilisateur, rubrique=sch.SEVERITE)
     return deglutition
 
 
@@ -438,19 +469,99 @@ def modifier_cotation(bilan: Bilan, utilisateur, *, nomenclature: Nomenclature |
     return acte
 
 
+# Décision D116 (22/11/2026) : la date du bilan se change directement sur le compte rendu.
+# Il n'y a qu'UNE date, celle de l'acte : elle passe par ``enregistrer_acte`` (tarif en
+# vigueur à la date, visite, déplacement, circuit), exactement comme depuis l'acte.
+MESSAGE_DATE_ACTE_FIGE = (
+    "Ce bilan est déjà facturé : sa date figure sur la facture et ne se change plus ici. "
+    "Pour la corriger, annulez d'abord la facture, changez la date, puis refaites la "
+    "facture.")
+MESSAGE_DATE_BILAN_FINALISE = (
+    "Compte rendu finalisé : sa date ne se change plus. Pour la corriger, rouvrez le "
+    "compte rendu (en bas de page), puis changez la date.")
+MESSAGE_DATE_VIDE = "Indiquez la date du bilan."
+# Décision D127 (22/11/2026, question 46, point 4, « non on n'empêche rien ») : une date
+# après aujourd'hui est acceptée sur le compte rendu, comme sur l'acte.
+
+
+@dataclass
+class ChangementDate:
+    """Résultat d'un changement de date : l'acte relu, et s'il a changé de visite."""
+    acte: Acte
+    change: bool = False
+    visite_changee: bool = False
+    visite_creee: bool = False
+
+
+def modifier_date(bilan: Bilan, nouvelle_date, utilisateur) -> ChangementDate:
+    """Change la date du bilan, c'est-à-dire celle de son acte.
+
+    Comme depuis l'écran de l'acte : l'acte passe à la visite du même lieu à la nouvelle
+    date (créée au besoin), les deux visites sont recalculées (déplacement, circuit, tarif
+    en vigueur à la date) et le journal reçoit les mêmes traces (« modification » du champ
+    ``date`` de l'acte, « circuit_acte » si le circuit change). Refus en clair
+    (``DateRefusee`` ou ``BilanFige``) : compte rendu finalisé, acte facturé, date vide,
+    ou refus du calcul (aucun tarif à cette date…). Une date après aujourd'hui est
+    acceptée (décision D127)."""
+    _exiger_utilisateur(utilisateur)
+    if nouvelle_date is None:
+        raise DateRefusee(MESSAGE_DATE_VIDE)
+    with transaction.atomic():
+        bilan = Bilan.objects.select_related("acte").get(pk=bilan.pk)
+        if not bilan.est_brouillon:
+            raise BilanFige(MESSAGE_DATE_BILAN_FINALISE)
+        acte = Acte.objects.select_related("visite__lieu", "patient").get(pk=bilan.acte_id)
+        if acte.est_fige:
+            raise DateRefusee(MESSAGE_DATE_ACTE_FIGE)
+        if nouvelle_date == acte.date:
+            return ChangementDate(acte=acte)
+        circuit_avant, visite_avant = acte.circuit, acte.visite_id
+        porteur_avant = acte.visite.acte_porteur_id
+        visite_existait = Visite.objects.filter(date=nouvelle_date,
+                                                lieu_id=acte.visite.lieu_id).exists()
+        acte.date = nouvelle_date
+        try:
+            acte = services_actes.enregistrer_acte(acte)
+        except ValidationError as erreur:
+            raise DateRefusee(" ".join(erreur.messages)) from None
+        except (FaitsIncoherents, AucuneGrilleEnVigueur, LookupError) as erreur:
+            raise DateRefusee(str(erreur)) from None
+        # Mêmes traces que l'écran de l'acte (apps.actes.views.champ_acte).
+        tracer("modification", acte, utilisateur=utilisateur, champ="date")
+        if acte.circuit != circuit_avant:
+            tracer("circuit_acte", acte, utilisateur=utilisateur,
+                   de=circuit_avant, vers=acte.circuit)
+        visite_apres = Visite.objects.get(pk=acte.visite_id)
+        if acte.visite_id == visite_avant and visite_apres.acte_porteur_id != porteur_avant:
+            tracer("deplacement_porteur", visite_apres, utilisateur=utilisateur,
+                   de=porteur_avant, vers=visite_apres.acte_porteur_id,
+                   en_attente=visite_apres.deplacement_en_attente)
+        tracer("bilan_date", bilan, utilisateur=utilisateur, acte=acte.pk)
+    logger.info("bilan date bilan=%s acte=%s", bilan.pk, acte.pk)
+    acte = Acte.objects.select_related("visite__lieu", "patient").get(pk=acte.pk)
+    return ChangementDate(acte=acte, change=True,
+                          visite_changee=acte.visite_id != visite_avant,
+                          visite_creee=not visite_existait)
+
+
 # --- Finalisation ----------------------------------------------------------------------------
 
 
 def manquants_entete(bilan: Bilan) -> list[tuple[str, str]]:
-    """Rubriques obligatoires (titre, en-tête) encore vides : (code, libellé)."""
+    """Ce qui manque pour finaliser : (code, libellé). Rubriques obligatoires (titre,
+    en-tête) encore vides, puis le diagnostic (décision D134, version 5 : le trouble, et
+    pour une dysphagie son degré). Tant qu'il en manque, le compte rendu ne peut pas être
+    finalisé, donc pas envoyé ; la saisie, elle, reste libre."""
     bilan = Bilan.objects.select_related("acte__patient", "acte__nomenclature",
                                          "destinataire", "deglutition").get(pk=bilan.pk)
     manquants = []
     if not (bilan.titre or "").strip():
         manquants.append(("titre", "Titre"))
-    for rubrique in bilan.deglutition.schema.rubriques:
+    schema = bilan.deglutition.schema
+    for rubrique in schema.rubriques:
         if rubrique.obligatoire and not rendu.lignes_rubrique(bilan, rubrique):
             manquants.append((rubrique.code, rubrique.libelle))
+    manquants += sch.manques_diagnostic(schema, bilan.deglutition.donnees)
     return manquants
 
 
@@ -512,6 +623,10 @@ def finaliser(bilan: Bilan, utilisateur, *, generer_pdf: GenerateurPDF | None = 
             document = _produire_pdf(rendu.html_crbo(bilan), generer_pdf,
                                      type_document=TypeDocument.CRBO,
                                      nom=nom_fichier_crbo(bilan), patient=bilan.acte.patient)
+            # Décision D133 : jamais plus de deux pages. Le texte est déjà réduit au besoin
+            # (jusqu'au plancher de lisibilité) ; au-delà, rien n'est finalisé.
+            if rendu.nombre_de_pages(document.chemin_absolu.read_bytes()) > rendu.PAGES_MAX:
+                raise CompteRenduTropLong(rendu.MESSAGE_DEPASSEMENT)
             bilan.document = document
             bilan.empreinte_pdf = document.empreinte
             bilan.statut = StatutBilan.FINALISE
@@ -529,6 +644,30 @@ def finaliser(bilan: Bilan, utilisateur, *, generer_pdf: GenerateurPDF | None = 
         raise
     logger.info("bilan finalise id=%s document=%s", bilan.pk, document.pk)
     return bilan
+
+
+# Décision D134 : un compte rendu de la version 4 rouvert pour correction passe à la
+# version 5 (mêmes rubriques ; règles du trouble exigé et de la presbyphagie sans degré),
+# comme les brouillons l'ont fait à la migration. Les versions plus anciennes restent lues
+# avec leur version, comme avant.
+MISES_A_JOUR_A_LA_REOUVERTURE = {4: 5}
+
+
+def _mettre_a_jour_a_la_reouverture(bilan: Bilan) -> tuple[int, int] | None:
+    """Passe le bilan rouvert (déjà brouillon) à la version suivante prévue ; rend
+    (version d'avant, version d'après) si elle a changé, sinon None."""
+    deglutition = BilanDeglutition.objects.select_for_update().get(bilan=bilan)
+    vers = MISES_A_JOUR_A_LA_REOUVERTURE.get(deglutition.version_schema)
+    if vers is None:
+        return None
+    donnees = sch.accorder_diagnostic(sch.schema(vers), deglutition.donnees)
+    if sch.valider(donnees, vers):
+        return None
+    avant = deglutition.version_schema
+    deglutition.version_schema = vers
+    deglutition.donnees = donnees
+    deglutition.save(update_fields=["version_schema", "donnees", "modifie_le"])
+    return avant, vers
 
 
 def rouvrir(bilan: Bilan, motif: str, utilisateur) -> Bilan:
@@ -563,8 +702,11 @@ def rouvrir(bilan: Bilan, motif: str, utilisateur) -> Bilan:
         bilan.finalise_le = None
         bilan.save(update_fields=["statut", "revision", "document", "empreinte_pdf",
                                   "finalise_le", "modifie_le"])
+        version = _mettre_a_jour_a_la_reouverture(bilan)
         tracer("bilan_rouvert", bilan, utilisateur=utilisateur, revision=bilan.revision,
-               revision_archivee=archive.pk, document_archive=ancien_document)
+               revision_archivee=archive.pk, document_archive=ancien_document,
+               **({"version_avant": version[0], "version_schema": version[1]}
+                  if version else {}))
         taches.ouvrir(Tache.Type.CRBO, f"CRBO à rédiger : {_designation(bilan.acte)}",
                       cle=cle_tache_rediger(bilan.acte_id), objet=bilan.acte,
                       url_cible=url_bilan(bilan), rouvrir=True, utilisateur=utilisateur)
@@ -674,8 +816,22 @@ FORMULE_MEDECIN = "Docteur,"
 FORMULE_AUTRE = "Madame, Monsieur,"
 
 
+def textes_envoi(bilan: Bilan, contact: Contact | None = None) -> ParametresBilans:
+    """Texte d'envoi du compte rendu, personnalisé pour le destinataire et l'établissement
+    (décision D100 : contact, sinon établissement, sinon modèle par défaut).
+    # DÉCISION PROVISOIRE : l'établissement est le lieu de la visite du bilan, à défaut le
+    # lieu de vie du patient."""
+    from apps.documents.personnalisation import personnaliser
+
+    acte = bilan.acte
+    visite = getattr(acte, "visite", None)
+    lieu = getattr(visite, "lieu", None) or getattr(acte.patient, "lieu_de_vie", None)
+    return personnaliser(ParametresBilans.charger(), ("bilans.envoi_compte_rendu",),
+                         contact=contact, lieu=lieu)
+
+
 def _message(bilan: Bilan, canal: str, contact: Contact | None = None) -> tuple[str, str]:
-    parametres = ParametresBilans.charger()
+    parametres = textes_envoi(bilan, contact)
     cabinet = ParametresCabinet.charger()
     patient = bilan.acte.patient
     valeurs = {
@@ -741,8 +897,11 @@ def preparer_envoi(bilan: Bilan, canal: str, *, destinataire: Contact | None = N
         if en_cours is not None:
             return en_cours
         objet, corps = _message(bilan, canal, contact)
+        from apps.documents.personnalisation import mention
+
         envoi = service_envois.preparer(canal=canal, destinataire=contact, objet=objet,
-                                        corps=corps, pieces=[bilan.document], objet_lie=bilan)
+                                        corps=corps, pieces=[bilan.document], objet_lie=bilan,
+                                        texte_personnalise=mention(textes_envoi(bilan, contact)))
         tracer("crbo_envoi_prepare", bilan, envoi=envoi.pk, canal=canal,
                destinataire=contact.pk, equipe=contact.pk != bilan.destinataire_id)
     return envoi

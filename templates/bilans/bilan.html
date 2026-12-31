@@ -61,20 +61,22 @@
         {% champ patient "prenom" %}
         {% champ patient "date_naissance" %}
       </div>
-      <dl class="entete-lecture">
-        <div><dt>Date du bilan</dt><dd>{{ acte.date|date:"d/m/Y" }}{% if url_acte %} <a href="{{ url_acte }}">(modifier sur l'acte)</a>{% endif %}</dd></div>
-      </dl>
+      {# Décision D116 : la date du bilan (celle de l'acte) se change ici, au calendrier. #}
+      {{ date_bilan }}
     {% else %}
       <dl class="entete-lecture">
         <div><dt>Patient</dt><dd>{{ patient.reference }}</dd></div>
         <div {% if not patient.date_naissance %}class="champ-vide-important"{% endif %}><dt>Date de naissance</dt><dd>{% if patient.date_naissance %}{{ patient.date_naissance|date:"d/m/Y" }}{% else %}À renseigner sur la fiche du patient{% endif %}</dd></div>
-        <div><dt>Date du bilan</dt><dd>{{ acte.date|date:"d/m/Y" }}</dd></div>
+        {% if not bilan.est_brouillon %}<div><dt>Date du bilan</dt><dd>{{ acte.date|date:"d/m/Y" }}</dd></div>{% endif %}
       </dl>
+      {% if bilan.est_brouillon %}{{ date_bilan }}{% endif %}
     {% endif %}
     {% include "bilans/_cotation.html" with c=cotation %}
     {% champ bilan "titre" %}
     {% champ bilan "indications" aide="Texte de la prescription ; repris de l'ordonnance quand elle est saisie." %}
-    {% champ bilan "destinataire" aide="Médecin prescripteur ou traitant." %}
+    {% if bilan.est_brouillon %}{% load ajout_rapide %}{# « + » : médecin créé puis choisi comme destinataire (D101). #}
+      {% with pk_bilan=bilan.pk|stringformat:"s" %}<div class="avec-ajout-rapide">{% champ bilan "destinataire" aide="Médecin prescripteur ou traitant." %}{% ajout_rapide "medecin" mode="select" cible="#ed-bilans-bilan-"|add:pk_bilan|add:"-destinataire" libelle="Ajouter un médecin destinataire" %}</div>{% endwith %}
+    {% else %}{% champ bilan "destinataire" aide="Médecin prescripteur ou traitant." %}{% endif %}
     {% if url_medecin %}<p class="aide"><a href="{{ url_medecin }}">Fiche du médecin destinataire</a></p>{% endif %}
   </section>
 
@@ -97,6 +99,17 @@
     </dl>
   </section>
 
+  {% if bilan.est_brouillon %}
+    {% comment %}Décision D133 : le compte rendu tient sur deux pages au plus. Un cadre caché
+       charge l'aperçu, qui se met en page lui-même (texte réduit jusqu'à 8 pt au besoin) ;
+       l'alerte s'affiche s'il dépasse encore. Remesuré après chaque enregistrement.{% endcomment %}
+    {% load static %}
+    <p class="rappel rappel-alerte" id="alerte-deux-pages" role="status" data-mesure="en-cours" hidden>{{ message_depassement }}</p>
+    <iframe id="mesure-crbo" class="mesure-crbo" title="Mesure de la longueur du compte rendu" aria-hidden="true" tabindex="-1"
+            src="{% url 'bilans:apercu' bilan.pk %}?mesure=1" data-src="{% url 'bilans:apercu' bilan.pk %}?mesure=1"></iframe>
+    <script src="{% static 'bilans/crbo_deux_pages.js' %}" defer></script>
+  {% endif %}
+
   {% include "bilans/_envoi.html" with e=envoi %}
 
   <details class="groupe-champs apercu-document" id="apercu">
@@ -106,10 +119,10 @@
 
   {% if bilan.est_brouillon %}
     {% comment %}Rafraîchie après chaque enregistrement de l'en-tête (où sont les rubriques
-       obligatoires) : sans cela, « Finaliser » restait grisé jusqu'au rechargement de la
-       page.{% endcomment %}
+       obligatoires) et du diagnostic (trouble exigé, décision D134) : sans cela,
+       « Finaliser » restait grisé jusqu'au rechargement de la page.{% endcomment %}
     <section class="groupe-champs" id="finaliser" hx-get="{{ request.path }}" hx-select="#finaliser"
-             hx-target="this" hx-swap="outerHTML" hx-trigger="htmx:afterRequest from:#bloc-entete">
+             hx-target="this" hx-swap="outerHTML" hx-trigger="htmx:afterRequest from:#bloc-entete, htmx:afterRequest from:#bloc-diagnostic">
       <h2>Finaliser</h2>
       {% if manquants %}
         <p class="rappel rappel-alerte">À renseigner avant de finaliser : {% for code, libelle in manquants %}{{ libelle }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
@@ -143,14 +156,19 @@
 
   <section class="groupe-champs" id="fiche">
     <h2>Fiche-patient déglutition</h2>
-    <p>{{ nb_pictogrammes }} consigne{{ nb_pictogrammes|pluralize }} retenue{{ nb_pictogrammes|pluralize }} dans les stratégies d'adaptation{% if not nb_pictogrammes %} : aucun pictogramme ne sera entouré{% endif %}.</p>
+    {% comment %}Décision D106 : la page n'imprime que les consignes cochées, chacune avec son dessin.{% endcomment %}
+    {% if nb_pictogrammes %}
+      <p>Une page A4 à laisser près du plateau-repas : elle reprend seulement les {{ nb_pictogrammes }} consigne{{ nb_pictogrammes|pluralize }} cochée{{ nb_pictogrammes|pluralize }} dans « Stratégies d'adaptation », chacune avec son dessin, ainsi que vos commentaires de ces rubriques.</p>
+    {% else %}
+      <p>Aucune consigne n'est cochée dans « Stratégies d'adaptation » : la fiche serait vide. Cochez d'abord les consignes à donner aux aidants.</p>
+    {% endif %}
     <details class="apercu-document">
       <summary>Aperçu de la fiche</summary>
       <iframe title="Aperçu de la fiche-patient" src="{% url 'bilans:apercu_fiche' bilan.pk %}" loading="lazy"></iframe>
     </details>
     <div class="actions-ligne">
       <form method="post" action="{% url 'bilans:generer_fiche' bilan.pk %}">{% csrf_token %}
-        <button type="submit" class="bouton bouton-principal">Générer la fiche-patient</button>
+        <button type="submit" class="bouton bouton-principal"{% if not nb_pictogrammes %} disabled{% endif %}>Générer la fiche-patient</button>
       </form>
       {% if fiche %}<a class="bouton" href="{% url 'bilans:pdf_fiche' bilan.pk %}" target="_blank" rel="noopener">Imprimer la fiche du {{ fiche.cree_le|date:"d/m/Y H:i" }}</a>{% endif %}
     </div>

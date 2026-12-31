@@ -4,7 +4,7 @@
   Contexte : c (views.contexte_rubrique).
 {% endcomment %}
 {% with r=c.r %}
-<form class="rubrique{% if c.etat == 'ok' %} rubrique-ok{% elif c.etat == 'erreur' %} rubrique-erreur{% endif %}{% if not c.renseignee %} rubrique-vide{% endif %}"
+<form class="rubrique{% if c.etat == 'ok' %} rubrique-ok{% elif c.etat == 'erreur' %} rubrique-erreur{% endif %}{% if not c.renseignee %} rubrique-vide{% endif %}{% if c.alerte %} rubrique-a-cocher{% endif %}"
       id="rubrique-{{ r.code }}" data-rubrique="{{ r.code }}"{% if c.oob %} hx-swap-oob="true"{% endif %}
       {% if c.modifiable %}method="post" action="{% url 'bilans:rubrique' c.bilan.pk r.code %}"
       hx-post="{% url 'bilans:rubrique' c.bilan.pk r.code %}" hx-trigger="change" hx-target="this" hx-swap="outerHTML" hx-sync="this:replace"{% endif %}>
@@ -22,6 +22,11 @@
           <label class="bouton-choix bouton-choix-neutre{% if c.aucun_etat %} retenu{% endif %}"><input type="radio" name="etat" value="" {% if c.aucun_etat %}checked{% endif %}><span>—</span></label>
         </div>
       {% endif %}
+      {% if c.sans_degre %}
+        {# Décision D134 : la presbyphagie n'a pas de degré ; seul le commentaire reste. #}
+        <p class="aide sans-degre">{{ c.aide_degres }}</p>
+      {% else %}
+      {% if c.aide_degres %}<p class="aide">{{ c.aide_degres }}</p>{% endif %}
       <div class="choix-boutons" {% if r.type == "choix_unique" %}role="radiogroup"{% else %}role="group"{% endif %} aria-label="{{ r.libelle }}">
         {% for ch in c.choix %}
           <label class="bouton-choix{% if ch.retenu %} retenu{% endif %}{% if ch.ancien %} choix-ancien{% endif %}">
@@ -32,13 +37,15 @@
           <label class="bouton-choix bouton-choix-neutre{% if c.aucun_choix %} retenu{% endif %}"><input type="radio" name="choix" value="" {% if c.aucun_choix %}checked{% endif %}><span>Non renseigné</span></label>
         {% endif %}
       </div>
+      {% endif %}
+      {% if c.alerte %}<p class="rappel rappel-alerte diagnostic-a-cocher" role="status">{{ c.alerte }}</p>{% endif %}
       {% if r.type == "choix_autre" %}
         <label class="sous-champ"><span>Autre</span><input type="text" name="autre" value="{{ c.autre }}" autocomplete="off"></label>
       {% endif %}
       {% for p in c.precisions %}
         <label class="sous-champ"><span>Précision — {{ p.libelle }}</span><input type="text" name="precision-{{ p.code }}" value="{{ p.texte }}" autocomplete="off"></label>
       {% endfor %}
-      <label class="sous-champ commentaire"><span>Commentaire</span><textarea name="commentaire" rows="1">{{ c.commentaire }}</textarea></label>
+      {% if r.avec_commentaire %}<label class="sous-champ commentaire"><span>Commentaire</span><textarea name="commentaire" rows="1">{{ c.commentaire }}</textarea></label>{% endif %}
     {% endif %}
     <span class="etat" aria-live="polite">{% if c.etat == 'ok' %}Enregistré ✓{% elif c.etat == 'erreur' %}Non enregistré{% endif %}</span>
     {% if c.erreurs %}<ul class="erreurs">{% for e in c.erreurs %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}

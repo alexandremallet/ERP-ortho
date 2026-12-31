@@ -22,7 +22,7 @@ def test_ecran_de_sauvegarde_refus_et_phrase_jamais_reaffichee(page, url, tmp_pa
 
     # Dossier absent : refusé, message visible, rien de mémorisé.
     absent = tmp_path / "support-absent"
-    page.get_by_label("Dossier de destination").fill(str(absent))
+    page.get_by_label("Dossier de destination", exact=True).fill(str(absent))
     with page.expect_navigation():
         page.get_by_role("button", name="Enregistrer ce dossier").tap()
     section = page.locator("#destination")

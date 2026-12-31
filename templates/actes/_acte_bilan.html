@@ -1,0 +1,15 @@
+{% load actes_ecrans %}{% comment %}Décision D103 : bouton « Débuter le bilan » sur l'acte, pour ne plus passer par un
+   autre écran. Il crée le compte rendu s'il n'existe pas encore (adresse ``bilans:acte``,
+   même création que « Commencer le compte rendu ») et l'ouvre ; s'il existe, « Ouvrir le
+   bilan ». Rendu avec la requête (jeton CSRF) : jamais hors bande.{% endcomment %}{% bilan_de_l_acte acte as bilan %}{% if bilan is not False %}
+<div class="acte-bilan" id="acte-{{ acte.pk }}-bilan">
+  {% if bilan %}
+    <a class="bouton bouton-principal bouton-grand" href="{% url 'bilans:bilan' bilan.pk %}">Ouvrir le bilan</a>
+  {% else %}
+    <form method="post" action="{% url 'bilans:acte' acte.pk %}">{% csrf_token %}
+      <button type="submit" class="bouton bouton-principal bouton-grand">Débuter le bilan</button>
+    </form>
+    <p class="aide">Ouvre le formulaire du compte rendu, avec le patient, l'acte et le médecin déjà remplis.</p>
+  {% endif %}
+</div>
+{% endif %}

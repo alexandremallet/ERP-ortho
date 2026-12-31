@@ -128,7 +128,7 @@ def test_annuler_la_facture_avec_motif_et_confirmation(page, url):
     with page.expect_navigation():
         page.get_by_role("link", name="Annuler la facture…").tap()
     expect(page.get_by_role("heading", level=1)).to_contain_text("Annuler la facture")
-    motif = page.get_by_label("Pourquoi annulez-vous cette facture ?")
+    motif = page.get_by_label("Pourquoi annulez-vous cette facture ?", exact=True)
     case = page.locator("input[name=confirmation]")
     bouton = page.get_by_role("button", name="Annuler la facture")
     # Motif vide puis case non cochée : rien n'est annulé.

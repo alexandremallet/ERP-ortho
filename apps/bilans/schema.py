@@ -79,6 +79,9 @@ class Rubrique:
     colonne: str = ""
     # Stratégies d'adaptation : rubriques regroupées sous la phrase d'introduction du bloc.
     sous_groupe: str = ""
+    # Version 4 : rubrique sans zone de commentaire à l'écran (nature du trouble : le
+    # commentaire du diagnostic se met sous la sévérité).
+    avec_commentaire: bool = True
 
     def __post_init__(self):
         if self.type not in TYPES:
@@ -153,6 +156,9 @@ class Schema:
     version: int
     titre: str
     blocs: tuple[Bloc, ...]
+    # Version 5 (décision D134) : le trouble (dysphagie ou presbyphagie) est exigé pour
+    # finaliser, jamais déduit ; la presbyphagie n'a pas de degré de sévérité.
+    trouble_exige: bool = False
 
     def __post_init__(self):
         codes = [r.code for r in self.rubriques]
@@ -726,8 +732,82 @@ SCHEMA_V3 = _derivee(SCHEMA_V2, 3, {
     "deglutition_liquides": DIFFICULTES_DEGLUTITION_V3,
 })
 
-SCHEMAS: dict[int, Schema] = {1: SCHEMA_V1, 2: SCHEMA_V2, 3: SCHEMA_V3}
-VERSION_COURANTE = 3
+# --- Version 4 : dysphagie ou presbyphagie, cinq degrés de sévérité (décision D104, 22/11) --
+#
+# « C'est soit il a une dysphagie, soit il a une presbyphagie » ; « il faut rajouter des
+# degrés "léger à modéré" et "modéré à sévère", donc ça fait 5 niveaux ». Le diagnostic porte
+# deux choix : la NATURE du trouble (un seul des deux), puis sa SÉVÉRITÉ (cinq degrés, les
+# mêmes pour les deux troubles). Le compte rendu n'écrit que le trouble retenu, suivi de sa
+# sévérité : « Dysphagie légère à modérée », « Presbyphagie modérée » ; jamais l'autre.
+#
+# Codes stables : la sévérité garde son code ``severite_dysphagie`` et ses trois codes
+# d'origine (``legere``, ``moderee``, ``severe``) ; deux degrés s'intercalent. Un bilan
+# d'une version précédente (sans nature) se lit « dysphagie ». Tout le reste est identique
+# à la version 3.
+
+NATURE_TROUBLE = "nature_trouble"
+SEVERITE = "severite_dysphagie"
+DYSPHAGIE = "dysphagie"
+PRESBYPHAGIE = "presbyphagie"
+
+NATURES_TROUBLE = _c((DYSPHAGIE, "Dysphagie"), (PRESBYPHAGIE, "Presbyphagie"))
+SEVERITES_V4 = _c(
+    ("legere", "Légère"),
+    ("legere_a_moderee", "Légère à modérée"),
+    ("moderee", "Modérée"),
+    ("moderee_a_severe", "Modérée à sévère"),
+    ("severe", "Sévère"),
+)
+
+
+def _diagnostic_v4(bloc: Bloc) -> Bloc:
+    rubriques = []
+    for r in bloc.rubriques:
+        if r.code == SEVERITE:
+            rubriques.append(Rubrique(NATURE_TROUBLE, "Trouble", CHOIX_UNIQUE, NATURES_TROUBLE,
+                                      avec_commentaire=False))
+            rubriques.append(replace(r, libelle="Sévérité", choix=SEVERITES_V4))
+        else:
+            rubriques.append(r)
+    return replace(bloc, rubriques=tuple(rubriques))
+
+
+SCHEMA_V4 = Schema(version=4, titre=SCHEMA_V3.titre, blocs=tuple(
+    _diagnostic_v4(b) if b.code == "diagnostic" else b for b in SCHEMA_V3.blocs))
+
+# --- Version 5 : le trouble est exigé, la presbyphagie n'a pas de degré (décision D134, 23/11) -
+#
+# « Le logiciel doit exiger le choix du trouble. La presbyphagie n'a pas d'échelle,
+# contrairement à la dysphagie qui en a 5. » Mêmes rubriques, mêmes codes et mêmes choix que
+# la version 4 ; ce qui change :
+#
+# - le trouble n'est plus jamais déduit (la version 4 lisait « dysphagie » quand seul un degré
+#   était coché) : tant qu'il n'est pas choisi, et pour une dysphagie tant que son degré ne
+#   l'est pas, le compte rendu ne peut pas être finalisé (``manques_diagnostic``) ;
+# - un degré n'est permis que pour une dysphagie : « presbyphagie » avec un degré est refusé
+#   par ``valider`` ; choisir « presbyphagie » efface le degré déjà coché (le commentaire du
+#   diagnostic, rangé avec la sévérité, reste) ;
+# - la sévérité reprend le libellé du modèle : « Sévérité de la dysphagie ».
+#
+# Les comptes rendus finalisés en version 4 gardent leur version (leur PDF est archivé).
+
+LIBELLE_SEVERITE_V5 = "Sévérité de la dysphagie"
+
+SCHEMA_V5 = Schema(version=5, titre=SCHEMA_V4.titre, trouble_exige=True, blocs=tuple(
+    replace(b, rubriques=tuple(replace(r, libelle=LIBELLE_SEVERITE_V5) if r.code == SEVERITE
+                               else r for r in b.rubriques)) if b.code == "diagnostic" else b
+    for b in SCHEMA_V4.blocs))
+
+SCHEMAS: dict[int, Schema] = {1: SCHEMA_V1, 2: SCHEMA_V2, 3: SCHEMA_V3, 4: SCHEMA_V4,
+                              5: SCHEMA_V5}
+VERSION_COURANTE = 5
+
+# Ce que le refus de finaliser cite, en mots simples (décision D134) ; l'écran du bilan le
+# précise sous les boutons du diagnostic.
+MANQUE_TROUBLE = "Trouble (dysphagie ou presbyphagie)"
+MANQUE_SEVERITE = "Sévérité de la dysphagie"
+MESSAGE_PRESBYPHAGIE_SANS_DEGRE = ("La presbyphagie n'a pas de degré : pour choisir une "
+                                   "sévérité, cochez d'abord « Dysphagie ».")
 
 
 class VersionInconnue(KeyError):
@@ -837,7 +917,64 @@ def valider(donnees, version: int) -> list[str]:
             erreurs.append(f"rubrique inconnue : {code}")
             continue
         erreurs += valider_rubrique(rubrique, valeur)
+    if not erreurs and degre_interdit(sch, donnees):
+        erreurs.append(f"{SEVERITE} : pas de degré pour une presbyphagie")
     return erreurs
+
+
+# --- Diagnostic (décisions D104 et D134) ----------------------------------------------------
+
+
+def _choix_de(donnees, code: str) -> str | None:
+    valeur = donnees.get(code) if isinstance(donnees, dict) else None
+    choix = valeur.get("choix") if isinstance(valeur, dict) else None
+    return choix if isinstance(choix, str) and choix else None
+
+
+def nature_choisie(donnees) -> str | None:
+    """Code du trouble coché (« dysphagie », « presbyphagie ») ou None."""
+    return _choix_de(donnees, NATURE_TROUBLE)
+
+
+def sans_degre(schema_bilan: Schema, nature: str | None) -> bool:
+    """Vrai quand le trouble choisi n'a pas d'échelle de sévérité (version 5 : la
+    presbyphagie)."""
+    return schema_bilan.trouble_exige and nature == PRESBYPHAGIE
+
+
+def degre_interdit(schema_bilan: Schema, donnees) -> bool:
+    """Vrai si un degré est coché pour un trouble qui n'en a pas (D134)."""
+    return (sans_degre(schema_bilan, nature_choisie(donnees))
+            and _choix_de(donnees, SEVERITE) is not None)
+
+
+def accorder_diagnostic(schema_bilan: Schema, donnees: dict) -> dict:
+    """Copie des données où un degré coché pour une presbyphagie est retiré (le
+    commentaire du diagnostic, rangé avec la sévérité, est gardé). Rien d'autre ne
+    change ; données inchangées pour un schéma sans cette règle."""
+    donnees = dict(donnees or {})
+    if not degre_interdit(schema_bilan, donnees):
+        return donnees
+    severite = {k: v for k, v in donnees[SEVERITE].items() if k != "choix"}
+    if severite:
+        donnees[SEVERITE] = severite
+    else:
+        donnees.pop(SEVERITE)
+    return donnees
+
+
+def manques_diagnostic(schema_bilan: Schema, donnees) -> list[tuple[str, str]]:
+    """(code, libellé) de ce qui manque au diagnostic pour finaliser (version 5) : le
+    trouble, puis, pour une dysphagie, son degré. Liste vide pour les versions
+    précédentes (le trouble n'y était pas exigé)."""
+    if not schema_bilan.trouble_exige:
+        return []
+    nature = nature_choisie(donnees)
+    if nature is None:
+        return [(NATURE_TROUBLE, MANQUE_TROUBLE)]
+    if nature == DYSPHAGIE and _choix_de(donnees, SEVERITE) is None:
+        return [(SEVERITE, MANQUE_SEVERITE)]
+    return []
 
 
 # --- Normalisation et lecture ----------------------------------------------------------------
@@ -910,3 +1047,54 @@ def lignes_valeur(rubrique: Rubrique, valeur) -> list[str]:
     if valeur.get("commentaire"):
         lignes.append(valeur["commentaire"])
     return lignes
+
+
+def diagnostic(schema_bilan: Schema, donnees) -> dict:
+    """Trouble retenu et sévérité d'un bilan (décisions D104 et D134).
+
+    ``{"nature": code ou None, "severite": code ou None, "texte": "Dysphagie légère à
+    modérée"}`` : le texte ne nomme que le trouble retenu, suivi de sa sévérité en
+    minuscules ; vide quand le trouble n'est pas connu.
+
+    Version 5 (D134) : le trouble n'est jamais déduit ; sans trouble choisi, le texte est
+    vide (le compte rendu ne peut pas être finalisé) ; la presbyphagie s'écrit seule,
+    sans degré (« Presbyphagie »).
+
+    Versions 1 à 4 (comptes rendus déjà finalisés, PDF archivé) : lus comme ils ont été
+    imprimés ; un bilan sans nature (versions 1 à 3), ou dont seule la sévérité est saisie
+    (version 4), se lit « dysphagie » (libellé historique « Sévérité de la dysphagie »).
+    """
+    donnees = donnees if isinstance(donnees, dict) else {}
+    resultat = {"nature": None, "severite": None, "texte": "", "libelle_nature": "",
+                "libelle_severite": ""}
+    libelle_nature = libelle_severite = ""
+    try:
+        rubrique = schema_bilan.rubrique(NATURE_TROUBLE)
+    except KeyError:
+        rubrique = None
+    if rubrique is not None:
+        retenus = choix_retenus(rubrique, donnees.get(NATURE_TROUBLE))
+        if retenus and retenus[0] in rubrique.codes_choix:
+            resultat["nature"] = retenus[0]
+            libelle_nature = rubrique.libelle_choix(retenus[0])
+    try:
+        rubrique = schema_bilan.rubrique(SEVERITE)
+    except KeyError:
+        rubrique = None
+    if rubrique is not None and not sans_degre(schema_bilan, resultat["nature"]):
+        retenus = choix_retenus(rubrique, donnees.get(SEVERITE))
+        if retenus and retenus[0] in rubrique.codes_choix:
+            resultat["severite"] = retenus[0]
+            libelle_severite = rubrique.libelle_choix(retenus[0])
+    if schema_bilan.trouble_exige and not libelle_nature:
+        # D134 : jamais déduit ; le degré éventuel reste connu, le texte reste vide.
+        resultat["libelle_severite"] = libelle_severite.lower()
+        return resultat
+    if libelle_severite and not libelle_nature:
+        resultat["nature"] = DYSPHAGIE
+        libelle_nature = dict((c.code, c.libelle) for c in NATURES_TROUBLE)[DYSPHAGIE]
+    resultat["libelle_nature"] = libelle_nature
+    resultat["libelle_severite"] = libelle_severite.lower()
+    if libelle_nature:
+        resultat["texte"] = " ".join(p for p in (libelle_nature, libelle_severite.lower()) if p)
+    return resultat

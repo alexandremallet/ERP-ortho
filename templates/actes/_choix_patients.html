@@ -4,7 +4,7 @@
       <input type="radio" name="patient" value="{{ p.pk }}"{% if patient_choisi == p.pk|stringformat:"s" %} checked{% endif %}>
       <span class="choix-patient-texte">
         <strong>{{ p.reference }}</strong>{% if p.date_naissance %} <span class="discret">né(e) le {{ p.date_naissance|date:"d/m/Y" }}</span>{% endif %}
-        <span class="discret">Prescripteur : {% if p.prescripteur_habituel %}{{ p.prescripteur_habituel }}{% elif p.medecin_traitant %}{{ p.medecin_traitant }} (médecin traitant){% else %}<span class="a-renseigner">à renseigner</span>{% endif %}</span>
+        <span class="discret">Prescripteur : {% if p.prescripteur_habituel %}{{ p.prescripteur_habituel }}{% elif p.medecin_traitant %}{{ p.medecin_traitant }} (médecin traitant){% elif prescripteur_facultatif %}aucun (facultatif ici){% else %}<span class="a-renseigner">à renseigner</span>{% endif %}</span>
       </span>
     </label>
   {% empty %}

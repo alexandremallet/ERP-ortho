@@ -15,6 +15,9 @@
   </dl>
   {% if visite.deplacement_en_attente %}
     <p class="aide">Le déplacement n'est pas encore compté dans le total{% if deplacement_a_venir is not None %} (déplacement à venir : {{ deplacement_a_venir|euros }}){% endif %} : il sera facturé sur le premier patient dont l'ordonnance sera en règle.</p>
+    {% if autres_mention_a_domicile %}<p class="aide mention-chacun">Comme la visite a lieu au domicile, la mention « à domicile » doit figurer sur l'ordonnance de chaque patient. Elle est demandée au médecin de {% for a in autres_mention_a_domicile %}{% if not forloop.first %}{% if forloop.last %} et de {% else %}, de {% endif %}{% endif %}{{ a.patient.reference }}{% endfor %} : ces actes attendent l'ordonnance corrigée.</p>{% endif %}
+  {% elif porteur and autres_mention_a_domicile %}
+    <p class="aide mention-chacun">Comme la visite a lieu au domicile, la mention « à domicile » doit figurer sur l'ordonnance de chaque patient{% if porteur_mention_demandee %} ; aucune ordonnance de la visite ne la porte encore{% endif %}. Elle est demandée au médecin de {% if porteur_mention_demandee %}{{ porteur.patient.reference }}{% endif %}{% for a in autres_mention_a_domicile %}{% if porteur_mention_demandee or not forloop.first %}{% if forloop.last %} et de {% else %}, de {% endif %}{% endif %}{{ a.patient.reference }}{% endfor %} : ces actes attendent l'ordonnance corrigée. Le déplacement n'est facturé qu'une fois, avec l'acte de {{ porteur.patient.reference }}{% if porteur_attend_ordonnance %}, au retour de son ordonnance{% endif %}.</p>
   {% elif porteur_attend_ordonnance %}
     <p class="aide">Aucune ordonnance de cette visite ne porte la mention « à domicile » : elle est demandée au médecin de {{ porteur.patient.reference }}. Le déplacement sera facturé avec cet acte au retour de l'ordonnance.</p>
   {% elif porteur and not porteur.est_fige and not porteur.deplacement_choisi %}

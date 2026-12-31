@@ -491,6 +491,9 @@ def etape_5_compte_rendu(m: Monde):
     assert bilan.destinataire_id == m.medecin.pk
     for code, valeur in STRATEGIES.items():
         bilans.enregistrer_rubrique(bilan, code, valeur, m.u)
+    # D134 : le trouble est exigé pour finaliser, et la dysphagie a un degré.
+    bilans.enregistrer_rubrique(bilan, "nature_trouble", {"choix": "dysphagie"}, m.u)
+    bilans.enregistrer_rubrique(bilan, "severite_dysphagie", {"choix": "legere"}, m.u)
     bilan.conclusion = CONCLUSION_CLINIQUE
     bilan.save()
     bilan = bilans.finaliser(bilan, m.u, generer_pdf=m.pdf_bilans)

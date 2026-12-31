@@ -246,6 +246,87 @@ def test_parametre_ald_inconnue_sans_effet_sur_une_fiche_connue(parametres_contr
     assert resultat.ald_patient_deduite is None
 
 
+# --- Décision D102 : établissement qui paie lui-même, zone ALD facultative -------------
+#
+# ``ald_exigee`` se calcule avec ``regles.circuits.ald_et_prescripteur_exiges``.
+
+
+@pytest.mark.parametrize(
+    ("mode", "zone", "ald_patient", "question"),
+    [
+        # L'établissement paie lui-même : jamais de question ALD, zone renseignée ou non.
+        (ModeFacturationLieu.ETABLISSEMENT_PAR_PATIENT, None, INCONNUE, False),
+        (ModeFacturationLieu.ETABLISSEMENT_PAR_PATIENT, ZoneALD.ALD, NON, False),
+        (ModeFacturationLieu.ETABLISSEMENT_MENSUEL, None, OUI, False),
+        (ModeFacturationLieu.ETABLISSEMENT_MENSUEL, ZoneALD.HORS_ALD, INCONNUE, False),
+        # Assurance Maladie (établissement ou domicile) : tableau de concordance inchangé.
+        (ModeFacturationLieu.ASSURANCE_MALADIE, ZoneALD.ALD, NON, True),
+        (ModeFacturationLieu.ASSURANCE_MALADIE, ZoneALD.HORS_ALD, INCONNUE, True),
+        (ModeFacturationLieu.ASSURANCE_MALADIE, ZoneALD.HORS_ALD, NON, False),
+        (ModeFacturationLieu.ASSURANCE_MALADIE, ZoneALD.ALD, OUI, False),
+    ],
+)
+def test_d102_question_ald_selon_le_mode_du_lieu(parametres_controle, mode, zone, ald_patient,
+                                                 question):
+    from regles.circuits import ald_et_prescripteur_exiges
+
+    resultat = controler(
+        faits(zone_ald=zone, ald_patient=ald_patient,
+              ald_exigee=ald_et_prescripteur_exiges(mode)),
+        parametres_controle,
+    )
+    assert resultat.question_ald is question
+    assert resultat.conforme is True
+    assert resultat.ald_patient_deduite is None
+
+
+def test_d102_ald_inconnue_suit_ordonnance_sans_effet_quand_l_etablissement_paie(
+        parametres_controle):
+    suit = replace(parametres_controle, ald_inconnue_suit_ordonnance=True)
+    resultat = controler(faits(zone_ald=ZoneALD.ALD, ald_patient=INCONNUE, ald_exigee=False),
+                         suit)
+    assert resultat.question_ald is False and resultat.ald_patient_deduite is None
+
+
+def test_d102_les_autres_defauts_restent_controles(parametres_controle):
+    resultat = controler(faits(zone_ald=None, ald_exigee=False, signature_presente=False),
+                         parametres_controle)
+    assert resultat.non_conformites == (NC.SIGNATURE_ABSENTE,)
+    assert resultat.question_ald is False
+
+
+def test_d102_zone_vide_refusee_quand_l_ald_compte():
+    with pytest.raises(TypeError):
+        faits(zone_ald=None)
+    with pytest.raises(TypeError):
+        faits(zone_ald=None, ald_exigee=True)
+
+
+# --- Décision D115 : à domicile, la mention est exigée pour chacun ----------------------
+
+
+@pytest.mark.parametrize(
+    ("domicile", "exigee_a1", "exigee_a2"),
+    [pytest.param(True, True, True, id="domicile-chacun"),
+     pytest.param(False, True, False, id="etablissement-un-seul")],
+)
+def test_d115_mention_exigee_pour_chacun_a_domicile(parametres_controle, domicile, exigee_a1,
+                                                    exigee_a2):
+    choix = choisir_acte_porteur(
+        [ActeDeVisite("a1", True, False, 1), ActeDeVisite("a2", True, False, 2)],
+        domicile=domicile,
+    )
+    assert ("a1" in choix.mention_demandee_pour, "a2" in choix.mention_demandee_pour) == (
+        exigee_a1, exigee_a2)
+    for identifiant, exigee in (("a1", exigee_a1), ("a2", exigee_a2)):
+        resultat = controler(
+            faits(mention_a_domicile=False,
+                  mention_a_domicile_exigee=identifiant in choix.mention_demandee_pour),
+            parametres_controle,
+        )
+        assert (NC.MENTION_A_DOMICILE_ABSENTE in resultat.non_conformites) is exigee
+
+
 # --- Ordonnance reçue avant la visite ---------------------------------------------------
 
 
@@ -283,6 +364,8 @@ def test_chaque_non_conformite_a_un_libelle_francais_distinct():
         {"zone_ald": "ald"},
         {"ald_patient": "oui"},
         {"mention_a_domicile_exigee": None},
+        {"ald_exigee": 0},
+        {"zone_ald": "ald", "ald_exigee": False},
     ],
 )
 def test_faits_mal_types_refuses(changements):

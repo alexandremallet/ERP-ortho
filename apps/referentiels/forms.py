@@ -1,5 +1,7 @@
 """Formulaires de création rapide (brief §3 : on crée le minimum, puis on complète la
 fiche en ligne) et détection des doublons probables."""
+import re
+
 from django import forms
 from django.db.models import Q
 
@@ -69,6 +71,82 @@ class CreationNotaireForm(_Tactile, forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.instance.type = TypeContact.NOTAIRE
+
+
+class CreationMedecinForm(CreationContactForm):
+    """Nouveau médecin (prescripteur, médecin traitant, destinataire d'un compte rendu) :
+    nom et prénom ; le type « médecin » est posé d'office."""
+
+    class Meta(CreationContactForm.Meta):
+        fields = ["nom", "prenom"]
+        labels = {"nom": "Nom du médecin", "prenom": "Prénom"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.instance.type = TypeContact.MEDECIN
+
+
+def est_un_portable(numero: str) -> bool:
+    """Numéro français de téléphone portable (06, 07, ou +33 6 / +33 7)."""
+    chiffres = re.sub(r"\D", "", numero or "")
+    if chiffres.startswith("0033"):
+        chiffres = "0" + chiffres[4:]
+    elif chiffres.startswith("33") and len(chiffres) == 11:
+        chiffres = "0" + chiffres[2:]
+    return chiffres[:2] in ("06", "07")
+
+
+class AjoutRapideContactForm(CreationContactForm):
+    """Nouveau contact depuis la fenêtre « + » (décision D101) : nom, prénom, type,
+    téléphone, e-mail ; le rôle auprès du patient (``roles``) ou la fonction sur place
+    (``fonction``) quand on vient d'un écran de patient ou de lieu.
+
+    Un seul champ « Téléphone » (décision D124 du 22/11/2026, confirmée) : un numéro en 06
+    ou 07 va dans le téléphone portable de la fiche, tout autre numéro dans le téléphone
+    fixe. Fiche existante choisie (« Utiliser celui-ci ») dont cet emplacement est déjà
+    occupé par un autre numéro : il rejoint ses « Autres numéros »
+    (``apps.referentiels.ajout_rapide``). Même forme que les autres numéros
+    (``telephones.normaliser``).
+    """
+
+    telephone = forms.CharField(label="Téléphone (facultatif)", max_length=30, required=False)
+
+    class Meta(CreationContactForm.Meta):
+        fields = ["nom", "prenom", "type", "email"]
+        labels = {"prenom": "Prénom (facultatif)", "email": "E-mail (facultatif)"}
+
+    def __init__(self, *args, type_impose: str = "", roles=None, fonction: bool = False,
+                 **kwargs):
+        super().__init__(*args, **kwargs)
+        if type_impose:
+            self.instance.type = type_impose
+            del self.fields["type"]
+        else:
+            self.fields["type"].label = "Qui est-ce ?"
+        if roles:
+            self.fields["role"] = forms.ChoiceField(label="Rôle auprès du patient",
+                                                    choices=roles)
+        if fonction:
+            self.fields["fonction"] = forms.CharField(
+                label="Fonction sur place (facultatif)", max_length=120, required=False)
+            self.fields["fonction"].widget.attrs["autocomplete"] = "off"
+        self.fields["telephone"].widget.attrs.update({"autocomplete": "off", "inputmode": "tel"})
+        self.order_fields(["nom", "prenom", "type", "role", "fonction", "telephone", "email"])
+
+    def clean_telephone(self):
+        from .telephones import normaliser
+
+        numero = (self.cleaned_data.get("telephone") or "").strip()
+        return normaliser(numero) if numero else ""
+
+    def save(self, commit=True):
+        numero = self.cleaned_data.get("telephone") or ""
+        if numero:
+            if est_un_portable(numero):
+                self.instance.telephone_portable = numero
+            else:
+                self.instance.telephone_fixe = numero
+        return super().save(commit=commit)
 
 
 class CreationContactLieForm(CreationContactForm):

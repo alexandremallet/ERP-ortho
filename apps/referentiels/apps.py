@@ -78,3 +78,8 @@ class ReferentielsConfig(AppConfig):
         from .fiches_proposees import COMPETENCE as COMPETENCE_FICHES
 
         enregistrer(COMPETENCE_FICHES)
+
+        # Numéro lu dans un e-mail : proposé, jamais écrit sans geste (décision D125).
+        from .telephones import COMPETENCE as COMPETENCE_NUMEROS
+
+        enregistrer(COMPETENCE_NUMEROS)

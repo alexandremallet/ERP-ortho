@@ -123,6 +123,41 @@
 .apercu-lettre iframe { display: block; width: 100%; height: 520px; margin-top: 6px;
   border: 1px solid var(--bord); border-radius: var(--rayon); background: #fff; }
 
+/* --- Pour qui est ce texte ? (décision D100 : par établissement, par contact) --------------- */
+
+.messages-niveau { margin: 0 0 var(--espace); padding: 10px 14px 12px;
+  border: 1px solid var(--bord); border-radius: var(--rayon-carte, var(--rayon));
+  background: var(--surface); }
+.messages-niveau h2 { margin: 0 0 8px; font-size: 1rem; }
+.messages-niveau > .aide, .niveau-actuel { margin: 8px 0 0; }
+.niveau-actuel { padding: 8px 12px; border-left: 5px solid var(--accent); border-radius: var(--rayon);
+  background: var(--accent-pale); }
+.niveau-choix { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
+.niveau-choix > .bouton, .niveau-recherche > summary { display: inline-flex; align-items: center;
+  min-height: var(--cible); text-decoration: none; cursor: pointer; list-style: none; }
+.niveau-recherche > summary::-webkit-details-marker { display: none; }
+.niveau-recherche[open] { flex: 1 1 320px; }
+.niveau-panneau { margin-top: 8px; }
+.niveau-panneau input[type="search"] { display: block; width: 100%; box-sizing: border-box;
+  min-height: var(--cible); font: inherit; padding: 6px 10px; }
+.niveau-resultats-liste, .niveau-existants ul { list-style: none; margin: 6px 0 0; padding: 0;
+  max-height: 300px; overflow-y: auto; }
+.niveau-resultat { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px;
+  min-height: var(--cible); padding: 4px 10px; border-radius: var(--rayon); color: var(--texte);
+  text-decoration: none; border-bottom: 1px solid var(--bord); }
+.niveau-resultat:hover, .niveau-resultat:focus-visible, .niveau-resultat[aria-current="true"] {
+  background: var(--accent-pale); }
+.niveau-existants { margin-top: 8px; }
+.niveau-existants > summary { display: inline-flex; align-items: center; min-height: var(--cible);
+  cursor: pointer; color: var(--accent-fonce, var(--accent)); font-weight: 600; }
+.messages-niveau-entete { margin: 0 0 6px; padding: 6px 10px; border-radius: var(--rayon);
+  background: var(--accent-pale); font-weight: 600; }
+.etiquette-perso { background: var(--accent-pale); color: var(--accent-fonce, var(--accent));
+  font-weight: 600; }
+.etiquette-herite { color: var(--texte-doux); }
+.messages-lien .etiquette-perso { margin-left: 6px; font-size: 0.75rem; }
+.bouton-discret { margin-top: 6px; font-size: 0.9rem; }
+
 /* Zone de travail étroite (dossiers ouverts) : la liste passe au-dessus, repliable. */
 @container (max-width: 880px) {
   .messages-grille { grid-template-columns: minmax(0, 1fr); }

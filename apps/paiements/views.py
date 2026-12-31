@@ -154,12 +154,14 @@ def importer(request):
     request.session[CLE_RAPPORT_IMPORT] = {
         "format": rapport.format.upper(), "lues": rapport.lues, "nouvelles": rapport.nouvelles,
         "deja_connues": rapport.deja_connues, "ignorees": rapport.ignorees,
-        "a_rapprocher": rapport.a_rapprocher,
+        "a_rapprocher": rapport.a_rapprocher, "assistant": rapport.assistant,
         "date_debut": date_fr(rapport.date_debut), "date_fin": date_fr(rapport.date_fin),
     }
-    messages.success(request, (
-        f"Relevé importé : {rapport.nouvelles} opération(s) nouvelle(s), dont "
-        f"{rapport.a_rapprocher} à rapprocher. Rien n'est rapproché sans votre validation."))
+    texte = (f"Relevé importé : {rapport.nouvelles} opération(s) nouvelle(s), dont "
+             f"{rapport.a_rapprocher} à rapprocher. Rien n'est rapproché sans votre validation.")
+    if rapport.assistant:  # décision D123 : mis d'office dans la file de l'assistant
+        texte += f" {ia.texte_regarde(rapport.assistant)} « À vérifier »."
+    messages.success(request, texte)
     return redirect(url_revue(2))
 
 

@@ -19,6 +19,8 @@
       {% load assistant %}{% message_d_origine demande %}
     </p>
     {% if demande.carte_vitale_lue and not demande.acte_id %}<p class="rappel">Carte Vitale notée comme lue : elle sera reportée sur l'acte quand le bilan commencera.</p>{% endif %}
+    {% if demande.attestation_droits_lue and not demande.acte_id %}<p class="rappel">Attestation de droits notée : elle sera reportée sur l'acte quand le bilan commencera.</p>{% endif %}
+    {% if not demande.acte_id and demande.type_bilan_prevu == "bilan_renouvellement" %}<p class="rappel">Bilan prévu : renouvellement.</p>{% endif %}
     {% if demande.photo_ordonnance_id and not demande.patient_id %}<p class="rappel">Ordonnance scannée le jour de la visite : elle ira dans le dossier du patient dès qu'il sera identifié.</p>{% endif %}
   </header>
   {% for t in taches %}<p class="rappel rappel-attention">Tâche ouverte : {{ t.libelle }}</p>{% endfor %}
@@ -63,10 +65,14 @@
         {% if form_identifier.patient.errors %}<ul class="erreurs">{% for e in form_identifier.patient.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
         <div class="champ">
           <label class="libelle" for="recherche-patient">Rechercher un patient de {{ demande.lieu }}</label>
+          {% load ajout_rapide %}{# « + » : patient créé puis choisi (D101). #}
+          <div class="avec-ajout-rapide">
           <input type="search" id="recherche-patient" autocomplete="off" placeholder="Nom ou prénom" name="q"
                  hx-get="{% url 'actes:demande_patients' %}" hx-trigger="input changed delay:250ms, search"
                  hx-vals='{"lieu": "{{ demande.lieu_id }}"}' hx-include="#recherche-patient, #bloc-patient [name='patient']"
                  hx-target="#choix-patients" hx-swap="outerHTML">
+          {% ajout_rapide "patient" mode="radios" cible="#choix-patients" champ="patient" recherche="#recherche-patient" lieu=demande.lieu strict=True libelle="Ajouter un patient (fiche nouvelle)" %}
+          </div>
         </div>
         {% include "actes/_demande_patients.html" %}
         <label class="choix-patient choix-option">

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import base64
 import logging
-import mimetypes
+import re
 import zipfile
 from decimal import Decimal
 from functools import lru_cache
@@ -42,7 +42,6 @@ logger = logging.getLogger("ortho.bilans")
 
 NON_RENSEIGNE = "non renseigné"
 GABARIT_CRBO = "bilans/pdf/crbo.html"
-GABARIT_FICHE = "bilans/pdf/fiche_patient.html"
 
 LIBELLE_TYPE = {
     TypeActe.BILAN_INITIAL: "Bilan initial",
@@ -52,6 +51,65 @@ LIBELLE_TYPE = {
 # Polices du modèle (Comfortaa) : (nom du fichier dans le .docx, graisse CSS).
 POLICES_MODELE = (("word/fonts/Comfortaa-regular.ttf", 400),
                   ("word/fonts/Comfortaa-bold.ttf", 700))
+
+# --- Deux pages A4 au plus, aux tailles du modèle (décision D133) ---------------------------
+#
+# « Deux pages » (réponse du 23/11/2026 à la question 43) : le compte rendu reprend le modèle
+# (export Word du Google Doc) à ses tailles d'origine : marges de 5 mm, texte Arial 10 pt,
+# libellés 11 pt, titres 12 pt, une case par ligne, cadres du modèle. Un script place les
+# sauts de page (jamais un titre seul en bas de page, jamais la signature seule en haut) ;
+# si le contenu dépasse deux pages, le texte est réduit juste assez, jusqu'à TAILLE_MIN_PT.
+# Au-delà, l'écran du bilan prévient et la finalisation refuse (jamais plus de deux pages).
+# Marges de la page (mm) : haut, bas (le pied de page du modèle, 10 pt, y est imprimé),
+# côtés.
+MARGES_PAGE_MM = {"haut": 5, "bas": 14, "cotes": 5}
+HAUTEUR_A4_MM, LARGEUR_A4_MM = 297, 210
+PAGES_MAX = 2
+# Taille du texte courant du modèle (pt) et plancher de lisibilité de la réduction.
+TAILLE_TEXTE_PT = 10
+TAILLE_MIN_PT = 8
+# Marge de sécurité sous le contenu de chaque page (mm) : arrondis du navigateur.
+MARGE_SECURITE_MM = 1.5
+SCRIPT_MISE_EN_PAGE = "bilans/crbo_deux_pages.js"
+MESSAGE_DEPASSEMENT = ("Le compte rendu dépasse deux pages, même en petits caractères : "
+                       "raccourcissez les commentaires les plus longs.")
+
+
+def dimensions_page() -> dict:
+    """Marges, largeur et hauteur utiles (mm) d'une page du compte rendu, nombre de pages
+    permis, échelle minimale du texte."""
+    marges = MARGES_PAGE_MM
+    return {
+        **marges,
+        "largeur": LARGEUR_A4_MM - 2 * marges["cotes"],
+        # Chaînes au point décimal : lues par le script et le CSS, jamais localisées.
+        "hauteur_utile": f"{HAUTEUR_A4_MM - marges['haut'] - marges['bas'] - MARGE_SECURITE_MM:g}",
+        "taille": f"{TAILLE_TEXTE_PT:g}",
+        "echelle_min": f"{TAILLE_MIN_PT / TAILLE_TEXTE_PT:.4f}",
+        "pages_max": PAGES_MAX,
+    }
+
+
+def nombre_de_pages(contenu: bytes) -> int:
+    """Nombre de pages d'un PDF produit par le navigateur (objets ``/Type /Page``)."""
+    return len(re.findall(rb"/Type\s*/Page[^s]", contenu))
+
+
+@lru_cache(maxsize=1)
+def _script(chemin: str, horodatage: float) -> str:
+    return Path(chemin).read_text(encoding="utf-8")
+
+
+def script_mise_en_page() -> str:
+    """Contenu du script de mise en page, intégré au document imprimé (le PDF est produit
+    depuis un fichier local : aucune ressource externe). Vide s'il est introuvable."""
+    chemin = finders.find(SCRIPT_MISE_EN_PAGE)
+    if not chemin:
+        logger.warning("bilans script_mise_en_page_introuvable")
+        return ""
+    texte = _script(chemin, Path(chemin).stat().st_mtime)
+    # Garde-fou : le script est inséré tel quel dans une balise <script>.
+    return mark_safe(texte.replace("</", "<\\/"))
 
 
 def chemin_modele() -> Path:
@@ -176,6 +234,8 @@ def _detail_rubrique(rubrique: sch.Rubrique, valeur) -> dict:
         c["precision"] = precisions.get(c["code"], "")
     return {
         "choix": choix,
+        # Choix retenus seuls, dans l'ordre (stratégies : écrits à la suite du libellé).
+        "retenus": [c for c in choix if c["retenu"]],
         "etats": _choix(rubrique.etat, {valeur.get("etat")}),
         "autre": valeur.get("autre", ""),
         "commentaire": valeur.get("commentaire", ""),
@@ -324,7 +384,16 @@ def _destinataire(contact) -> dict | None:
     return {"nom": nom_medecin(contact), "lignes": voie, "ville": ville}
 
 
-def contexte_crbo(bilan: Bilan, *, apercu: bool = False) -> dict:
+def _phrase_en_deux(phrase: str) -> tuple[str, str]:
+    """« Si accord médical, je propose… » → (« Si accord médical », « , je propose… ») :
+    le modèle met en gras souligné le début de la phrase, jusqu'à la virgule."""
+    debut, virgule, fin = phrase.partition(",")
+    return (debut, virgule + fin) if virgule else (phrase, "")
+
+
+def contexte_crbo(bilan: Bilan, *, apercu: bool = False, ecran: bool = False) -> dict:
+    """Contexte du gabarit. ``ecran`` : document affiché par l'application (aperçu,
+    mesure) ; sinon document imprimé en PDF, entièrement autonome."""
     bilan = Bilan.objects.select_related(
         "acte__patient", "acte__nomenclature", "acte__visite__lieu", "destinataire",
         "deglutition",
@@ -341,7 +410,22 @@ def contexte_crbo(bilan: Bilan, *, apercu: bool = False) -> dict:
     entete = {r["code"]: r for r in par_code["entete"]["rubriques"]}
     infos_cabinet = _cabinet(cabinet, parametres)
     pied_de_page = lignes_pied_de_page(infos_cabinet)
+    diagnostic = {}
+    if "diagnostic" in par_code:
+        diagnostic = sch.diagnostic(schema, bilan.deglutition.donnees or {})
+        diagnostic["rubriques"] = {r["code"]: r for r in par_code["diagnostic"]["rubriques"]}
+    phrase_debut, phrase_fin = _phrase_en_deux(par_code.get("strategies", {}).get("phrase", ""))
     return {
+        # Décision D133 : deux pages A4 au plus (dimensions, sauts de page, réduction).
+        "page": dimensions_page(),
+        "ecran": ecran,
+        "script_mise_en_page": "" if ecran else script_mise_en_page(),
+        "script_mise_en_page_statique": SCRIPT_MISE_EN_PAGE,
+        "message_depassement": MESSAGE_DEPASSEMENT,
+        # Décisions D104 et D134 : le trouble retenu ; la dysphagie avec sa sévérité.
+        "diagnostic": diagnostic,
+        "phrase_debut": phrase_debut,
+        "phrase_fin": phrase_fin,
         "bilan": bilan,
         "titre": bilan.titre,
         "cabinet": infos_cabinet,
@@ -375,84 +459,17 @@ def contexte_crbo(bilan: Bilan, *, apercu: bool = False) -> dict:
     }
 
 
-def html_crbo(bilan: Bilan, *, apercu: bool = False) -> str:
-    return render_to_string(GABARIT_CRBO, contexte_crbo(bilan, apercu=apercu))
+def html_crbo(bilan: Bilan, *, apercu: bool = False, ecran: bool = False) -> str:
+    return render_to_string(GABARIT_CRBO, contexte_crbo(bilan, apercu=apercu, ecran=ecran))
 
 
-# --- Fiche-patient -----------------------------------------------------------------------
-
-# Vignettes provisoires : un symbole simple par rubrique de la fiche (viewBox 0 0 48 48).
-SYMBOLES_SVG = {
-    "assiette": '<circle cx="24" cy="24" r="17" fill="none" stroke="#333" stroke-width="2"/>'
-                '<circle cx="24" cy="24" r="10" fill="none" stroke="#333" stroke-width="1.5"/>',
-    "interdit": '<circle cx="24" cy="24" r="17" fill="none" stroke="#333" stroke-width="3"/>'
-                '<line x1="12" y1="36" x2="36" y2="12" stroke="#333" stroke-width="3"/>',
-    "cuillere": '<ellipse cx="24" cy="13" rx="7" ry="9" fill="none" stroke="#333" '
-                'stroke-width="2"/><line x1="24" y1="22" x2="24" y2="42" stroke="#333" '
-                'stroke-width="3"/>',
-    "bol": '<path d="M7 20 H41 Q39 40 24 40 Q9 40 7 20 Z" fill="none" stroke="#333" '
-           'stroke-width="2"/><path d="M18 14 q3 -4 0 -8 M26 14 q3 -4 0 -8" fill="none" '
-           'stroke="#333" stroke-width="1.5"/>',
-    "bulle": '<path d="M8 10 H40 V32 H22 L13 40 V32 H8 Z" fill="none" stroke="#333" '
-             'stroke-width="2"/>',
-    "personne": '<circle cx="24" cy="12" r="6" fill="none" stroke="#333" stroke-width="2"/>'
-                '<path d="M12 42 V30 Q12 21 24 21 Q36 21 36 30 V42" fill="none" stroke="#333" '
-                'stroke-width="2"/>',
-    "goutte": '<path d="M24 6 Q36 24 36 30 A12 12 0 0 1 12 30 Q12 24 24 6 Z" fill="none" '
-              'stroke="#333" stroke-width="2"/>',
-    "verre": '<path d="M12 8 H36 L32 42 H16 Z" fill="none" stroke="#333" stroke-width="2"/>'
-             '<line x1="30" y1="4" x2="26" y2="20" stroke="#333" stroke-width="2"/>',
-    "gelule": '<rect x="8" y="17" width="32" height="14" rx="7" fill="none" stroke="#333" '
-              'stroke-width="2"/><line x1="24" y1="17" x2="24" y2="31" stroke="#333" '
-              'stroke-width="2"/>',
-    "pain": '<path d="M8 30 Q8 14 24 14 Q40 14 40 30 Z" fill="none" stroke="#333" '
-            'stroke-width="2"/><line x1="8" y1="34" x2="40" y2="34" stroke="#333" '
-            'stroke-width="2"/>',
-    "coeur": '<path d="M24 40 L10 25 A8 8 0 0 1 24 15 A8 8 0 0 1 38 25 Z" fill="none" '
-             'stroke="#333" stroke-width="2"/>',
-    "fauteuil": '<path d="M14 6 V30 H34 V42 M14 30 V42 M14 30 H10" fill="none" stroke="#333" '
-                'stroke-width="2"/><circle cx="22" cy="10" r="4" fill="none" stroke="#333" '
-                'stroke-width="2"/>',
-}
-
-
-def image_pictogramme(code: str) -> str:
-    """``data:`` de l'image fournie pour ce pictogramme, ou chaîne vide (vignette provisoire)."""
-    for extension in ("svg", "png"):
-        chemin = finders.find(f"bilans/pictos/{code}.{extension}")
-        if chemin:
-            type_mime = mimetypes.guess_type(chemin)[0] or (
-                "image/svg+xml" if extension == "svg" else "image/png")
-            contenu = base64.b64encode(Path(chemin).read_bytes()).decode("ascii")
-            return f"data:{type_mime};base64,{contenu}"
-    return ""
+# --- Fiche-patient (D106) : tout vit dans fiche.py ; ces deux fonctions restent pour les
+# appelants existants (services.generer_fiche).
 
 
 def contexte_fiche(bilan: Bilan) -> dict:
-    bilan = Bilan.objects.select_related("acte__patient", "deglutition").get(pk=bilan.pk)
-    retenus = fiche_mod.pictogrammes_retenus(bilan)
-    rubriques = []
-    for rubrique in fiche_mod.RUBRIQUES_FICHE:
-        rubriques.append({
-            "code": rubrique.code,
-            "libelle": rubrique.libelle,
-            "pictogrammes": [{
-                "code": p.code,
-                "libelle": p.libelle,
-                "retenu": p.code in retenus,
-                "image": image_pictogramme(p.code),
-                "symbole": mark_safe(SYMBOLES_SVG[rubrique.symbole]),
-            } for p in rubrique.pictogrammes],
-        })
-    cabinet = ParametresCabinet.charger()
-    return {
-        "patient": bilan.acte.patient.reference,
-        "date": bilan.acte.date,
-        "rubriques": rubriques,
-        "cabinet": _cabinet(cabinet),
-        "titre": "Fiche-patient déglutition",
-    }
+    return fiche_mod.contexte(bilan)
 
 
 def html_fiche(bilan: Bilan) -> str:
-    return render_to_string(GABARIT_FICHE, contexte_fiche(bilan))
+    return fiche_mod.html(bilan)

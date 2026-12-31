@@ -14,6 +14,10 @@ urlpatterns = [
     path("a-verifier/ecarter/", views.ecarter, name="ecarter"),
     path("parametre/<slug:champ>/", views.parametre, name="parametre"),
     path("tester/", views.tester, name="tester"),
+    # Clé du modèle payant, rangée dans le coffre de Windows (décision D120).
+    path("cle/enregistrer/", views.cle_enregistrer, name="cle_enregistrer"),
+    path("cle/retirer/", views.cle_retirer, name="cle_retirer"),
+    path("cle/ranger/", views.cle_ranger, name="cle_ranger"),
     path("demander/", views.demander, name="demander"),
     path("etat/", views.etat, name="etat"),
     path("propositions/<int:pk>/accepter/", views.accepter, name="accepter"),

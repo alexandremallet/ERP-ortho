@@ -62,6 +62,13 @@ a.carte-lien strong { color: var(--accent); }
 .scan { display: block; max-width: 100%; max-height: 72vh; margin: 0 auto; background: var(--surface);
   border: 1px solid var(--bord); border-radius: var(--rayon); }
 .scan-pdf { width: 100%; height: 72vh; }
+/* Un PDF capte les gestes qui le touchent : il ne remplit jamais tout l'écran, il reste
+   toujours une marge à toucher pour faire défiler la page (retours du 22/11/2026). */
+.colonne-scan .scan-pdf { height: min(72vh, calc(100vh - 240px)); min-height: 280px; }
+.visionneuse-actions { margin: 8px 0 0; }
+.scan-grand { max-height: none; }
+.scan-grand.scan-pdf { height: calc(100vh - 300px); min-height: 320px; }
+.formulaire-capture button[aria-busy="true"] { opacity: 0.65; cursor: progress; }
 .toile { display: block; max-width: 100%; max-height: 60vh; margin: 8px auto; border: 1px solid var(--bord);
   background: repeating-conic-gradient(#eee 0 25%, #fff 0 50%) 0 0 / 20px 20px; touch-action: manipulation; }
 .toile.recadrage { touch-action: none; cursor: crosshair; outline: 3px solid var(--accent); }
@@ -155,5 +162,6 @@ a.carte-lien strong { color: var(--accent); }
   .controle { order: 2; }
   .export-soins { order: 3; }
   .scan { max-height: 46vh; }
-  .scan-pdf { height: 46vh; }
+  .scan-pdf, .colonne-scan .scan-pdf { height: 46vh; }
+  .scan-grand.scan-pdf { height: calc(100vh - 340px); }
 }

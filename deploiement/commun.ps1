@@ -15,6 +15,8 @@
 $script:NomLogiciel = 'Gestion orthophonique'
 $script:NomRaccourci = 'Gestion orthophonique.lnk'   # même nom que apps/socle/demarrage.py
 $script:NomScriptLancement = 'lancer-ortho.vbs'       # idem (dossier « demarrage » des données)
+$script:NomRaccourciRelance = 'Relancer Gestion orthophonique.lnk'  # idem (D98)
+$script:NomScriptRelance = 'relancer-ortho.vbs'       # idem
 $script:NomBase = 'ortho.sqlite3'                     # idem config/settings.py
 $script:PortParDefaut = 8765                          # idem config/settings.py
 $script:IdentifiantApplication = 'ortho-gestion'      # réponse de l'adresse /sante/
@@ -219,9 +221,11 @@ function Resoudre-Chemins {
         Base              = Join-Path $DossierDonnees $script:NomBase
         AvantMiseAJour    = Join-Path $DossierDonnees 'avant-mise-a-jour'
         ScriptLancement   = Join-Path (Join-Path $DossierDonnees 'demarrage') $script:NomScriptLancement
+        ScriptRelance     = Join-Path (Join-Path $DossierDonnees 'demarrage') $script:NomScriptRelance
         Bureau            = Chemin-Complet $DossierBureau
         Demarrage         = Chemin-Complet $DossierDemarrage
         RaccourciBureau   = Join-Path $DossierBureau $script:NomRaccourci
+        RaccourciRelance  = Join-Path $DossierBureau $script:NomRaccourciRelance
         RaccourciDemarrage = Join-Path $DossierDemarrage $script:NomRaccourci
         Port              = $Port
     }
@@ -436,8 +440,14 @@ function Processus-Application($Ch) {
     }
 }
 
+function Application-Tourne($Ch) {
+    # Ouverte et qui répond, OU bloquée (elle ne répond plus mais son processus tourne).
+    if (Application-Ouverte $Ch.Port) { return $true }
+    return (@(Processus-Application $Ch).Count -gt 0)
+}
+
 function Exiger-ApplicationFermee($Ch) {
-    if (-not (Application-Ouverte $Ch.Port)) {
+    if (-not (Application-Tourne $Ch)) {
         Reussi 'Le logiciel est fermé.'
         return
     }
@@ -460,7 +470,7 @@ function Exiger-ApplicationFermee($Ch) {
         } elseif (-not $script:OrthoSansQuestion) {
             [void](Read-Host "  Fermez le logiciel (ou redémarrez l'ordinateur), puis appuyez sur Entrée")
         }
-        if (-not (Application-Ouverte $Ch.Port)) {
+        if (-not (Application-Tourne $Ch)) {
             Reussi 'Le logiciel est fermé.'
             return
         }
@@ -491,15 +501,36 @@ function Creer-Raccourci([string]$Chemin, [string]$Cible, [string]$Arguments,
     }
 }
 
-function Raccourci-EstLeNotre([string]$Chemin) {
+function Raccourci-EstLeNotre([string]$Chemin, [string]$NomScript = $script:NomScriptLancement) {
+    # Vrai si l'icône lance CE script (« \lancer-ortho.vbs » ne confond pas
+    # « \relancer-ortho.vbs »).
     if (-not (Test-Path -LiteralPath $Chemin -PathType Leaf)) { return $false }
     try {
         $shell = New-Object -ComObject WScript.Shell
         $raccourci = $shell.CreateShortcut($Chemin)
-        return ($raccourci.Arguments -like ('*' + $script:NomScriptLancement + '*'))
+        return ($raccourci.Arguments -like ('*\' + $NomScript + '*'))
     } catch {
         return $false
     }
+}
+
+function Poser-IconeRelance($Ch) {
+    # Icône « Relancer Gestion orthophonique » (D98) : relance propre quand le logiciel
+    # est bloqué ou que sa fenêtre ne s'ouvre plus. Rend $true si elle est en place.
+    if (-not (Test-Path -LiteralPath $Ch.ScriptRelance -PathType Leaf)) {
+        Attention "le script de relance manque : l'icône « Relancer » n'a pas été posée."
+        return $false
+    }
+    if ((Test-Path -LiteralPath $Ch.RaccourciRelance) -and
+        -not (Raccourci-EstLeNotre $Ch.RaccourciRelance $script:NomScriptRelance)) {
+        Attention ("un autre fichier porte déjà le nom de l'icône de relance : " + $Ch.RaccourciRelance +
+                   ". Je le laisse ; renommez-le puis relancez ce fichier pour avoir l'icône.")
+        return $false
+    }
+    Creer-Raccourci -Chemin $Ch.RaccourciRelance -Cible (Wscript) -Arguments ('"' + $Ch.ScriptRelance + '"') `
+        -DossierTravail $Ch.Donnees -Icone $Ch.Icone `
+        -Description ("Relance " + $script:NomLogiciel + " s'il est bloqué")
+    return $true
 }
 
 function Wscript {

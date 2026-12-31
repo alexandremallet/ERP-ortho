@@ -34,10 +34,14 @@
     </section>
     <section class="groupe-champs">
       <h2>Coordonnées</h2>
-      {% champ_ref lieu "telephone" %}
-      {% if lieu.telephone %}<p class="lien-fiche"><a class="bouton" href="tel:{{ lieu.telephone|tel }}">Appeler {{ lieu.telephone }}</a></p>{% endif %}
       {% champ_ref lieu "email" %}
       {% champ_ref lieu "notes" %}
+    </section>
+    <section class="groupe-champs">
+      <h2>Téléphones</h2>
+      {% champ_ref lieu "telephone" libelle="Numéro principal" aide="Les numéros suivants vont dans « Autres numéros », juste en dessous." %}
+      {% if lieu.telephone %}<p class="appels"><a class="bouton" href="tel:{{ lieu.telephone|tel }}">Appeler {{ lieu.telephone }}</a></p>{% endif %}
+      {% include "referentiels/_numeros.html" %}
     </section>
   </div>
 
@@ -85,6 +89,7 @@
                 {% if r.contact.email %}<a href="mailto:{{ r.contact.email }}">{{ r.contact.email }}</a>{% endif %}
                 {% if r.contact.telephone_portable %}<a href="tel:{{ r.contact.telephone_portable|tel }}">{{ r.contact.telephone_portable }}</a>{% endif %}
                 {% if r.contact.telephone_fixe %}<a href="tel:{{ r.contact.telephone_fixe|tel }}">{{ r.contact.telephone_fixe }}</a>{% endif %}
+                {% for autre in r.contact.autres_numeros.actifs %}<a href="tel:{{ autre.numero|tel }}">{{ autre.numero }}{% if autre.note %} ({{ autre.note }}){% endif %}</a>{% endfor %}
               </span>
             </div>
             <div class="lien-champ">{% champ_ref r "fonction" %}</div>
@@ -99,9 +104,13 @@
       <div class="ajout-colonne">
         <h3>Rattacher un contact existant</h3>
         <label class="libelle" for="chercher-contact">Rechercher par nom</label>
+        {% load ajout_rapide %}{# « + » : contact créé et rattaché au lieu sans quitter la fiche (D101). #}
+        <div class="avec-ajout-rapide">
         <input type="search" id="chercher-contact" name="q" autocomplete="off" placeholder="Nom, prénom…"
                hx-get="{% url 'referentiels:chercher_contacts' %}?pour=lieu&amp;cible={{ lieu.pk }}"
                hx-trigger="input changed delay:250ms, search" hx-target="#resultats-contacts">
+        {% ajout_rapide "contact" mode="rafraichir" cible="#contacts" recherche="#chercher-contact" rattacher=lieu libelle="Ajouter un contact de ce lieu (fiche nouvelle)" %}
+        </div>
         <div id="resultats-contacts"></div>
       </div>
       <form method="post" action="{% url 'referentiels:creer_contact_rattache' lieu.pk %}" class="ajout-colonne">

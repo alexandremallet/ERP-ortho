@@ -48,6 +48,9 @@ INTERDITS = {
     "regles/client_secret.json": ("regles/client_secret.json", "secret"),
     "connecteurs/cle.pem": ("connecteurs/cle.pem", "secret"),
     "connecteurs/notes.txt": ("connecteurs/notes.txt", "clé privée"),
+    # Clé du modèle payant (D108) : un dossier « secrets » et un fichier *.key.
+    "config/secrets/cle-fictive.txt": ("config/secrets/", "clés"),
+    "connecteurs/anthropic.key": ("connecteurs/anthropic.key", "secret"),
     "static/sauvegarde_etat.json": ("static/sauvegarde_etat.json", "sauvegarde"),
     "static/essai.pdf": ("static/essai.pdf", "document"),
     "static/.git/config": ("static/.git/", "git"),
@@ -63,9 +66,9 @@ INTERDITS = {
 }
 
 MOTIFS_JAMAIS_DANS_LE_PAQUET = (".git", ".venv", "tests", "sorties", "archives", ".claude",
-                                "__pycache__")
+                                "__pycache__", "secrets")
 SUFFIXES_JAMAIS = (".sqlite3", ".sqlite3-wal", ".docx", ".xlsx", ".csv", ".pdf", ".pem", ".pyc",
-                   ".jpg", ".env")
+                   ".jpg", ".env", ".key")
 
 
 @pytest.fixture

@@ -13,7 +13,7 @@
     <div><dt>Objet</dt><dd class="objet-message" id="objet-{{ a.id }}">{{ a.objet }}</dd></div>
     <div><dt>{% if a.canal == "courrier_simple" %}Lettre imprimée{% else %}Pièces jointes{% endif %}</dt><dd>{% for p in a.pieces %}{% if a.canal == "courrier_simple" %}<a href="{% url 'ordonnances:lettre' demande.pk p.id %}" target="_blank" rel="noopener">{{ p.nom }}</a>{% else %}{{ p.nom }}{% endif %} <span class="discret">({{ p.taille|filesizeformat }})</span>{% if not forloop.last %}<br>{% endif %}{% empty %}aucune{% endfor %}</dd></div>
   </dl>
-  <pre class="corps-message" id="corps-{{ a.id }}">{{ a.corps }}</pre>
+  <pre class="corps-message" id="corps-{{ a.id }}">{{ a.corps }}</pre>{% include "documents/_texte_personnalise.html" with texte=a.texte_personnalise %}
 </div>
 {% if envoi.statut == "a_confirmer" %}
   <div class="actions-envoi">

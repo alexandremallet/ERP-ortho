@@ -17,12 +17,12 @@ from django.utils.safestring import mark_safe
 from apps.referentiels.models import Contact, Lieu, Patient, TypeContact
 
 from .models import (
+    TYPES_BILAN,
     Acte,
     BasePriseEnCharge,
     EtatOrdonnance,
     Nomenclature,
     TypeActe,
-    TypeNomenclature,
 )
 from .reglages import MESSAGE_ACCES_DIRECT_FERME, acces_direct_propose
 
@@ -164,7 +164,8 @@ def formulaire_champ(acte: Acte, nom: str, data=None) -> forms.ModelForm:
         champ_form.queryset = patients_possibles(acte.visite.lieu, acte.patient)
     elif nom == "prescripteur":
         champ_form.queryset = medecins_possibles(acte.prescripteur_id)
-        champ_form.empty_label = "— à renseigner —"
+        champ_form.empty_label = ("— à renseigner —" if acte.ald_et_prescripteur_exiges
+                                  else "— aucun (facultatif) —")
     elif nom == "nomenclature":
         champ_form.queryset = nomenclatures_possibles(acte.nomenclature_id)
     elif nom == "base_prise_en_charge" and not base_a_choisir(acte):
@@ -181,14 +182,49 @@ def base_a_choisir(acte: Acte) -> bool:
     return acte.base_prise_en_charge == BasePriseEnCharge.ACCES_DIRECT or acces_direct_propose()
 
 
-def _vide_important(acte: Acte, nom: str) -> bool:
-    """Champs importants signalés en gris (brief §3) : prescripteur vide, ordonnance absente."""
+# Décision D102 : dans un établissement en facture par patient ou mensuelle, ni la zone ALD
+# ni le prescripteur ne changent la facture ; ils restent saisissables, mais facultatifs.
+AIDES_DOTATION_GLOBALE = {
+    "zone_ald_ordonnance": ("Facultatif ici : l'établissement paie lui-même, l'ALD ne change "
+                            "rien à la facture."),
+    "prescripteur": ("Facultatif ici : l'établissement paie lui-même, le prescripteur ne "
+                     "change rien à la facture."),
+    # Décision D138 (23/11/2026) : « ordonnance absente » est de nouveau signalée en gris,
+    # pour ne pas l'oublier, mais elle ne bloque pas la facture de l'établissement.
+    "etat_ordonnance": ("Signalée pour ne pas l'oublier : l'établissement paie lui-même, "
+                        "sa facture peut partir sans ordonnance."),
+}
+
+
+def _important(acte: Acte, nom: str) -> bool:
+    """Champ important (signalé en gris quand il est vide, brief §3)."""
     if nom == "prescripteur":
-        return acte.prescripteur_id is None
+        # Décision D102 : facultatif dans un établissement qui paie lui-même.
+        return acte.ald_et_prescripteur_exiges
+    if nom == "etat_ordonnance":
+        # Décision D138 (23/11/2026, revient sur la lecture provisoire de D102) :
+        # « ordonnance absente » est signalée partout, établissement en dotation globale
+        # compris. Signalement seulement : les circuits A et B ne l'exigent pas.
+        return True
+    return False
+
+
+def _aide(acte: Acte, nom: str) -> str:
+    if not acte.ald_et_prescripteur_exiges and nom in AIDES_DOTATION_GLOBALE:
+        return AIDES_DOTATION_GLOBALE[nom]
+    return AIDES.get(nom, "")
+
+
+def _vide_important(acte: Acte, nom: str) -> bool:
+    """Champs importants signalés en gris (brief §3) : prescripteur vide (sauf en dotation
+    globale, D102), ordonnance absente (partout, D138)."""
+    if nom == "prescripteur":
+        return acte.prescripteur_id is None and _important(acte, nom)
     if nom == "etat_ordonnance":
         return (
             acte.base_prise_en_charge == BasePriseEnCharge.ORDONNANCE
             and acte.etat_ordonnance == EtatOrdonnance.ABSENTE
+            and _important(acte, nom)
         )
     return False
 
@@ -217,6 +253,11 @@ def rendre_champ_acte(acte: Acte, nom: str, *, form=None, etat: str = "", erreur
         # dans l'ordre des saisies.
         "hx-sync": "closest .zone-actes:queue all",
         "aria-describedby": f"{id_bloc}-etat",
+        # Toujours un attribut « class » : sans lui, HTMX (stabilisation des attributs
+        # après l'échange) pouvait laisser sur la case remplacée la classe « htmx-request »
+        # de l'ancienne, et le champ affichait « Enregistrement… » sans fin (case
+        # « Facturer le déplacement » décochée sur la fiche de l'acte, 22/11/2026).
+        "class": "controle-acte",
     }
     erreurs = list(erreurs) + list(lie.errors)
     if erreurs:
@@ -228,10 +269,10 @@ def rendre_champ_acte(acte: Acte, nom: str, *, form=None, etat: str = "", erreur
         "id_bloc": id_bloc,
         "id_controle": lie.id_for_label,
         "libelle": LIBELLES.get(nom, nom),
-        "aide": AIDES.get(nom, ""),
+        "aide": _aide(reference, nom),
         "controle": lie.as_widget(attrs=attrs),
         "est_case": isinstance(lie.field.widget, forms.CheckboxInput),
-        "important": nom in ("prescripteur", "etat_ordonnance"),
+        "important": _important(reference, nom),
         "vide_important": vide,
         "etat": etat,
         "erreurs": erreurs,
@@ -347,14 +388,22 @@ class FiltreVisitesForm(forms.Form):
 
 PRESCRIPTEUR_DU_PATIENT = "Prescripteur habituel du patient (sinon son médecin traitant)"
 
+# Décision D136 : à l'ajout d'un acte, les mots de l'écran « Ma journée ».
+TYPES_ACTE_A_L_AJOUT = [*TYPES_BILAN, (TypeActe.SEANCE.value, "Séance")]
+MESSAGE_TYPE_A_L_AJOUT = "Choisissez « Premier bilan », « Renouvellement » ou « Séance »."
+
 
 class AjoutActeForm(forms.Form):
     """Ajout rapide d'un acte à une visite ; le prescripteur vide est déduit du patient."""
 
     patient = _ChoixPatient(queryset=Patient.objects.none(), widget=forms.RadioSelect,
                             label="Patient", empty_label=None)
-    type = forms.ChoiceField(choices=TypeActe.choices, widget=forms.RadioSelect, label="Type",
-                             initial=TypeActe.BILAN_INITIAL)
+    # Décision D136 (23/11/2026) : « premier bilan » ou « renouvellement » se choisit à
+    # chaque ajout ; rien n'est coché d'office (ni bilan, ni séance).
+    type = forms.ChoiceField(
+        choices=TYPES_ACTE_A_L_AJOUT, widget=forms.RadioSelect, label="Type",
+        error_messages={"required": MESSAGE_TYPE_A_L_AJOUT,
+                        "invalid_choice": MESSAGE_TYPE_A_L_AJOUT})
     nomenclature = _ChoixNomenclature(queryset=Nomenclature.objects.none(),
                                       label="Acte de la nomenclature",
                                       empty_label="— choisir l'acte —")
@@ -377,8 +426,6 @@ class AjoutActeForm(forms.Form):
             )
             if dernier is not None and dernier.nomenclature.archive_le is None:
                 self.initial["nomenclature"] = dernier.nomenclature_id
-                if dernier.nomenclature.type == TypeNomenclature.SEANCE:
-                    self.initial["type"] = TypeActe.SEANCE
 
 
 def prescripteur_par_defaut(patient: Patient):

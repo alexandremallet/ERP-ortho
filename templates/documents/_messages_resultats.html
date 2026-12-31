@@ -1,0 +1,12 @@
+{% if trouves %}
+  <ul class="niveau-resultats-liste">
+    {% for c in trouves %}
+      <li><a class="niveau-resultat" href="{% url 'documents:message' m.code %}?pour={{ c.cle }}">{{ c.nom }}
+        <span class="aide">— {% if type == "lieu" %}{{ c.lieu.get_type_display }}{% if c.lieu.ville %}, {{ c.lieu.ville }}{% endif %}{% else %}{{ c.contact.get_type_display }}{% endif %}</span></a></li>
+    {% endfor %}
+  </ul>
+{% elif texte %}
+  <p class="aide">Aucun{% if type == "lieu" %} établissement{% else %} contact{% endif %} ne correspond à « {{ texte }} ».</p>
+{% else %}
+  <p class="aide">Aucune fiche pour l'instant.</p>
+{% endif %}

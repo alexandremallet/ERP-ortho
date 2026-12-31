@@ -1,0 +1,23 @@
+{% comment %}Réglage de la dictée à la voix (décision D105, apps/socle/views.reglage_dictee).
+Enregistré dès qu'un choix est touché (HTMX, événement « change ») ; sans JavaScript, par
+le bouton « Enregistrer ce choix ». Contexte : dictee (views._contexte_dictee).{% endcomment %}
+<form method="post" action="{% url 'socle:dictee' %}" id="reglage-dictee"
+      class="reglage-dictee{% if dictee.etat == 'ok' %} champ-ok{% elif dictee.etat == 'erreur' %} champ-erreur{% endif %}"
+      hx-post="{% url 'socle:dictee' %}" hx-trigger="change" hx-target="this" hx-swap="outerHTML"
+      hx-sync="this:replace">
+  {% csrf_token %}
+  <fieldset class="choix">
+    <legend class="libelle">Où la voix est-elle reconnue ?</legend>
+    {% for code, libelle, explication in dictee.choix %}
+      <label class="dictee-choix{% if code == dictee.mode %} dictee-choix-retenu{% endif %}">
+        <input type="radio" name="mode_dictee" value="{{ code }}" {% if code == dictee.mode %}checked{% endif %}
+               aria-describedby="dictee-explication-{{ code }}">
+        <span><strong>{{ libelle }}</strong>
+          <span class="aide" id="dictee-explication-{{ code }}">{{ explication }}</span></span>
+      </label>
+    {% endfor %}
+  </fieldset>
+  <span class="etat" aria-live="polite">{% if dictee.etat == 'ok' %}Enregistré ✓{% elif dictee.etat == 'erreur' %}Non enregistré{% endif %}</span>
+  {% if dictee.erreur %}<ul class="erreurs"><li>{{ dictee.erreur }}</li></ul>{% endif %}
+  <noscript><button type="submit" class="bouton">Enregistrer ce choix</button></noscript>
+</form>

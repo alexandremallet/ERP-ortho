@@ -1,0 +1,2 @@
+{# Décision D100 : ligne discrète quand le texte vient d'un modèle personnalisé pour un établissement ou un contact (vide pour le modèle par défaut). `texte` : Envoi.texte_personnalise. #}
+{% if texte %}<p class="aide texte-personnalise" data-texte-personnalise>{{ texte }}</p>{% endif %}

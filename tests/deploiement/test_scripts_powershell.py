@@ -109,6 +109,42 @@ def test_mise_a_jour_sans_installation(powershell, paquet, tmp_path, environneme
     assert not (tmp_path / "cibles").exists()
 
 
+def test_icone_relancer_reconnue_et_jamais_confondue(powershell, tmp_path, environnement_isole):
+    """D98 : l'icône « Relancer » vise relancer-ortho.vbs ; « Raccourci-EstLeNotre » ne
+    confond pas les deux icônes ; une icône étrangère du même nom n'est pas écrasée."""
+    bureau, donnees = tmp_path / "bureau", tmp_path / "donnees"
+    (donnees / "demarrage").mkdir(parents=True)
+    bureau.mkdir()
+    (donnees / "demarrage/relancer-ortho.vbs").write_text("' fictif", encoding="utf-16")
+    script = (
+        "$ErrorActionPreference='Stop';"
+        "[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding $false;"
+        ". $env:ORTHO_COMMUN;"
+        "$ch=[pscustomobject]@{ScriptRelance=(Join-Path $env:ORTHO_DONNEES 'demarrage\\relancer-ortho.vbs');"
+        "RaccourciRelance=(Join-Path $env:ORTHO_BUREAU $script:NomRaccourciRelance);"
+        "Donnees=$env:ORTHO_DONNEES;Icone=(Join-Path $env:ORTHO_DONNEES 'absente.ico')};"
+        "Write-Output ('pose=' + (Poser-IconeRelance $ch));"
+        "Write-Output ('relance=' + (Raccourci-EstLeNotre $ch.RaccourciRelance $script:NomScriptRelance));"
+        "Write-Output ('confondue=' + (Raccourci-EstLeNotre $ch.RaccourciRelance));"
+        # Une icône étrangère du même nom : laissée telle quelle.
+        "Remove-Item -LiteralPath $ch.RaccourciRelance;"
+        "Creer-Raccourci -Chemin $ch.RaccourciRelance -Cible 'C:\\Windows\\notepad.exe' -Arguments 'x.txt' "
+        "-DossierTravail $env:ORTHO_DONNEES -Icone '' -Description 'autre';"
+        "Write-Output ('etrangere=' + (Poser-IconeRelance $ch));"
+        "Write-Output ('cible=' + (New-Object -ComObject WScript.Shell).CreateShortcut($ch.RaccourciRelance).TargetPath)"
+    )
+    env = {**environnement_isole, "ORTHO_COMMUN": str(DEPLOIEMENT / "commun.ps1"),
+           "ORTHO_DONNEES": str(donnees), "ORTHO_BUREAU": str(bureau)}
+    resultat = subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                               "Bypass", "-Command", script], capture_output=True, env=env,
+                              cwd=str(tmp_path), timeout=120)
+    texte = resultat.stdout.decode("utf-8", "replace")
+    assert resultat.returncode == 0, texte + resultat.stderr.decode("utf-8", "replace")
+    assert "pose=True" in texte and "relance=True" in texte and "confondue=False" in texte
+    assert "etrangere=False" in texte and "notepad.exe" in texte.lower()
+    assert "un autre fichier porte déjà le nom" in texte
+
+
 def test_desinstaller_sans_installation(powershell, paquet, tmp_path, environnement_isole):
     cibles, arguments = _dossiers_cibles(tmp_path)
     code, texte = lancer_ps(powershell, paquet / "application/deploiement/desinstaller.ps1",

@@ -10,5 +10,5 @@
     <div><dt>Pièce jointe</dt><dd>{% for p in a.pieces %}<a href="{% if declaration %}{% url 'relances:document_declaration' declaration.pk p.id %}{% else %}{% url 'relances:document' relance.pk p.id %}{% endif %}" target="_blank" rel="noopener">{{ p.nom }}</a> <span class="discret">({{ p.taille|filesizeformat }})</span>{% if not forloop.last %}<br>{% endif %}{% empty %}aucune{% endfor %}</dd></div>
     <div><dt>Statut</dt><dd>{{ a.statut|libelle_statut_envoi }}</dd></div>
   </dl>
-  {% if a.corps %}<pre class="corps-message">{{ a.corps }}</pre>{% endif %}
+  {% if a.corps %}<pre class="corps-message">{{ a.corps }}</pre>{% endif %}{% include "documents/_texte_personnalise.html" with texte=a.texte_personnalise %}
 </div>

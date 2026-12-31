@@ -42,6 +42,22 @@ def base_a_choisir(acte):
     return _base_a_choisir(acte)
 
 
+@register.simple_tag
+def bilan_de_l_acte(acte):
+    """Décision D103 : le compte rendu de l'acte s'il existe, sinon None. Rien si l'acte
+    n'est pas un bilan (une séance n'a pas de compte rendu) : renvoie ``False``.
+
+    Lecture seule de ``apps.bilans`` : la création reste à ``bilans:acte`` (POST)."""
+    try:
+        from apps.bilans.models import Bilan
+        from apps.bilans.services import est_acte_de_bilan
+    except ImportError:  # module des comptes rendus absent : pas de bouton
+        return False
+    if acte is None or acte.pk is None or not est_acte_de_bilan(acte):
+        return False
+    return Bilan.objects.filter(acte_id=acte.pk).only("pk").first()
+
+
 @register.filter
 def euros(valeur):
     if valeur is None or valeur == "":

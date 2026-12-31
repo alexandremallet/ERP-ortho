@@ -1,0 +1,13 @@
+{% comment %}Site qui facture séparément plusieurs entités (EHPAD et SMR, décision D12) : le
+   nouveau patient y est rattaché dans le même geste que sa création.{% endcomment %}
+{% if entites %}
+  <fieldset class="choix champ ajout-rapide-entites">
+    <legend class="libelle">Partie de l'établissement (obligatoire)</legend>
+    <p class="aide">Ce lieu facture séparément : {% for e in entites %}{{ e.nom }}{% if not forloop.last %}, {% endif %}{% endfor %}. Ce choix décide à qui la facture est adressée.</p>
+    <div class="ajout-rapide-entites-boutons">
+      {% for e in entites %}
+        <label class="libelle-case bouton-choix"><input type="radio" name="entite" value="{{ e.pk }}" required{% if entite_choisie == e.pk|stringformat:"s" %} checked{% endif %}><span>{{ e.nom }}</span></label>
+      {% endfor %}
+    </div>
+  </fieldset>
+{% endif %}

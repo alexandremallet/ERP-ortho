@@ -186,7 +186,10 @@ def test_valider_accepte_une_saisie_complete():
     from .conftest import valeur_complete
 
     donnees = {r.code: valeur_complete(r) for r in sch.schema().rubriques_stockees}
-    assert sch.valider(donnees, 1) == []
+    assert sch.valider(donnees, sch.VERSION_COURANTE) == []
+    codes_v1 = {r.code for r in sch.schema(1).rubriques}
+    donnees_v1 = {r.code: valeur_complete(r) for r in sch.schema(1).rubriques_stockees}
+    assert set(donnees_v1) <= codes_v1 and sch.valider(donnees_v1, 1) == []
     assert sch.valider({}, 1) == []
 
 
@@ -210,7 +213,8 @@ def test_normaliser_ordonne_et_nettoie():
     assert sch.normaliser(rubrique, {"choix": [], "commentaire": ""}) is None
 
 
-def test_enregistrement_valide_a_chaque_fois(bilan):
+def test_enregistrement_valide_a_chaque_fois(bilan_vide):
+    bilan = bilan_vide
     deglutition = bilan.deglutition
     deglutition.donnees = {"installation": {"choix": "debout"}}
     with pytest.raises(ValidationError):
@@ -219,7 +223,8 @@ def test_enregistrement_valide_a_chaque_fois(bilan):
     assert deglutition.donnees == {}
 
 
-def test_enregistrer_rubrique_refuse_hors_liste(bilan, utilisateur):
+def test_enregistrer_rubrique_refuse_hors_liste(bilan_vide, utilisateur):
+    bilan = bilan_vide
     with pytest.raises(services.RubriqueInvalide):
         services.enregistrer_rubrique(bilan, "installation", {"choix": "debout"}, utilisateur)
     with pytest.raises(services.RubriqueInvalide):
@@ -229,7 +234,8 @@ def test_enregistrer_rubrique_refuse_hors_liste(bilan, utilisateur):
     assert BilanDeglutition.objects.get(bilan=bilan).donnees == {}
 
 
-def test_sauvegarde_partielle(bilan, utilisateur):
+def test_sauvegarde_partielle(bilan_vide, utilisateur):
+    bilan = bilan_vide
     services.enregistrer_rubrique(bilan, "installation", {"choix": "assis_fauteuil"}, utilisateur)
     services.enregistrer_rubrique(bilan, "posture", {"choix": ["droite"]}, utilisateur)
     services.enregistrer_rubrique(bilan, "installation", {"choix": None}, utilisateur)
@@ -346,8 +352,8 @@ def test_v1_reste_lisible_avec_ses_libelles():
 
 
 def test_v3_version_courante_toux_directe_et_secondaire():
-    v2, v3 = sch.schema(2), sch.schema()
-    assert v3.version == 3 and sch.VERSION_COURANTE == 3
+    v2, v3 = sch.schema(2), sch.schema(3)
+    assert v3.version == 3
     for code in ("deglutition_solides", "deglutition_liquides"):
         rubrique = v3.rubrique(code)
         assert rubrique.type == sch.CHOIX_MULTIPLES  # les deux se cochent ensemble
@@ -424,3 +430,270 @@ def test_v3_migration_passe_les_brouillons_v2_et_garde_les_finalises(bilan, util
                                   generer_pdf=faux_pdf)
     migration.passer_les_brouillons_en_v3(registre, None)
     assert BilanDeglutition.objects.get(bilan=finalise).version_schema == 2
+
+
+# --- Version 4 : dysphagie OU presbyphagie, cinq degrés (décision D104) -----------------------
+
+CINQ_DEGRES = ("Légère", "Légère à modérée", "Modérée", "Modérée à sévère", "Sévère")
+
+
+def test_v4_nature_puis_cinq_degres():
+    v3, v4 = sch.schema(3), sch.schema(4)
+    assert v4.version == 4 and not v4.trouble_exige
+    diagnostic = v4.bloc_de("severite_dysphagie")
+    assert [r.code for r in diagnostic.rubriques] == [
+        "nature_trouble", "severite_dysphagie", "defauts_retenus"]
+    nature = v4.rubrique("nature_trouble")
+    assert nature.type == sch.CHOIX_UNIQUE  # un seul des deux troubles
+    assert [(c.code, c.libelle) for c in nature.choix] == [
+        ("dysphagie", "Dysphagie"), ("presbyphagie", "Presbyphagie")]
+    assert not nature.avec_commentaire
+    severite = v4.rubrique("severite_dysphagie")
+    assert severite.type == sch.CHOIX_UNIQUE
+    assert tuple(c.libelle for c in severite.choix) == CINQ_DEGRES
+    # Codes stables : les trois degrés d'origine gardent leur code.
+    assert {"legere", "moderee", "severe"} <= set(severite.codes_choix)
+    # Rien d'autre ne change par rapport à la version 3.
+    assert [(b.code, b.libelle) for b in v4.blocs] == [(b.code, b.libelle) for b in v3.blocs]
+    for r3 in v3.rubriques:
+        r4 = v4.rubrique(r3.code)
+        if r3.code == "severite_dysphagie":
+            continue
+        assert r4 == r3, r3.code
+
+
+def test_v4_accepte_toute_saisie_de_la_v3():
+    from .conftest import valeur_complete
+
+    v3 = sch.schema(3)
+    donnees = {r.code: valeur_complete(r) for r in v3.rubriques_stockees}
+    assert sch.valider(donnees, 3) == [] and sch.valider(donnees, 4) == []
+    # Les nouveaux degrés et la nature n'existent pas avant la version 4.
+    assert sch.valider({"severite_dysphagie": {"choix": "legere_a_moderee"}}, 3)
+    assert sch.valider({"nature_trouble": {"choix": "presbyphagie"}}, 3)
+
+
+@pytest.mark.parametrize("version, donnees, texte", [
+    (4, {"nature_trouble": {"choix": "dysphagie"},
+         "severite_dysphagie": {"choix": "legere_a_moderee"}}, "Dysphagie légère à modérée"),
+    (4, {"nature_trouble": {"choix": "presbyphagie"},
+         "severite_dysphagie": {"choix": "moderee"}}, "Presbyphagie modérée"),
+    (4, {"nature_trouble": {"choix": "presbyphagie"},
+         "severite_dysphagie": {"choix": "moderee_a_severe"}}, "Presbyphagie modérée à sévère"),
+    (4, {"nature_trouble": {"choix": "presbyphagie"}}, "Presbyphagie"),
+    (4, {"severite_dysphagie": {"choix": "severe"}}, "Dysphagie sévère"),
+    (4, {}, ""),
+    # Bilans saisis avant la version 4 : « dysphagie », avec leur sévérité.
+    (3, {"severite_dysphagie": {"choix": "moderee"}}, "Dysphagie modérée"),
+    (1, {"severite_dysphagie": {"choix": "legere"}}, "Dysphagie légère"),
+])
+def test_v4_diagnostic_n_ecrit_que_le_trouble_retenu(version, donnees, texte):
+    resultat = sch.diagnostic(sch.schema(version), donnees)
+    assert resultat["texte"] == texte
+    autre = "ysphagie" if "Presbyphagie" in texte else "Presbyphagie"
+    assert autre not in resultat["texte"]
+
+
+def test_v4_migration_passe_les_brouillons_v3_et_garde_les_finalises(bilan, utilisateur,
+                                                                      faux_pdf):
+    """Migration 0006 : un compte rendu en cours (version 3) passe en version 4 ; s'il avait
+    une sévérité, il devient « dysphagie ». Un compte rendu finalisé garde sa version."""
+    import importlib
+
+    from django.apps import apps as registre
+
+    from apps.bilans.models import Bilan
+
+    migration = importlib.import_module("apps.bilans.migrations.0006_diagnostic_presbyphagie")
+    BilanDeglutition.objects.filter(bilan=bilan).update(
+        version_schema=3, donnees={"severite_dysphagie": {"choix": "moderee"}})
+    migration.passer_les_brouillons_en_v4(registre, None)
+    deglutition = BilanDeglutition.objects.get(bilan=bilan)
+    assert deglutition.version_schema == 4
+    assert deglutition.donnees == {"severite_dysphagie": {"choix": "moderee"},
+                                   "nature_trouble": {"choix": "dysphagie"}}
+    # Les nouveaux degrés sont alors disponibles.
+    services.enregistrer_rubrique(bilan, "severite_dysphagie", {"choix": "legere_a_moderee"},
+                                  utilisateur)
+    # Retour arrière : la version 3 ne connaît pas « légère à modérée » : le brouillon reste
+    # en version 4.
+    migration.revenir_en_v3(registre, None)
+    assert BilanDeglutition.objects.get(bilan=bilan).version_schema == 4
+    # Finalisé en version 3 : inchangé, relu « dysphagie ».
+    BilanDeglutition.objects.filter(bilan=bilan).update(
+        version_schema=3, donnees={"severite_dysphagie": {"choix": "severe"}})
+    finalise = services.finaliser(Bilan.objects.get(pk=bilan.pk), utilisateur,
+                                  generer_pdf=faux_pdf)
+    migration.passer_les_brouillons_en_v4(registre, None)
+    deglutition = BilanDeglutition.objects.get(bilan=finalise)
+    assert deglutition.version_schema == 3
+    assert "nature_trouble" not in deglutition.donnees
+    assert sch.diagnostic(deglutition.schema, deglutition.donnees)["texte"] == "Dysphagie sévère"
+
+
+# --- Version 5 : trouble exigé, presbyphagie sans degré (décision D134) -----------------------
+
+
+def test_v5_version_courante_memes_rubriques_que_la_v4():
+    v4, v5 = sch.schema(4), sch.schema()
+    assert v5.version == 5 and sch.VERSION_COURANTE == 5 and v5.trouble_exige
+    assert [r.code for r in v5.rubriques] == [r.code for r in v4.rubriques]
+    for r4 in v4.rubriques:
+        r5 = v5.rubrique(r4.code)
+        if r4.code == "severite_dysphagie":
+            # Libellé du modèle ; mêmes cinq degrés, mêmes codes.
+            assert r5.libelle == "Sévérité de la dysphagie" and r5.choix == r4.choix
+            continue
+        assert r5 == r4, r4.code
+
+
+def test_v5_presbyphagie_avec_degre_refusee():
+    presbyphagie = {"nature_trouble": {"choix": "presbyphagie"}}
+    assert sch.valider({**presbyphagie, "severite_dysphagie": {"choix": "moderee"}}, 5) == [
+        "severite_dysphagie : pas de degré pour une presbyphagie"]
+    # Le commentaire du diagnostic reste permis ; la version 4 acceptait le degré.
+    assert sch.valider({**presbyphagie, "severite_dysphagie": {"commentaire": "x"}}, 5) == []
+    assert sch.valider({**presbyphagie, "severite_dysphagie": {"choix": "moderee"}}, 4) == []
+    # Dysphagie : les cinq degrés.
+    for degre in ("legere", "legere_a_moderee", "moderee", "moderee_a_severe", "severe"):
+        assert sch.valider({"nature_trouble": {"choix": "dysphagie"},
+                            "severite_dysphagie": {"choix": degre}}, 5) == []
+
+
+def test_v5_accorder_diagnostic_retire_seulement_le_degre():
+    donnees = {"nature_trouble": {"choix": "presbyphagie"},
+               "severite_dysphagie": {"choix": "severe", "commentaire": "Commentaire fictif"},
+               "installation": {"choix": "allonge"}}
+    assert sch.accorder_diagnostic(sch.schema(5), donnees) == {
+        "nature_trouble": {"choix": "presbyphagie"},
+        "severite_dysphagie": {"commentaire": "Commentaire fictif"},
+        "installation": {"choix": "allonge"}}
+    sans_commentaire = {"nature_trouble": {"choix": "presbyphagie"},
+                        "severite_dysphagie": {"choix": "severe"}}
+    assert sch.accorder_diagnostic(sch.schema(5), sans_commentaire) == {
+        "nature_trouble": {"choix": "presbyphagie"}}
+    assert sch.accorder_diagnostic(sch.schema(4), sans_commentaire) == sans_commentaire
+
+
+@pytest.mark.parametrize("donnees, manques", [
+    ({}, ["nature_trouble"]),
+    ({"severite_dysphagie": {"choix": "severe"}}, ["nature_trouble"]),  # jamais déduit
+    ({"nature_trouble": {"choix": "dysphagie"}}, ["severite_dysphagie"]),
+    ({"nature_trouble": {"choix": "dysphagie"}, "severite_dysphagie": {"choix": "legere"}}, []),
+    ({"nature_trouble": {"choix": "presbyphagie"}}, []),  # pas de degré à demander
+])
+def test_v5_trouble_exige(donnees, manques):
+    assert [c for c, _ in sch.manques_diagnostic(sch.schema(5), donnees)] == manques
+    # Rien n'était exigé avant la version 5.
+    assert sch.manques_diagnostic(sch.schema(4), donnees) == []
+
+
+@pytest.mark.parametrize("donnees, texte", [
+    ({"nature_trouble": {"choix": "dysphagie"},
+      "severite_dysphagie": {"choix": "legere_a_moderee"}}, "Dysphagie légère à modérée"),
+    ({"nature_trouble": {"choix": "dysphagie"}}, "Dysphagie"),
+    ({"nature_trouble": {"choix": "presbyphagie"}}, "Presbyphagie"),
+    # Données d'avant la règle (jamais enregistrables en version 5) : le degré est ignoré.
+    ({"nature_trouble": {"choix": "presbyphagie"},
+      "severite_dysphagie": {"choix": "moderee"}}, "Presbyphagie"),
+    # Jamais déduit : un degré sans trouble n'écrit rien.
+    ({"severite_dysphagie": {"choix": "severe"}}, ""),
+    ({}, ""),
+])
+def test_v5_diagnostic(donnees, texte):
+    resultat = sch.diagnostic(sch.schema(5), donnees)
+    assert resultat["texte"] == texte
+    if not texte:
+        assert resultat["nature"] is None
+
+
+def test_v5_migration_passe_les_brouillons_v4_et_garde_les_finalises(bilan_vide, utilisateur,
+                                                                       faux_pdf):
+    """Migration 0007 : un compte rendu en cours (version 4) passe en version 5 ;
+    « presbyphagie » avec un degré perd son degré (le commentaire reste) ; un degré sans
+    trouble reste, le trouble est simplement demandé. Un compte rendu finalisé garde sa
+    version et se relit comme il a été imprimé."""
+    import importlib
+
+    from django.apps import apps as registre
+
+    from apps.bilans.models import Bilan
+
+    bilan = bilan_vide
+    migration = importlib.import_module(
+        "apps.bilans.migrations.0007_trouble_exige_presbyphagie_sans_degre")
+    BilanDeglutition.objects.filter(bilan=bilan).update(version_schema=4, donnees={
+        "nature_trouble": {"choix": "presbyphagie"},
+        "severite_dysphagie": {"choix": "moderee", "commentaire": "Commentaire fictif"}})
+    migration.passer_les_brouillons_en_v5(registre, None)
+    deglutition = BilanDeglutition.objects.get(bilan=bilan)
+    assert deglutition.version_schema == 5
+    assert deglutition.donnees == {"nature_trouble": {"choix": "presbyphagie"},
+                                   "severite_dysphagie": {"commentaire": "Commentaire fictif"}}
+    # Degré sans trouble : gardé, rien n'est déduit, le trouble est demandé.
+    BilanDeglutition.objects.filter(bilan=bilan).update(
+        version_schema=4, donnees={"severite_dysphagie": {"choix": "severe"}})
+    migration.passer_les_brouillons_en_v5(registre, None)
+    deglutition = BilanDeglutition.objects.get(bilan=bilan)
+    assert deglutition.version_schema == 5
+    assert deglutition.donnees == {"severite_dysphagie": {"choix": "severe"}}
+    assert [c for c, _ in services.manquants_entete(bilan)] == ["nature_trouble"]
+    # Retour arrière : version 4 de nouveau.
+    migration.revenir_en_v4(registre, None)
+    assert BilanDeglutition.objects.get(bilan=bilan).version_schema == 4
+    # Finalisé en version 4 (« presbyphagie modérée » imprimé) : inchangé.
+    BilanDeglutition.objects.filter(bilan=bilan).update(version_schema=4, donnees={
+        "nature_trouble": {"choix": "presbyphagie"}, "severite_dysphagie": {"choix": "moderee"}})
+    finalise = services.finaliser(Bilan.objects.get(pk=bilan.pk), utilisateur,
+                                  generer_pdf=faux_pdf)
+    migration.passer_les_brouillons_en_v5(registre, None)
+    deglutition = BilanDeglutition.objects.get(bilan=finalise)
+    assert deglutition.version_schema == 4
+    assert sch.diagnostic(deglutition.schema, deglutition.donnees)["texte"] == \
+        "Presbyphagie modérée"
+
+
+def test_v5_compte_rendu_v4_rouvert_passe_en_v5(bilan_vide, utilisateur, faux_pdf):
+    """Décision D134 : un compte rendu finalisé en version 4 et rouvert pour correction
+    suit les nouvelles règles (version 5), comme les brouillons à la migration."""
+    from apps.bilans.models import Bilan
+
+    bilan = bilan_vide
+    BilanDeglutition.objects.filter(bilan=bilan).update(version_schema=4, donnees={
+        "nature_trouble": {"choix": "presbyphagie"}, "severite_dysphagie": {"choix": "moderee"}})
+    finalise = services.finaliser(Bilan.objects.get(pk=bilan.pk), utilisateur,
+                                  generer_pdf=faux_pdf)
+    services.rouvrir(finalise, "Correction fictive", utilisateur)
+    deglutition = BilanDeglutition.objects.get(bilan=bilan)
+    assert deglutition.version_schema == 5
+    assert deglutition.donnees == {"nature_trouble": {"choix": "presbyphagie"}}
+    # Un compte rendu d'une version plus ancienne garde sa version, comme avant.
+    BilanDeglutition.objects.filter(bilan=bilan).update(version_schema=3, donnees={
+        "severite_dysphagie": {"choix": "moderee"}})
+    finalise = services.finaliser(Bilan.objects.get(pk=bilan.pk), utilisateur,
+                                  generer_pdf=faux_pdf)
+    services.rouvrir(finalise, "Correction fictive", utilisateur)
+    assert BilanDeglutition.objects.get(bilan=bilan).version_schema == 3
+
+
+def test_v5_copie_d_un_precedent_v4_presbyphagie_perd_son_degre(bilan_vide, utilisateur,
+                                                                 faux_pdf, patient, creer_acte,
+                                                                 medecin):
+    from datetime import date
+
+    from apps.actes.models import TypeActe
+    from apps.bilans.models import Bilan
+
+    bilan = bilan_vide
+    BilanDeglutition.objects.filter(bilan=bilan).update(version_schema=4, donnees={
+        "nature_trouble": {"choix": "presbyphagie"},
+        "severite_dysphagie": {"choix": "moderee", "commentaire": "Commentaire fictif"}})
+    precedent = services.finaliser(Bilan.objects.get(pk=bilan.pk), utilisateur,
+                                   generer_pdf=faux_pdf)
+    acte2 = creer_acte(patient, date=date(2026, 9, 1), type=TypeActe.BILAN_RENOUVELLEMENT,
+                       prescripteur=medecin)
+    nouveau = services.copier_pour_renouvellement(precedent, acte2, utilisateur)
+    assert nouveau.deglutition.version_schema == 5
+    assert nouveau.deglutition.donnees == {
+        "nature_trouble": {"choix": "presbyphagie"},
+        "severite_dysphagie": {"commentaire": "Commentaire fictif"}}

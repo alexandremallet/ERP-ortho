@@ -114,6 +114,11 @@ class ChampMessage:
     aide: str = ""
     # Vrai : toute variable est admise par ce contrôle (l'application seule décide).
     variables_libres: bool = False
+    # Ligne de paramètres et attribut qui portent ce texte (``champ_parametre``) : la
+    # personnalisation par établissement ou par contact (décision D100) remplace cet
+    # attribut sur une copie non enregistrée des paramètres, au moment de l'envoi.
+    modele_parametres: type | None = None
+    attribut: str = ""
 
     @property
     def noms_variables(self) -> frozenset[str]:
@@ -512,6 +517,7 @@ def champ_parametre(modele_parametres: type[models.Model], nom: str, libelle: st
         lire=lambda: getattr(parametres_sans_creer(modele_parametres), nom) or "",
         ecrire=lambda valeur: ecrire_parametres(modele_parametres, {nom: valeur}),
         defaut=lambda: champ_modele.get_default() or "",
+        modele_parametres=modele_parametres, attribut=nom,
         **options,
     )
 

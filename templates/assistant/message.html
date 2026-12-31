@@ -140,6 +140,9 @@
     </section>
   {% endif %}
 
+  {% if m.etat == "a_trier" and not m.vu_le %}
+    <p class="aide">Message à trier : il n'a été reconnu ni comme une demande de bilan, ni comme une ordonnance, ni comme une réponse d'un notaire. S'il contient une demande, saisissez-la à la main ou faites-le relire par l'assistant ; sinon, retirez-le de l'accueil (il reste gardé dans la boîte de réception).</p>
+  {% endif %}
   <section class="boite-actions" aria-label="Gestes sur le message">
     {% if peut_reprendre %}
       <form method="post" action="{% url 'assistant:message_reprendre' m.pk %}">

@@ -537,6 +537,9 @@ class _Peuplement:
             "pain": {"choix": ["pas_de_pain"]}, "postures": {"choix": ["tete_flechie"]},
             "autres_strategies": {"choix": ["sous_surveillance"]},
             "installation": {"choix": "assis_fauteuil"},
+            # D134 : le trouble est exigé pour finaliser ; la dysphagie a un degré.
+            "nature_trouble": {"choix": "dysphagie"},
+            "severite_dysphagie": {"choix": "legere"},
         }.items():
             bilans.enregistrer_rubrique(bilan, code, valeur, self.u)
         bilan.observations_generales = "Observations fictives de démonstration."
@@ -625,6 +628,8 @@ class _Peuplement:
         bilan.indications = "Bilan de la déglutition (indication fictive)"
         bilan.save()
         bilans.enregistrer_rubrique(bilan, "texture", {"choix": "texture_mixee"}, self.u)
+        # D134 : presbyphagie, donc sans degré.
+        bilans.enregistrer_rubrique(bilan, "nature_trouble", {"choix": "presbyphagie"}, self.u)
         bilan = bilans.finaliser(bilan, self.u, generer_pdf=self.pdf)
         # Corrigé après coup : la première version reste archivée (révision 1).
         bilan = bilans.rouvrir(bilan, "Correction fictive de démonstration", self.u)

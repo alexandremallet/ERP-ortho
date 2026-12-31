@@ -9,7 +9,8 @@
 5. bilan 2 : ordonnance scannée, lue par l'assistant (réponse simulée), fiche du patient
    relue : ordonnance, acte et compte rendu rattachés ;
 6. bilan 3 : carte Vitale notée avant le bilan, reportée sur l'acte ;
-7. un 4e bilan ajouté en un geste, type de bilan obligatoire.
+7. un 4e bilan ajouté en un geste, type de bilan et « premier bilan / renouvellement »
+   obligatoires (D136).
 """
 from __future__ import annotations
 
@@ -151,12 +152,17 @@ def test_de_la_demande_au_bilan_le_jour_j(client, utilisateur, horloge):
     troisieme.refresh_from_db()
     assert troisieme.acte.carte_vitale is True
 
-    # 7. Un quatrième bilan, ajouté en un geste ; le type est demandé à chaque fois.
+    # 7. Un quatrième bilan, ajouté en un geste ; le type est demandé à chaque fois, et
+    # « premier bilan » ou « renouvellement » aussi (D136).
     client.post(reverse("actes:journee_ajouter_bilan", args=[visite.pk]))
     assert Demande.objects.count() == 3
     client.post(reverse("actes:journee_ajouter_bilan", args=[visite.pk]),
                 {"nomenclature": bilan.pk})
+    assert Demande.objects.count() == 3
+    client.post(reverse("actes:journee_ajouter_bilan", args=[visite.pk]),
+                {"nomenclature": bilan.pk, "type_bilan": "bilan_renouvellement"})
     quatrieme = Demande.objects.latest("pk")
+    assert quatrieme.type_bilan_prevu == "bilan_renouvellement"
     page = _texte(client.get(reverse("actes:journee")))
     assert ">Bilan 1</h3>" in _carte(page, f"demande-{quatrieme.pk}")
     assert "4 bilans · 0 terminé · 3 en cours" in page

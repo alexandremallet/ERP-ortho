@@ -195,7 +195,8 @@ def total_attendu(acte: Acte) -> Decimal:
 
 def mention_a_domicile_demandee(acte: Acte, ordonnance=None) -> bool:
     """Le dernier contrôle de l'ordonnance courante de l'acte lui trouve la mention « à
-    domicile » absente : elle est demandée au médecin (décision D90)."""
+    domicile » absente : elle est demandée au médecin (décision D90 ; à domicile, pour
+    chaque ordonnance qui ne la porte pas, décision D126)."""
     if ordonnance is None:
         ordonnance = ordonnance_courante(acte)
     if ordonnance is None:

@@ -22,7 +22,7 @@ from apps.socle.models import Journal
 from connecteurs.ia import ReponseIA, valider_schema
 from tests.socle.conftest import connecte, utilisateur  # noqa: F401  (fixtures de session)
 
-from .conftest import FauxPDF
+from .conftest import FauxPDF, choisir_le_trouble
 
 pytestmark = pytest.mark.django_db
 
@@ -266,6 +266,7 @@ def test_rien_sur_un_compte_rendu_finalise(brouillon, utilisateur, allume, faux_
              blocs=["observations_generales"])
     en_file, _ = ia.demander_dictee(brouillon, utilisateur, bloc="strategies")
     assert len(_ouvertes(brouillon)) == 1
+    choisir_le_trouble(brouillon, utilisateur)  # décision D134 : exigé pour finaliser
     bilan = services.finaliser(brouillon, utilisateur, generer_pdf=faux_pdf)
     # Propositions périmées, demandes en file annulées.
     assert _ouvertes(bilan) == []
@@ -498,6 +499,7 @@ def test_renouvellement_seulement_les_differences(brouillon, utilisateur, allume
     services.enregistrer_rubrique(brouillon, "installation", {"choix": "assis_fauteuil"},
                                   utilisateur)
     services.enregistrer_rubrique(brouillon, "vigilance", {"choix": "normale"}, utilisateur)
+    choisir_le_trouble(brouillon, utilisateur)  # décision D134 : exigé pour finaliser
     precedent = services.finaliser(brouillon, utilisateur, generer_pdf=faux_pdf)
     from datetime import date
     acte2 = creer_acte(precedent.acte.patient, prescripteur=medecin, date=date(2026, 3, 20),
@@ -519,8 +521,8 @@ def test_renouvellement_seulement_les_differences(brouillon, utilisateur, allume
 def test_redaction_requete_compacte_et_propositions(brouillon, utilisateur, allume):  # noqa: F811
     services.enregistrer_rubrique(brouillon, "installation", {"choix": "assis_fauteuil"},
                                   utilisateur)
-    services.enregistrer_rubrique(brouillon, "severite_dysphagie", {"choix": "moderee"},
-                                  utilisateur)
+    choisir_le_trouble(brouillon, utilisateur, {"nature_trouble": {"choix": "dysphagie"},
+                                                "severite_dysphagie": {"choix": "moderee"}})
     bilan = Bilan.objects.get(pk=brouillon.pk)
     bilan.conclusion = "Conclusion fictive déjà écrite"
     bilan.save()
@@ -531,7 +533,8 @@ def test_redaction_requete_compacte_et_propositions(brouillon, utilisateur, allu
         assistant.traiter(ia.demander_redaction(bilan, utilisateur))
     requete = client.requetes[0]
     assert "Installation : Assis au fauteuil" in requete.utilisateur
-    assert "Sévérité de la dysphagie : Modérée" in requete.utilisateur
+    # Décision D104 : une seule ligne, le trouble retenu et sa sévérité.
+    assert "Diagnostic : Dysphagie modérée" in requete.utilisateur
     assert NOTES in requete.utilisateur
     # Compacte : ni les choix non retenus, ni les codes, ni les rubriques vides.
     for absent in ("Assis sur chaise", "assis_chaise", "Posture", "Légère", "Conclusion fictive"):
@@ -592,6 +595,7 @@ def test_ecran_sans_assistant_ni_sur_finalise(connecte, brouillon, utilisateur, 
     assert "Remplir le compte rendu" not in page  # assistant éteint
     assert 'name="notes_dictees"' in page          # mais les notes saisies restent visibles
     essais.allumer()
+    choisir_le_trouble(brouillon, utilisateur)  # décision D134 : exigé pour finaliser
     bilan = services.finaliser(brouillon, utilisateur, generer_pdf=faux_pdf)
     page = connecte.get(reverse("bilans:bilan", args=[bilan.pk])).content.decode()
     assert "Remplir le compte rendu" not in page and "assistant-dictee" not in page
@@ -766,6 +770,36 @@ def test_d84_consigne_du_repas_cite_les_deux_toux():
     assert '"toux"' not in json.dumps(ia.schema_reponse(_bloc("observations_repas")))
 
 
+# --- Décision D104 : dysphagie ou presbyphagie, cinq degrés -----------------------------------
+
+
+def test_d104_dictee_connait_la_presbyphagie_et_les_cinq_degres():
+    bloc = _bloc("diagnostic")
+    description = ia.description_bloc(bloc)
+    assert "nature_trouble 1: dysphagie, presbyphagie" in description
+    assert ("severite_dysphagie 1: legere, legere_a_moderee, moderee, moderee_a_severe, "
+            "severe") in description
+    reponse = ia.schema_reponse(bloc)["properties"]["rubriques"]["properties"]
+    assert reponse["nature_trouble"]["enum"] == ["dysphagie", "presbyphagie", None]
+    assert len(reponse["severite_dysphagie"]["enum"]) == 6  # cinq degrés et null
+    assert ia.bloc_concerne("presbyphagie modérée", bloc)
+    _, message = ia.consigne(bloc, NOTES)
+    assert "presbyphagie" in message
+
+
+def test_d104_redaction_ne_cite_que_le_trouble_retenu(brouillon, utilisateur, allume):  # noqa: F811
+    services.enregistrer_rubrique(brouillon, "nature_trouble", {"choix": "presbyphagie"},
+                                  utilisateur)
+    bilan = Bilan.objects.get(pk=brouillon.pk)
+    resume = ia.resume_cases(bilan)
+    # Décision D134 : la presbyphagie n'a pas de degré.
+    assert "Diagnostic : Presbyphagie" in resume and "Presbyphagie " not in resume
+    assert "ysphagie" not in resume  # jamais l'autre trouble
+    assistant.traiter(ia.demander_redaction(bilan, utilisateur))
+    textes = {p.champ: p.valeur for p in _ouvertes(bilan, ia.CODE_REDACTION)}
+    assert textes["conclusion"] == "Presbyphagie."
+
+
 # --- Décision D82 : la dictée n'est pas le mode normal ----------------------------------------
 
 
@@ -785,3 +819,44 @@ def test_d82_zone_des_notes_masquee_par_defaut(connecte, acte, utilisateur, cabi
     parametres.save()
     page = connecte.get(url).content.decode()
     assert 'name="notes_dictees"' in page and "Remplir le compte rendu avec l'assistant" in page
+
+
+# --- Décision D134 : trouble jamais déduit, presbyphagie sans degré -----------------------------
+
+
+def test_d134_consigne_du_diagnostic():
+    _, message = ia.consigne(_bloc("diagnostic"), NOTES)
+    assert "jamais pour une presbyphagie" in message
+    assert "dysphagie ou presbyphagie seulement si les notes le disent" in message
+
+
+def test_d134_aucun_degre_propose_pour_une_presbyphagie(brouillon, utilisateur, allume):  # noqa: F811
+    """Les notes parlent d'une presbyphagie : l'assistant ne propose aucun degré (même si
+    le modèle en renvoie un) ; le degré déjà coché sera effacé, et la proposition le dit."""
+    choisir_le_trouble(brouillon, utilisateur)  # dysphagie légère déjà cochée
+    brouillon.notes_dictees = "presbyphagie modérée, assise au fauteuil"
+    brouillon.save()
+    _traiter(brouillon, utilisateur, {ia.code_dictee("diagnostic"): _vide(
+        "diagnostic", nature_trouble="presbyphagie", severite_dysphagie="moderee",
+        mots={"nature_trouble": "presbyphagie modérée",
+              "severite_dysphagie": "presbyphagie modérée"})}, blocs=["diagnostic"])
+    ouvertes = _ouvertes(brouillon)
+    assert [p.champ for p in ouvertes] == ["nature_trouble"]
+    assert ia.EFFACE_DEGRE in ouvertes[0].explication
+    assistant.accepter(ouvertes[0], utilisateur)
+    assert _donnees(brouillon) == {"nature_trouble": {"choix": "presbyphagie"}}
+
+
+def test_d134_redaction_simulee_ne_deduit_pas_le_trouble(brouillon, utilisateur, allume):  # noqa: F811
+    """Sans trouble coché, le texte simulé ne nomme aucun trouble (plus de « Dysphagie »
+    par défaut) : il cite seulement les défauts retenus."""
+    services.enregistrer_rubrique(brouillon, "severite_dysphagie", {"choix": "moderee"},
+                                  utilisateur)
+    services.enregistrer_rubrique(brouillon, "defauts_retenus", {"choix": ["mastication"]},
+                                  utilisateur)
+    bilan = Bilan.objects.get(pk=brouillon.pk)
+    assert "Diagnostic :" not in ia.resume_cases(bilan)  # aucun trouble cité
+    assistant.traiter(ia.demander_redaction(bilan, utilisateur))
+    textes = {p.champ: p.valeur for p in _ouvertes(bilan, ia.CODE_REDACTION)}
+    assert textes["conclusion"] == "Défauts retenus : défaut de mastication."
+    assert "ysphagie" not in textes["conclusion"]

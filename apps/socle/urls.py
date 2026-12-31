@@ -17,6 +17,7 @@ urlpatterns = [
     path("taches/ajouter/", views.ajouter_tache, name="ajouter_tache"),
     path("taches/<int:pk>/statut/", views.statut_tache, name="statut_tache"),
     path("parametres/", views.parametres, name="parametres"),
+    path("parametres/dictee/", views.reglage_dictee, name="dictee"),
     # Écran « Journal » (décision D78) : incidents, journal technique, audit, fichiers,
     # rapport de problème. Remplace l'ancienne liste seule du journal d'audit.
     path("journal/", vues_journaux.ecran, name="journal"),

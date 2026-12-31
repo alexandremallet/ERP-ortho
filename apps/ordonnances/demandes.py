@@ -36,7 +36,7 @@ from django.utils.module_loading import import_string
 
 from apps.actes import services as services_actes
 from apps.actes.models import Acte, BasePriseEnCharge, CircuitFacturation, Realisation
-from apps.documents import envois
+from apps.documents import envois, personnalisation
 from apps.documents.models import CanalEnvoi, Envoi, StatutEnvoi, TypeDocument
 from apps.documents.pdf import ErreurPDF
 from apps.documents.stockage import DocumentAltere, ouvrir, ranger
@@ -307,7 +307,8 @@ def _faits_du_point(acte: Acte):
     ordonnance = services.ordonnance_courante(acte)
     if ordonnance is None:
         # Ordonnance absente : la mention « à domicile » n'est demandée que pour l'acte qui
-        # porte ou portera le déplacement d'une visite où aucun acte ne l'a (§7 règle 4).
+        # porte ou portera le déplacement d'une visite où aucun acte ne l'a (§7 règle 4),
+        # et, à domicile, pour chaque acte dont l'ordonnance ne la porte pas (D115, D126).
         nc = ()
         if services.mention_a_domicile_exigee(acte):
             nc = (NonConformite.MENTION_A_DOMICILE_ABSENTE,)
@@ -320,7 +321,8 @@ def _faits_du_point(acte: Acte):
     return (
         ordonnance,
         tuple(NonConformite(v) for v in resultat["non_conformites"]),
-        bool(resultat["question_ald"]),
+        # Décision D102 : aucune question ALD quand l'établissement paie lui-même.
+        bool(resultat["question_ald"]) and services.ald_exigee(acte),
     )
 
 
@@ -437,16 +439,20 @@ def preparer_demandes(utilisateur=None) -> list[DemandeMedecin]:
         if resultat is None:
             continue
         nc = tuple(NonConformite(v) for v in resultat["non_conformites"])
+        # Décision D102 : patient vivant dans un établissement qui paie lui-même ses soins,
+        # la question ALD ne change rien à la facture : elle n'est pas posée.
+        question_ald = bool(resultat["question_ald"]) and services.ald_exigee(
+            None, ordonnance.patient)
         point = _point_patient(patient=ordonnance.patient, acte=None, ordonnance=ordonnance,
                                intitule=ordonnance.nomenclature_prevue.libelle,
-                               non_conformites=nc, question_ald=resultat["question_ald"])
+                               non_conformites=nc, question_ald=question_ald)
         if not regles_demandes.a_demander(point):
             continue
         elements.append((medecin.pk, point))
         medecins[medecin.pk] = medecin
         donnees.setdefault(medecin.pk, []).append(
             {"patient": ordonnance.patient, "acte": None, "ordonnance": ordonnance,
-             "nc": nc, "question_ald": resultat["question_ald"], "point": point}
+             "nc": nc, "question_ald": question_ald, "point": point}
         )
 
     touchees: list[DemandeMedecin] = []
@@ -516,7 +522,35 @@ def _point_patient_de(point: PointDemande) -> PointPatient:
         intitule = point.ordonnance.nomenclature_prevue.libelle
     return _point_patient(patient=point.patient, acte=point.acte, ordonnance=point.ordonnance,
                           intitule=intitule, non_conformites=point.non_conformites_enum(),
-                          question_ald=point.question_ald)
+                          question_ald=_question_ald_utile(point))
+
+
+def _question_ald_utile(point: PointDemande) -> bool:
+    """Décision D102 : une question ALD déjà notée sur un point n'est plus posée si l'acte
+    (ou, sans acte, le lieu de vie du patient) est dans un établissement qui paie
+    lui-même ses soins."""
+    return bool(point.question_ald) and services.ald_exigee(point.acte, point.patient)
+
+
+# Messages déclarés à l'écran « Messages » dont les formules composent le courrier.
+CODES_COURRIER = ("ordonnances.courrier", "ordonnances.lignes_patient",
+                  "ordonnances.courrier_domicile", "ordonnances.demande_adeli")
+
+
+def textes_du_courrier(demande: DemandeMedecin) -> ParametresOrdonnances:
+    """Formules du courrier, personnalisées pour le médecin et l'établissement (décision
+    D100 : le texte le plus précis qui existe).
+    # DÉCISION PROVISOIRE : l'établissement retenu est le lieu commun à tous les patients
+    # du courrier (lieu de la visite, sinon lieu de vie) ; s'ils sont dans plusieurs
+    # lieux, seuls le texte du médecin et le modèle par défaut s'appliquent."""
+    lieux = set()
+    for point in demande.points.filter(actif=True).select_related(
+            "patient__lieu_de_vie", "acte__visite__lieu"):
+        lieux.add(point.acte.visite.lieu if point.acte_id is not None
+                  else point.patient.lieu_de_vie)
+    lieu = lieux.pop() if len(lieux) == 1 else None
+    return personnalisation.personnaliser(ParametresOrdonnances.charger(), CODES_COURRIER,
+                                          contact=demande.medecin, lieu=lieu)
 
 
 def composer_avec_signalements(demande: DemandeMedecin, canal: str | None = None
@@ -533,7 +567,7 @@ def composer_avec_signalements(demande: DemandeMedecin, canal: str | None = None
     demande de… ».
     """
     demande = _recharger(demande)
-    parametres = ParametresOrdonnances.charger()
+    parametres = textes_du_courrier(demande)
     points = list(
         demande.points.filter(actif=True)
         .select_related("patient__lieu_de_vie", "acte__visite__lieu", "acte__nomenclature",
@@ -731,6 +765,7 @@ def preparer_envoi(demande: DemandeMedecin, utilisateur=None) -> Envoi | None:
         envoi = envois.preparer(
             canal=CANAL_ENVOI[canal], destinataire=medecin, objet=courrier.objet,
             corps=courrier.corps, pieces=pieces, objet_lie=demande,
+            texte_personnalise=personnalisation.mention(textes_du_courrier(demande)),
         )
         demande.canal = canal.value
         demande.objet = courrier.objet
@@ -885,6 +920,8 @@ def _preparer_relance(demande: DemandeMedecin) -> tuple[Envoi | None, Tache | No
                     canal=CANAL_ENVOI[CanalMedecin(demande.canal)],
                     destinataire=demande.medecin, objet=objet,
                     corps=demande.corps, pieces=pieces, objet_lie=demande,
+                    texte_personnalise=(demande.envoi.texte_personnalise
+                                        if demande.envoi_id else ""),
                 )
                 demande.envoi_relance = envoi
                 demande.save(update_fields=["envoi_relance", "modifie_le"])
@@ -1029,7 +1066,7 @@ def _actualiser_point(point: PointDemande) -> bool:
             _clore_point(point, Resolution.REPONDU if repondu else Resolution.DEBLOQUE)
             return True
     ordonnance_ok = not point.demande_ordonnance or point.ordonnance_recue_id is not None
-    ald_ok = not point.question_ald or point.ald_repondue_le is not None
+    ald_ok = not _question_ald_utile(point) or point.ald_repondue_le is not None
     if ordonnance_ok and ald_ok:
         _clore_point(point, Resolution.REPONDU)
         return True
@@ -1136,15 +1173,21 @@ def repondre_ald(point: PointDemande, ald: bool, utilisateur=None) -> PointDeman
     point = PointDemande.objects.get(pk=point.pk)
     if not point.actif or not point.question_ald:
         raise DemandeInvalide("Aucune question ALD ouverte sur ce point.")
+    from . import ald_fiche
+
     with transaction.atomic():
         patient = Patient.objects.get(pk=point.patient_id)
         patient.ald = ALD.OUI if ald else ALD.NON
-        patient.save(update_fields=["ald", "modifie_le"])
+        with ald_fiche.recalcul_gere():  # recalculé ci-dessous, dans cet ordre
+            patient.save(update_fields=["ald", "modifie_le"])
         # Journal : ni la valeur ni le nom du patient.
         tracer("patient_ald_renseignee", patient, utilisateur=utilisateur,
                source="demande_medecin", demande=point.demande_id)
         point.ald_repondue_le = horloge.maintenant()
         point.save(update_fields=["ald_repondue_le", "modifie_le"])
+        # Décision D135 : une zone choisie faute de mention ALD (« Inconnu » compris) suit
+        # la réponse du médecin ; sinon l'acte resterait « ALD à préciser ».
+        ald_fiche.zones_suivent_fiche(patient, utilisateur)
 
         controlees = set()
         actes = list(Acte.objects.filter(
@@ -1162,7 +1205,11 @@ def repondre_ald(point: PointDemande, ald: bool, utilisateur=None) -> PointDeman
         if point.acte_id is None and point.ordonnance_id is not None:
             ordonnance = Ordonnance.objects.get(pk=point.ordonnance_id)
             if ordonnance.cases_renseignees and ordonnance.pk not in controlees:
+                controlees.add(ordonnance.pk)
                 services.controler(ordonnance, utilisateur)
+        # Les autres ordonnances du patient dont le verdict dépendait de la fiche (acte déjà
+        # sorti de l'attente par le recalcul de sa visite, par exemple) sont remises à jour.
+        ald_fiche.recontroler_perimees(patient, utilisateur, exclure=controlees)
 
         demandes_touchees = {point.demande_id}
         for p in _points_actifs().filter(patient=patient):
@@ -1173,6 +1220,107 @@ def repondre_ald(point: PointDemande, ald: bool, utilisateur=None) -> PointDeman
         for demande in DemandeMedecin.objects.filter(pk__in=demandes_touchees):
             _actualiser_demande(demande)
     return PointDemande.objects.get(pk=point.pk)
+
+
+# --- Décision D135 : la fiche du patient dit s'il est en ALD ----------------------------------
+
+
+def points_en_preparation(patient: Patient) -> dict[int, dict[int, bool]]:
+    """Points actifs du patient dans les courriers « à envoyer » : {demande : {point :
+    question ALD}}. Pris avant un recalcul pour savoir quels courriers refaire."""
+    instantane: dict[int, dict[int, bool]] = {}
+    for pk, demande_id, question in (_points_actifs()
+                                     .filter(patient_id=patient.pk,
+                                             demande__statut=StatutDemande.A_ENVOYER)
+                                     .values_list("pk", "demande_id", "question_ald")):
+        instantane.setdefault(demande_id, {})[pk] = bool(question)
+    return instantane
+
+
+def _question_ald_toujours_posee(point: PointDemande) -> bool:
+    """Le contrôle à jour pose-t-il encore la question ALD pour ce point ? (Pas encore
+    recontrôlé : on le suppose.)"""
+    if point.acte_id is not None:
+        faits = _faits_du_point(Acte.objects.get(pk=point.acte_id))
+        return True if faits is False else bool(faits[2])
+    if point.ordonnance_id is None:
+        return bool(point.question_ald)
+    ordonnance = Ordonnance.objects.select_related("patient").get(pk=point.ordonnance_id)
+    resultat = (ordonnance.controles or {}).get(services.CLE_SANS_ACTE)
+    if resultat is None:
+        return True
+    return bool(resultat["question_ald"]) and services.ald_exigee(None, ordonnance.patient)
+
+
+def _refaire_envoi(demande: DemandeMedecin, utilisateur=None) -> None:
+    """Courrier « à envoyer » dont le contenu a changé : un envoi déjà préparé (« à
+    confirmer », rien n'est parti) est annulé puis refait, à valider de nouveau."""
+    envoi = demande.envoi
+    if envoi is None or envoi.statut != StatutEnvoi.A_CONFIRMER:
+        return  # rien de préparé : le courrier se compose à l'affichage, déjà à jour
+    _annuler_envoi_perime(envoi, utilisateur, motif="question_ald_retiree")
+    demande.envoi = None
+    demande.objet = demande.corps = demande.canal = ""
+    demande.save(update_fields=["envoi", "objet", "corps", "canal", "modifie_le"])
+    tracer("demande_medecin_question_ald_retiree", demande, utilisateur=utilisateur,
+           decision="D135")
+    try:
+        with transaction.atomic():
+            if preparer_envoi(demande, utilisateur) is not None:
+                _ouvrir_tache_valider(demande)
+    except (envois.ErreurEnvoi, DocumentAltere, ParametresIncomplets, DemandeInvalide,
+            regles_demandes.ModeleInvalide, regles_demandes.RienADemander, ErreurPDF,
+            OSError) as erreur:
+        # L'envoi se prépare de nouveau depuis l'écran de la demande.
+        logger.warning("demande_medecin id=%s envoi_refait=echec (%s)", demande.pk,
+                       type(erreur).__name__)
+
+
+def questions_ald_reglees(patient: Patient, avant: dict[int, dict[int, bool]],
+                          utilisateur=None) -> None:
+    """Décision D135 : la fiche du patient dit maintenant s'il est en ALD (choix fait sur
+    une ordonnance, ou fiche modifiée). Pour chaque point actif du patient dont la question
+    ALD n'est plus posée par le contrôle à jour :
+
+    - courrier « à envoyer » : la question est retirée du point ; si plus rien n'est à
+      demander pour ce patient, le point est annulé ; un envoi déjà préparé est refait ;
+    - courrier déjà parti : il ne change pas ; la question est notée réglée, comme une
+      réponse, et le point se clôt quand plus rien n'y est attendu.
+    Un acte sorti de l'attente clôt son point (débloqué), comme après un contrôle."""
+    maintenant = horloge.maintenant()
+    touchees = set(avant)
+    points = (_points_actifs().filter(patient_id=patient.pk, question_ald=True,
+                                      ald_repondue_le__isnull=True)
+              .select_related("demande").order_by("pk"))
+    for point in points:
+        touchees.add(point.demande_id)
+        if point.acte_id is not None and Acte.objects.filter(pk=point.acte_id).exclude(
+                circuit=CircuitFacturation.E).exists():
+            _actualiser_point(point)
+            continue
+        if _question_ald_toujours_posee(point):
+            continue
+        if point.demande.statut == StatutDemande.A_ENVOYER:
+            point.question_ald = False
+            point.save(update_fields=["question_ald", "modifie_le"])
+            tracer("point_demande_question_ald_retiree", point, utilisateur=utilisateur,
+                   demande=point.demande_id, decision="D135")
+            if not point.demande_ordonnance:
+                _clore_point(point, Resolution.ANNULE)
+        else:
+            point.ald_repondue_le = maintenant
+            tracer("point_demande_ald_reglee", point, utilisateur=utilisateur,
+                   demande=point.demande_id, decision="D135")
+            _actualiser_point(point)
+    for demande in DemandeMedecin.objects.filter(pk__in=touchees).order_by("pk"):
+        _actualiser_demande(demande)
+        demande = _recharger(demande)
+        if demande.statut != StatutDemande.A_ENVOYER:
+            continue
+        maintenant_points = dict(demande.points.filter(actif=True, patient_id=patient.pk)
+                                 .values_list("pk", "question_ald"))
+        if maintenant_points != avant.get(demande.pk, {}):
+            _refaire_envoi(demande, utilisateur)
 
 
 def annuler_demande(demande: DemandeMedecin, utilisateur) -> DemandeMedecin:

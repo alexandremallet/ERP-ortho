@@ -6,6 +6,10 @@
 - ``Contact`` enregistré (y compris par l'édition en ligne) : l'adresse saisie pendant
   l'appel prépare l'envoi de la demande en attente, après validation ; un numéro ADELI
   saisi est retiré des demandes non envoyées.
+- ``Patient`` dont l'ALD change (édition en ligne de la fiche, notamment ; décision D135) :
+  zones ALD qui suivent la fiche, recontrôle des ordonnances concernées, question ALD
+  retirée des courriers en préparation (``ald_fiche.fiche_modifiee``). Un service qui
+  enregistre lui-même la fiche et recalcule (``ald_fiche.recalcul_gere``) n'est pas doublé.
 - ``ParametresOrdonnances`` enregistré (écran des paramètres, édition en ligne, admin) :
   un paramètre du contrôle qui change recontrôle les ordonnances concernées
   (``services.recontroler_apres_changement_de_parametre``). Le résultat est laissé sur
@@ -34,6 +38,28 @@ def _contact_enregistre(sender, instance, raw=False, **kwargs):
     from . import demandes
 
     demandes.contact_modifie(instance)
+
+
+def _patient_avant(sender, instance, raw=False, update_fields=None, **kwargs):
+    instance._ordonnances_ald_avant = None
+    if raw or instance.pk is None:
+        return
+    if update_fields is not None and "ald" not in set(update_fields):
+        return
+    instance._ordonnances_ald_avant = (sender.objects.filter(pk=instance.pk)
+                                       .values_list("ald", flat=True).first())
+
+
+def _patient_enregistre(sender, instance, raw=False, created=False, **kwargs):
+    """Décision D135 : l'ALD de la fiche a changé (édition en ligne comprise) ; les
+    ordonnances du patient, ses actes en attente et les courriers en préparation suivent."""
+    avant = getattr(instance, "_ordonnances_ald_avant", None)
+    instance._ordonnances_ald_avant = None
+    if raw or created or avant is None or avant == instance.ald:
+        return
+    from . import ald_fiche
+
+    ald_fiche.fiche_modifiee(instance)
 
 
 def _champs_controle(update_fields) -> tuple[str, ...]:
@@ -104,7 +130,7 @@ def brancher() -> None:
     from django.db.models.signals import post_migrate
 
     from apps.actes.models import Acte
-    from apps.referentiels.models import Contact
+    from apps.referentiels.models import Contact, Patient
 
     from .models import ParametresOrdonnances
 
@@ -113,6 +139,8 @@ def brancher() -> None:
 
     post_save.connect(_acte_enregistre, sender=Acte, dispatch_uid=_UID + "acte")
     post_save.connect(_contact_enregistre, sender=Contact, dispatch_uid=_UID + "contact")
+    pre_save.connect(_patient_avant, sender=Patient, dispatch_uid=_UID + "patient_avant")
+    post_save.connect(_patient_enregistre, sender=Patient, dispatch_uid=_UID + "patient_ald")
     pre_save.connect(_parametres_avant, sender=ParametresOrdonnances,
                      dispatch_uid=_UID + "parametres_avant")
     post_save.connect(_parametres_enregistres, sender=ParametresOrdonnances,

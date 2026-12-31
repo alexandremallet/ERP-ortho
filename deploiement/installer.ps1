@@ -15,7 +15,8 @@ Ce que fait ce script, étape par étape :
      sinon depuis Internet ;
   6. prépare la base et charge les tarifs (seulement si aucune grille n'existe encore) ;
   7. vérifie que l'application démarre ;
-  8. crée l'icône du bureau et le lancement à l'ouverture de Windows.
+  8. crée l'icône du bureau, l'icône « Relancer » (logiciel bloqué) et le lancement à
+     l'ouverture de Windows.
 Si le logiciel est déjà installé, il propose la mise à jour (mettre-a-jour.ps1). Les
 données ne sont jamais touchées ni supprimées.
 
@@ -219,6 +220,7 @@ try {
     } elseif ($script:OrthoSimulation) {
         Simule ("créer le lancement automatique dans " + $ch.Demarrage)
         Simule ("créer l'icône « " + $script:NomLogiciel + " » dans " + $ch.Bureau)
+        Simule ("créer l'icône « Relancer " + $script:NomLogiciel + " » dans " + $ch.Bureau)
     } else {
         foreach ($dossier in @($ch.Bureau, $ch.Demarrage)) {
             if (-not (Test-Path -LiteralPath $dossier -PathType Container)) {
@@ -240,6 +242,9 @@ try {
         Creer-Raccourci -Chemin $ch.RaccourciBureau -Cible (Wscript) -Arguments ('"' + $ch.ScriptLancement + '"') `
             -DossierTravail $ch.Donnees -Icone $ch.Icone -Description ("Ouvre " + $script:NomLogiciel)
         Reussi ("Icône « " + $script:NomLogiciel + " » posée sur le bureau.")
+        if (Poser-IconeRelance $ch) {
+            Reussi ("Icône « Relancer " + $script:NomLogiciel + " » posée sur le bureau : elle sert si le logiciel est bloqué.")
+        }
     }
 
     if (-not $script:OrthoSimulation) {
@@ -258,6 +263,7 @@ try {
     Info ("Vos données (base, documents) : " + $ch.Donnees)
     Info ("Pour ouvrir le logiciel : double-cliquez sur l'icône « " + $script:NomLogiciel + " » du bureau.")
     Info "Il s'ouvre aussi tout seul quand vous allumez l'ordinateur."
+    Info ("S'il est bloqué ou ne s'ouvre plus : double-cliquez sur « Relancer " + $script:NomLogiciel + " ».")
     Info "Première chose à faire : la sauvegarde. Dans le logiciel, menu Sauvegarde :"
     Info "choisissez le dossier (Google Drive, par exemple) et le mot de passe, puis « Sauvegarder maintenant »."
     Info "Le mode d'emploi complet est dans le paquet : MODE-D-EMPLOI.txt."

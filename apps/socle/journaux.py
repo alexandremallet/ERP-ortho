@@ -387,6 +387,27 @@ def noter_incident(origine: str, exception: BaseException | None, *, chemin: str
         _garde.actif = False
 
 
+def problemes_a_voir():
+    """Avertissement de l'accueil (décision D112 du 22/11/2026) : « 2 problèmes à voir »,
+    avec un lien vers Plus → Journal, tant que des incidents ne sont pas marqués « Vu »
+    (bouton « Vu » ou « Tout marquer « Vu » » de l'écran Journal). Rien sinon."""
+    from django.urls import reverse
+
+    from .avertissements import Avertissement
+    from .models import Incident
+
+    nombre = Incident.objects.filter(vu=False).count()
+    if not nombre:
+        return None
+    if nombre == 1:
+        texte = ("1 problème à voir : le logiciel a rencontré une erreur inattendue. Ouvrez "
+                 "Plus → Journal, puis marquez-le « Vu ».")
+    else:
+        texte = (f"{nombre} problèmes à voir : le logiciel a rencontré des erreurs "
+                 "inattendues. Ouvrez Plus → Journal, puis marquez-les « Vu ».")
+    return Avertissement("attention", texte, reverse("socle:journal") + "#incidents")
+
+
 class GestionnaireIncidents(logging.Handler):
     """Fait un incident de chaque erreur journalisée par l'entretien ou par le travailleur
     de l'assistant pendant qu'une exception est traitée (l'exception est lue dans

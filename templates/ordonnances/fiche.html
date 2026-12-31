@@ -26,9 +26,12 @@
         {% elif scan_pdf %}
           <iframe class="scan scan-pdf" src="{% url 'ordonnances:scan' ordonnance.pk %}" title="Ordonnance scannée (PDF d'origine)"></iframe>
         {% else %}
-          <p class="vide">Format non affichable : <a href="{% url 'ordonnances:scan' ordonnance.pk %}">ouvrir le fichier</a>.</p>
+          <p class="vide">Format non affichable dans le logiciel : <a href="{% url 'ordonnances:scan' ordonnance.pk %}" download>enregistrer le fichier</a>.</p>
         {% endif %}
-        <p class="aide">Fichier d'origine, jamais modifié. <a href="{% url 'ordonnances:scan' ordonnance.pk %}" target="_blank" rel="noopener">Ouvrir en grand</a></p>
+        {# « En grand » : une page de l'application, jamais le fichier seul dans la fenêtre #}
+        {# (sans barre d'adresse ni bouton « retour », on ne pourrait plus en sortir).       #}
+        <p class="actions-ligne visionneuse-actions">{% if not scan_altere %}<a class="bouton" href="{% url 'ordonnances:scan_grand' ordonnance.pk %}">Ouvrir en grand</a>{% endif %}
+          <span class="aide">Fichier d'origine, jamais modifié.{% if scan_pdf %} Pour faire défiler la page, touchez en dehors du PDF.{% endif %}</span></p>
       </section>
 
       <section class="groupe-champs export-soins" id="export">

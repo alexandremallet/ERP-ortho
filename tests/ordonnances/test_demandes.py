@@ -521,7 +521,10 @@ def test_ordonnance_avant_visite_demandee_avec_l_acte_prevu(lieu, creer_patient,
     assert point.acte is None and point.ordonnance_id == ordonnance.pk
     corps = demandes.composer(demande).corps
     assert "je vais réaliser dans les prochains jours" in corps and "bilan à réaliser" in corps
-    assert "régularisation" not in corps
+    # Décision D114 : « une ordonnance de régularisation », sans date imposée ni « déjà fait ».
+    assert "une ordonnance de régularisation ?" in corps
+    assert "nouvelle ordonnance" not in corps
+    assert "datée" not in corps and "déjà" not in corps
 
 
 # --- Libellés, journal, migrations ------------------------------------------------------------

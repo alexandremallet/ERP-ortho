@@ -210,16 +210,28 @@ ACTION_CASE = "ordonnance_case_modifiee"
 ACTION_CHAMP = "ordonnance_champ_modifie"
 
 
-def enregistrer_case_validee(form, champ: str, utilisateur=None) -> bool:
+def enregistrer_case_validee(form, champ: str, utilisateur=None, *,
+                             zone_suit_fiche: bool = False) -> bool:
     """Enregistre une case déjà validée par ``forms.formulaire_case`` : ce champ seul
     (``update_fields`` : un ``save()`` complet depuis une instance périmée écraserait le
     résultat du contrôle), journal sans la valeur. Le verdict ne change pas : il ne
-    change qu'avec ``controler``. Rend True si la valeur a changé."""
+    change qu'avec ``controler``. Rend True si la valeur a changé.
+
+    Zone ALD (décisions D80, D135) : ``zone_suit_fiche`` vrai quand la zone est choisie
+    faute de partie ou de mention ALD sur l'ordonnance (fenêtre « ALD / Hors ALD /
+    Inconnu », ou reprise de la fiche) ; elle suivra la fiche du patient. Une zone cochée
+    à la main ou lue sur le papier ne la suit pas."""
     if not form.has_changed():
+        if champ == "zone_ald" and zone_suit_fiche and not form.instance.zone_ald_suit_fiche:
+            Ordonnance.objects.filter(pk=form.instance.pk).update(zone_ald_suit_fiche=True)
         return False
     with transaction.atomic():
         objet = form.save(commit=False)
-        objet.save(update_fields=[champ, "modifie_le"])
+        champs = [champ, "modifie_le"]
+        if champ == "zone_ald":
+            objet.zone_ald_suit_fiche = bool(zone_suit_fiche)
+            champs.append("zone_ald_suit_fiche")
+        objet.save(update_fields=champs)
         tracer(ACTION_CHAMP if champ in CHAMPS_HORS_VERDICT else ACTION_CASE, objet,
                utilisateur=utilisateur, champ=champ)
     logger.info("ordonnance_case ordonnance=%s champ=%s", objet.pk, champ)
@@ -240,7 +252,8 @@ def _valeur_de_formulaire(valeur) -> str:
     return str(valeur)
 
 
-def enregistrer_case(ordonnance: Ordonnance, champ: str, valeur, utilisateur=None) -> bool:
+def enregistrer_case(ordonnance: Ordonnance, champ: str, valeur, utilisateur=None, *,
+                     zone_suit_fiche: bool = False) -> bool:
     """Même enregistrement qu'une case touchée à l'écran (mêmes contrôles, même journal,
     même invitation à recontrôler), pour une valeur donnée par le code (assistant).
     Lève ValidationError avec le message de l'écran si la valeur est refusée."""
@@ -253,7 +266,7 @@ def enregistrer_case(ordonnance: Ordonnance, champ: str, valeur, utilisateur=Non
     form = formulaire_case(ordonnance, champ, data={nom: _valeur_de_formulaire(valeur)})
     if not form.is_valid():
         raise ValidationError([m for liste in form.errors.values() for m in liste])
-    return enregistrer_case_validee(form, champ, utilisateur)
+    return enregistrer_case_validee(form, champ, utilisateur, zone_suit_fiche=zone_suit_fiche)
 
 
 # --- Libellé attendu sur l'ordonnance --------------------------------------------------------
@@ -301,24 +314,44 @@ def libelles_attendus(ordonnance: Ordonnance, actes=None) -> list[str]:
 
 def _exiger_cases(ordonnance: Ordonnance) -> None:
     if not ordonnance.cases_renseignees:
-        raise ControleIncomplet(
-            "Contrôle incomplet : signature, identification du prescripteur et du patient, "
-            "libellé et zone ALD doivent être renseignés."
-        )
+        if ordonnance.zone_ald_exigee:
+            message = ("Contrôle incomplet : signature, identification du prescripteur et "
+                       "du patient, libellé et zone ALD doivent être renseignés.")
+        else:
+            # Décision D102 : l'établissement paie lui-même, la zone ALD est facultative.
+            message = ("Contrôle incomplet : signature, identification du prescripteur et "
+                       "du patient, et libellé doivent être renseignés.")
+        raise ControleIncomplet(message)
+
+
+def ald_exigee(acte: Acte | None, patient=None) -> bool:
+    """Décision D102 : l'ALD compte-t-elle pour cet acte (ou, sans acte, pour ce patient) ?
+    Non quand l'établissement paie lui-même (facture par patient ou mensuelle) : ni zone
+    ALD obligatoire, ni question ALD au médecin. Règle : ``regles.circuits``."""
+    if acte is not None:
+        return acte.ald_et_prescripteur_exiges
+    if patient is None:
+        return True
+    return patient.ald_et_prescripteur_exiges
 
 
 def mention_a_domicile_exigee(acte: Acte) -> bool:
     """La mention « à domicile » est à demander pour cet acte (§7 contrôle, règle 4).
 
-    Vrai seulement pour l'acte qui porte ou portera le déplacement de sa visite
+    Vrai pour l'acte qui porte ou portera le déplacement de sa visite
     (``Visite.acte_porteur_prevu``, choisi sans tenir compte du circuit E), quand aucun
     acte de la visite n'a la mention, et jamais dans un lieu en dotation globale
     (décision D90, ``Visite.mention_a_domicile_a_demander`` reste faux). Avec D90, cet acte
-    porte le déplacement même pendant qu'il attend la mention.
+    porte le déplacement même pendant qu'il attend la mention. Décisions D115 et D126 : à
+    domicile, vrai pour CHAQUE acte réalisé dont l'ordonnance ne porte pas la mention,
+    même si une autre ordonnance de la visite l'a déjà ; ces actes restent en attente et
+    ne portent pas le déplacement tant qu'un autre peut le porter. Règle
+    ``regles.deplacement.choisir_acte_porteur``.
     """
     visite = acte.visite
-    return bool(visite.acte_porteur_prevu_id == acte.pk
-                and visite.mention_a_domicile_a_demander)
+    if not visite.mention_a_domicile_a_demander:
+        return False
+    return acte.pk in services_actes.actes_mention_a_demander(visite)
 
 
 def faits_de(ordonnance: Ordonnance, acte: Acte | None = None) -> regles_ordonnances.FaitsOrdonnance:
@@ -330,11 +363,11 @@ def faits_de(ordonnance: Ordonnance, acte: Acte | None = None) -> regles_ordonna
     _exiger_cases(ordonnance)
     from apps.referentiels.models import Patient
 
-    patient = Patient.objects.get(pk=ordonnance.patient_id)
+    patient = Patient.objects.select_related("lieu_de_vie").get(pk=ordonnance.patient_id)
     date_acte = None
     exigee = False
     if acte is not None:
-        acte = Acte.objects.select_related("visite").get(pk=acte.pk)
+        acte = Acte.objects.select_related("visite__lieu").get(pk=acte.pk)
         date_acte = acte.date
         exigee = mention_a_domicile_exigee(acte)
     return regles_ordonnances.FaitsOrdonnance(
@@ -344,10 +377,11 @@ def faits_de(ordonnance: Ordonnance, acte: Acte | None = None) -> regles_ordonna
         prescripteur_identifie=bool(ordonnance.prescripteur_identifie),
         patient_identifie=bool(ordonnance.patient_identifie),
         libelle_conforme=bool(ordonnance.libelle_conforme),
-        zone_ald=regles_circuits.ZoneALD(ordonnance.zone_ald),
+        zone_ald=regles_circuits.ZoneALD(ordonnance.zone_ald) if ordonnance.zone_ald else None,
         ald_patient=regles_circuits.ALDPatient(patient.ald),
         mention_a_domicile=bool(ordonnance.mention_a_domicile),
         mention_a_domicile_exigee=exigee,
+        ald_exigee=ald_exigee(acte, patient),
     )
 
 

@@ -396,8 +396,10 @@ def composer_courrier(
 
     ``etablissements`` : à la demande de qui les bilans sont faits (« à la demande de… »).
     Les patients sont triés par référence (« NOM Prénom »), ordre stable ; les actes
-    réalisés d'abord (ordonnance de régularisation), puis ceux à venir (nouvelle
-    ordonnance). Un point sans rien à demander (``a_demander`` faux) est écarté.
+    réalisés d'abord (``phrase_regularisation``, ordonnance datée du jour où le médecin la
+    rédige), puis ceux à venir (``phrase_nouvelle_ordonnance`` ; par défaut, elle aussi
+    « une ordonnance de régularisation », décision D114, sans aucune date imposée).
+    Un point sans rien à demander (``a_demander`` faux) est écarté.
     Lève ``RienADemander`` s'il ne reste ni point ni ADELI à demander.
     """
     if not isinstance(modele, ModeleCourrier):

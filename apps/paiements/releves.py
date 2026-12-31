@@ -11,6 +11,7 @@ Rien n'est rapproché ici.
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import logging
 import re
@@ -61,6 +62,8 @@ class RapportImport:
     date_fin: date
     releve: ReleveBancaire | None = None
     simulation: bool = False
+    # Virements non reconnus mis d'office dans la file de l'assistant (décision D123).
+    assistant: int = 0
 
     @property
     def a_rapprocher(self) -> int:
@@ -76,6 +79,7 @@ class RapportImport:
             f"  déjà connues           : {self.deja_connues}\n"
             f"  débits ignorés         : {self.ignorees}\n"
             f"  à rapprocher           : {self.a_rapprocher}\n"
+            + (f"  confiés à l'assistant  : {self.assistant}\n" if self.assistant else "")
         )
 
 
@@ -218,13 +222,16 @@ def importer_releve(contenu: bytes | str, *, nom: str, format: str | None = None
             except (OSError, ValueError):
                 pass
         raise
-    demander_a_l_assistant(rapport.releve, utilisateur)
-    return rapport
+    nombre = demander_a_l_assistant(rapport.releve, utilisateur)
+    return dataclasses.replace(rapport, assistant=nombre)
 
 
 def demander_a_l_assistant(releve, utilisateur=None) -> int:
-    """Après l'import : l'assistant cherche la facture des lignes restées sans proposition
-    (seulement s'il est allumé). L'import est déjà enregistré : il n'échoue jamais ici."""
+    """Après l'import, d'office et sans bouton (décision D123 : « oui tant que tu
+    proposes ») : l'assistant cherche la facture des lignes restées sans proposition des
+    règles (seulement s'il est allumé ; une fois par ligne). Il PROPOSE : rien n'est
+    rapproché sans la validation de l'utilisateur. L'import est déjà enregistré : il
+    n'échoue jamais ici. Rend le nombre de virements confiés à l'assistant."""
     try:
         from . import ia
 

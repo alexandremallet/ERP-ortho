@@ -4,6 +4,7 @@ from pathlib import Path
 from django import forms
 
 from .management.commands.sauvegarder import LONGUEUR_MIN_PHRASE, MESSAGE_CARACTERES
+from .mot_de_passe import est_mot_de_passe_genere
 from .zip_aes import mot_de_passe_portable
 
 
@@ -59,3 +60,27 @@ class PhraseForm(forms.Form):
         if phrase and confirmation is not None and phrase != confirmation:
             raise forms.ValidationError("Les deux saisies diffèrent : rien n'a été enregistré.")
         return donnees
+
+
+class PhraseGenereeForm(forms.Form):
+    """Étape « Je l'ai enregistré » d'un mot de passe fabriqué par le logiciel (D113).
+
+    Le mot de passe revient du champ en lecture seule de la page qui l'affiche : il n'est
+    gardé ni en session ni ailleurs entre les deux étapes. Seule la forme exacte d'un mot de
+    passe fabriqué ici est acceptée. Jamais journalisé.
+    """
+
+    phrase = forms.CharField(strip=False, required=True)
+    enregistre = forms.BooleanField(
+        label="Je l'ai enregistré dans mon gestionnaire de mots de passe",
+        required=True,
+        error_messages={"required": "Cochez la case une fois le mot de passe rangé dans votre "
+                                    "gestionnaire de mots de passe : rien n'a été enregistré."},
+    )
+
+    def clean_phrase(self):
+        phrase = self.cleaned_data["phrase"]
+        if not est_mot_de_passe_genere(phrase):
+            raise forms.ValidationError("Ce mot de passe n'est pas celui fabriqué par le "
+                                        "logiciel : rien n'a été enregistré.")
+        return phrase

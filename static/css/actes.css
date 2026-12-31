@@ -130,6 +130,16 @@
 .montants dt { color: var(--texte-doux); }
 .montants dd { margin: 0; font-weight: 600; text-align: right; }
 .acte-liens { margin: 8px 0 0; text-align: right; }
+/* Total de l'acte (tarif + déplacement porté) : la ligne qui bouge quand on coche ou
+   décoche « Facturer le déplacement » (retours du 22/11/2026). */
+.montants .montant-total { border-bottom: 0; border-top: 2px solid var(--bord); margin-top: 2px;
+  padding-top: 5px; }
+.montants .montant-total dt { color: var(--texte); font-weight: 600; }
+/* « Débuter le bilan » / « Ouvrir le bilan » (décision D103) : en tête de l'acte. */
+.acte-bilan { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
+  margin: 0 0 var(--espace); }
+.acte-bilan form { margin: 0; }
+.acte-bilan .aide { margin: 0; }
 
 /* --- Ajout rapide d'un acte ------------------------------------------------------------ */
 

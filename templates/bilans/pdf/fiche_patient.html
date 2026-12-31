@@ -1,64 +1,176 @@
 <!doctype html>
 {% comment %}
-  Fiche-patient déglutition : UNE page A4, autonome (aucune ressource externe).
-  Les douze rubriques de l'annexe C avec tous leurs pictogrammes ; ceux retenus dans les
-  stratégies d'adaptation du bilan sont entourés d'un cercle épais (data-retenu="oui").
-  Les images des pictogrammes ne sont pas fournies (pièce à joindre, brief §14) : vignette
-  provisoire en SVG, remplacée par static/bilans/pictos/<code>.svg|png quand il existe.
+  Fiche-patient déglutition (décision D106) : UNE page A4, autonome (aucune ressource
+  externe), imprimée en clair quel que soit le thème de l'écran.
+  Seules les consignes retenues dans les stratégies d'adaptation du bilan sont imprimées,
+  une carte par rubrique, regroupées dans l'ordre du repas (apps/bilans/fiche.py).
+  Taille des dessins et du texte : gabarit choisi par fiche.choisir_gabarit (jamais de
+  texte sous 12 pt). Les consignes « à éviter » sont barrées, en tirets et nommées : lisible
+  en noir et blanc.
 {% endcomment %}
 <html lang="fr">
 <head>
 <meta charset="utf-8">
 <title>{{ titre }}</title>
 <style>
-  @page { size: A4; margin: 9mm; }
+  @page { size: A4; margin: 12mm; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; }
-  body { font-family: "Segoe UI", Arial, sans-serif; color: #111; font-size: 9pt; }
-  .page { height: 278mm; overflow: hidden; display: flex; flex-direction: column; }
-  header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1.5px solid #222; padding-bottom: 2mm; margin-bottom: 3mm; }
-  header h1 { font-size: 15pt; margin: 0; }
-  header .patient { font-size: 12pt; font-weight: 700; }
-  header .date { font-size: 10pt; }
-  .grille { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(6, 1fr); gap: 2.5mm; }
-  .rubrique { border: 1px solid #888; border-radius: 2mm; padding: 1.5mm 2mm; display: flex; flex-direction: column; overflow: hidden; break-inside: avoid; }
-  .rubrique h2 { font-size: 10pt; margin: 0 0 1mm; }
-  .pictos { flex: 1; display: flex; gap: 1.5mm; align-items: stretch; }
-  .picto { flex: 1 1 0; max-width: 24mm; display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
-           padding: 1.5mm 1mm; border: 0.9mm solid transparent; border-radius: 50%; text-align: center; }
-  .picto[data-retenu="oui"] { border-color: #000; }
-  .picto svg, .picto img { width: 12mm; height: 12mm; flex: none; }
-  .picto .cadre { fill: none; stroke: #999; stroke-width: 1; }
-  .picto span { font-size: 6.8pt; line-height: 1.15; margin-top: 0.8mm; }
-  footer { margin-top: 2mm; font-size: 7.5pt; color: #444; display: flex; justify-content: space-between; }
+  html, body { margin: 0; background: #fff; }
+  body {
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: #141414; font-size: 12pt;
+    line-height: 1.18; -webkit-print-color-adjust: exact; print-color-adjust: exact;
+    color-scheme: light;
+  }
+  p, h1, h2, figure { margin: 0; }
+  .feuille {
+    --colonnes: {{ variables.colonnes }}; --picto: {{ variables.picto }}; --texte: {{ variables.texte }};
+    --picto-multi: {{ variables.picto_multi }}; --texte-multi: {{ variables.texte_multi }};
+    --unite-min: {{ variables.unite_min }}; --marge-carte: {{ variables.marge_carte }};
+    --ecart-cartes: {{ variables.ecart_cartes }};
+    width: 186mm; height: 273mm; overflow: hidden; display: flex; flex-direction: column;
+  }
+  .controle .feuille { height: auto; min-height: 273mm; overflow: visible; }
+
+  /* En-tête : qui, et quand */
+  .entete { display: flex; justify-content: space-between; align-items: flex-end; gap: 6mm;
+            padding-bottom: 3mm; border-bottom: 1.2mm solid #141414; margin-bottom: 5mm; }
+  .surtitre { font-size: 12pt; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #4a4f57; }
+  .entete h1 { font-size: 27pt; line-height: 1.08; font-weight: 700; margin-top: 1mm; }
+  .entete h1 .prenom { font-weight: 400; }
+  .quand { text-align: right; font-size: 12pt; color: #2b2f35; white-space: nowrap; }
+  .quand strong { display: block; font-size: 16pt; color: #141414; }
+  .quand .lieu { margin-top: 1mm; white-space: normal; max-width: 70mm; }
+
+  /* Consignes : colonnes équilibrées, cartes jamais coupées */
+  .consignes { flex: 0 1 auto; min-height: 0; column-count: var(--colonnes); column-gap: 5mm; }
+  .groupe { --c: #333; --c-pale: #f1f1f1; }
+  .groupe-installation { --c: #2f56a6; --c-pale: #e9eef8; }
+  .groupe-assiette { --c: #23794a; --c-pale: #e6f3eb; }
+  .groupe-verre { --c: #136f8f; --c-pale: #e3f2f7; }
+  .groupe-medicaments { --c: #6f43a0; --c-pale: #f0eaf7; }
+  .groupe-pendant_apres { --c: #a65c12; --c-pale: #fbf0e3; }
+  .tete-groupe { break-inside: avoid; }
+  .titre-groupe { display: flex; align-items: center; gap: 2.5mm; font-size: 13pt; font-weight: 700;
+                  letter-spacing: .06em; text-transform: uppercase; color: var(--c); margin: 0 0 2.5mm; }
+  .titre-groupe::after { content: ""; flex: 1; height: .5mm; background: var(--c); opacity: .5; }
+
+  .carte { break-inside: avoid; position: relative; overflow: hidden; background: #fff;
+           border: .35mm solid #c8cdd4; border-radius: 3mm; margin-bottom: var(--ecart-cartes);
+           padding: var(--marge-carte) var(--marge-carte) var(--marge-carte) calc(var(--marge-carte) + 2mm); }
+  .carte::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2mm; background: var(--c); }
+  .picto { flex: none; display: flex; align-items: center; justify-content: center;
+           background: var(--c-pale); border-radius: 2.5mm; }
+  .picto img { display: block; width: 84%; height: 84%; object-fit: contain; }
+  .nom-carte { display: flex; flex-wrap: wrap; align-items: center; gap: 2mm; font-size: 12pt; font-weight: 600;
+               letter-spacing: .03em; color: var(--c); margin-bottom: 1.2mm; }
+  .consigne { font-weight: 700; color: #141414; }
+
+  .carte-unique { display: flex; align-items: center; gap: 4mm; }
+  .carte-unique .picto { width: var(--picto); height: var(--picto); }
+  .carte-unique .corps { flex: 1; min-width: 0; }
+  .carte-unique .consigne { font-size: var(--texte); line-height: 1.12; }
+
+  .unites { display: flex; flex-wrap: wrap; gap: 3mm; }
+  .unite { flex: 1 1 var(--unite-min); min-width: 0; display: flex; flex-direction: column; align-items: center;
+           gap: 2mm; text-align: center; padding: 1mm 0; }
+  .unite .picto { width: var(--picto-multi); height: var(--picto-multi); }
+  .unite .consigne { font-size: var(--texte-multi); line-height: 1.15; }
+  .en-lignes .unites { gap: 2mm; }
+  .en-lignes .unite { flex: 1 1 100%; flex-direction: row; text-align: left; gap: 3mm; padding: 0; }
+
+  /* À éviter : dessin barré (dans l'image), tirets épais, mention écrite */
+  .carte-a-eviter { border: .8mm dashed #a4161a; background: #fff6f5; }
+  .carte-a-eviter::before { background: #a4161a; }
+  .carte-a-eviter .picto, .unite-a-eviter .picto { background: #fde4e2; }
+  .marque-eviter { display: inline-flex; align-items: center; gap: 1.2mm; background: #a4161a; color: #fff;
+                   border-radius: 1.5mm; padding: .3mm 2.2mm; font-weight: 700; letter-spacing: .02em; }
+  .carte-a-eviter .nom-carte { color: #a4161a; }
+  .unite-a-eviter { outline: .7mm dashed #a4161a; outline-offset: -.2mm; border-radius: 2mm; padding: 1.5mm; }
+  .unite-a-eviter .consigne::before { content: "✕ "; color: #a4161a; }
+
+  .vide { font-size: 16pt; padding: 20mm 0; text-align: center; color: #4a4f57; }
+
+  /* Précisions écrites par l'orthophoniste, telles quelles */
+  .precisions { flex: none; border: .5mm solid #4a4f57; border-radius: 3mm; padding: 2.5mm 4mm; margin-top: 2mm;
+                font-size: 12pt; }
+  .precisions h2 { font-size: 12pt; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+                   color: #4a4f57; margin-bottom: 1mm; }
+  .precisions p { white-space: pre-line; margin-top: .8mm; }
+
+  .pied { flex: none; margin-top: auto; padding-top: 2mm; border-top: .35mm solid #8a9099; font-size: 12pt;
+          color: #2b2f35; display: flex; justify-content: space-between; gap: 4mm; }
+
+  /* Écran du logiciel : une feuille blanche sur fond gris, et ce qui n'est pas imprimé */
+  @media screen {
+    html { background: #dcdfe4; }
+    body { padding: 6mm 0; }
+    .feuille { box-sizing: content-box; padding: 12mm; margin: 0 auto; background: #fff;
+               box-shadow: 0 .8mm 4mm rgba(0, 0, 0, .25); }
+    .infos-ecran { width: 210mm; margin: 5mm auto; font-size: 12pt; color: #141414; background: #fff;
+                   border-radius: 2mm; padding: 4mm 6mm; }
+    .infos-ecran.alerte { border-left: 2mm solid #a4161a; }
+    .infos-ecran table { border-collapse: collapse; width: 100%; margin-top: 2mm; }
+    .infos-ecran th, .infos-ecran td { text-align: left; padding: 1mm 2mm; border-bottom: .2mm solid #d0d4da; }
+    .infos-ecran code { overflow-wrap: anywhere; }
+  }
+  @media print { .infos-ecran { display: none; } }
 </style>
 </head>
-<body data-document="fiche_patient">
-<div class="page">
-  <header>
-    <h1>{{ titre }}</h1>
-    <span class="patient" data-patient>{{ patient }}</span>
-    <span class="date">{{ date|date:"d/m/Y" }}</span>
+<body data-document="fiche_patient" data-gabarit="{{ gabarit.nom }}" class="{% if controle_debordement %}controle{% endif %}">
+{% if apercu and precisions_raccourcies %}
+  <p class="infos-ecran alerte">Les précisions écrites sous les stratégies d'adaptation sont trop longues pour tenir sur la page : la fin est remplacée par un renvoi au compte rendu. Raccourcissez-les si vous voulez tout imprimer.</p>
+{% endif %}
+<div class="feuille gabarit-{{ gabarit.nom }}{% if gabarit.en_lignes %} en-lignes{% endif %}">
+  <header class="entete">
+    <div class="qui">
+      <p class="surtitre">Repas et boissons · consignes</p>
+      <h1 data-patient><span class="nom">{{ nom }}</span> <span class="prenom">{{ prenom }}</span></h1>
+    </div>
+    <div class="quand">
+      <p>Bilan du <strong>{{ date|date:"d/m/Y" }}</strong></p>
+      {% if lieu %}<p class="lieu">{{ lieu }}</p>{% endif %}
+    </div>
   </header>
-  <div class="grille">
-    {% for r in rubriques %}
-      <section class="rubrique" data-rubrique-fiche="{{ r.code }}">
-        <h2>{{ r.libelle }}</h2>
-        <div class="pictos">
-          {% for p in r.pictogrammes %}
-            <figure class="picto" data-picto="{{ p.code }}" data-retenu="{% if p.retenu %}oui{% else %}non{% endif %}" style="margin:0">
-              {% if p.image %}<img src="{{ p.image }}" alt="">{% else %}<svg viewBox="0 0 48 48" aria-hidden="true"><rect class="cadre" x="1" y="1" width="46" height="46" rx="6"/>{{ p.symbole }}</svg>{% endif %}
-              <span>{{ p.libelle }}</span>
-            </figure>
-          {% endfor %}
-        </div>
-      </section>
-    {% endfor %}
-  </div>
-  <footer>
-    <span>Les consignes retenues sont entourées.</span>
-    <span>{{ cabinet.identite }}{% if cabinet.telephone %} — {{ cabinet.telephone }}{% endif %}</span>
+
+  {% if groupes %}
+    <main class="consignes">
+      {% for groupe in groupes %}
+        <section class="groupe groupe-{{ groupe.code }}" data-groupe="{{ groupe.code }}">
+          <div class="tete-groupe">
+            <h2 class="titre-groupe">{{ groupe.libelle }}</h2>
+            {% include "bilans/pdf/_fiche_carte.html" with carte=groupe.premiere %}
+          </div>
+          {% for carte in groupe.suite %}{% include "bilans/pdf/_fiche_carte.html" %}{% endfor %}
+        </section>
+      {% endfor %}
+    </main>
+  {% else %}
+    <main class="consignes"><p class="vide">Aucune consigne n'est cochée dans les stratégies d'adaptation du bilan.</p></main>
+  {% endif %}
+
+  {% if precisions %}
+    <aside class="precisions">
+      <h2>Précisions de l'orthophoniste</h2>
+      {% for p in precisions %}<p data-precision><strong>{{ p.titre }} :</strong> {{ p.texte }}</p>{% endfor %}
+    </aside>
+  {% endif %}
+
+  <footer class="pied">
+    <span>{% if orthophoniste %}Votre orthophoniste : <strong>{{ orthophoniste }}</strong>{% endif %}</span>
+    {% if telephone %}<span>Tél. <strong>{{ telephone }}</strong></span>{% endif %}
   </footer>
 </div>
+{% if apercu and images %}
+  <section class="infos-ecran">
+    <strong>Dessins de cette fiche</strong> (cet encadré ne s'imprime pas).
+    Pour remplacer un dessin par votre propre image, déposez un fichier SVG ou PNG portant le nom indiqué dans le dossier <code>{{ dossier_pictos }}</code>, puis rechargez l'aperçu.
+    <table>
+      <thead><tr><th>Consigne</th><th>Nom du fichier</th><th>Image utilisée</th></tr></thead>
+      <tbody>
+        {% for i in images %}<tr><td>{{ i.libelle }}</td><td><code>{{ i.fichier }}</code></td><td>{% if i.origine == "personnelle" %}la vôtre{% elif i.origine %}dessin du logiciel{% else %}aucune (texte seul){% endif %}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </section>
+{% endif %}
 </body>
 </html>

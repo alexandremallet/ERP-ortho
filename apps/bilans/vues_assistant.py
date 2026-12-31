@@ -33,6 +33,7 @@ from apps.assistant.models import DemandeIA, Proposition, StatutDemande, StatutP
 from apps.socle import edition
 
 from . import ia, services
+from . import schema as sch
 from .models import Bilan
 
 logger = logging.getLogger("ortho.bilans")
@@ -181,7 +182,14 @@ def _rubrique_oob(request, bilan: Bilan, code: str) -> str:
     if rubrique.stockee:
         contexte = contexte_rubrique(bilan, rubrique, etat="ok")
         contexte["oob"] = True
-        return render_to_string("bilans/_rubrique.html", {"c": contexte}, request=request)
+        html = render_to_string("bilans/_rubrique.html", {"c": contexte}, request=request)
+        if code == sch.NATURE_TROUBLE and bilan.deglutition.schema.trouble_exige:
+            # Décision D134 : la sévérité suit le trouble accepté (degrés retirés pour une
+            # presbyphagie).
+            severite = contexte_rubrique(bilan, bilan.deglutition.schema.rubrique(sch.SEVERITE))
+            severite["oob"] = True
+            html += render_to_string("bilans/_rubrique.html", {"c": severite}, request=request)
+        return html
     return ""
 
 
@@ -357,6 +365,9 @@ def tout_accepter(request, pk):
     message = ("Certaines cases n'ont pas pu être enregistrées : voyez les messages "
                "ci-dessous." if erreurs else "")
     html = rendre_dictee(request, bilan, message=message, erreurs=erreurs)
-    html += "".join(_rubrique_oob(request, bilan, p.champ)
-                    for p in {p.champ: p for p in acceptees}.values())
+    champs = list(dict.fromkeys(p.champ for p in acceptees))
+    if sch.NATURE_TROUBLE in champs and Bilan.objects.select_related("deglutition").get(
+            pk=bilan.pk).deglutition.schema.trouble_exige:
+        champs = [c for c in champs if c != sch.SEVERITE]  # rendue avec le trouble (D134)
+    html += "".join(_rubrique_oob(request, bilan, champ) for champ in champs)
     return _reponse(html)

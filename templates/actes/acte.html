@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load actes_ecrans %}
+{% load actes_ecrans static %}
 {% block titre %}Acte n°{{ acte.pk }}{% endblock %}
 {% block contenu %}
   {% include "actes/_onglets.html" with actif="visites" %}
@@ -12,6 +12,7 @@
   <div class="zone-actes">
     {% include "actes/_acte.html" %}
   </div>
+  <script src="{% static 'actes/cases_rapides.js' %}" defer></script>
 
   {% include "actes/_acte_calculs.html" %}
 

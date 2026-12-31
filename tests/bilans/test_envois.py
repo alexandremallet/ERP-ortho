@@ -15,6 +15,8 @@ from apps.referentiels.models import Canal, TypeContact
 from apps.socle.models import Journal, Tache
 from apps.actes.reglages import regler_acces_direct
 
+from .conftest import choisir_le_trouble
+
 pytestmark = pytest.mark.django_db
 
 
@@ -229,6 +231,7 @@ def test_acces_direct_clot_la_tache_crbo_au_medecin_traitant(lieu, creer_patient
     bilan.indications = "Indication fictive"
     bilan.destinataire = autre
     bilan.save()
+    choisir_le_trouble(bilan, utilisateur)  # décision D134
     bilan = services.finaliser(bilan, utilisateur, generer_pdf=faux_pdf)
     # Un envoi à un autre médecin ne clôt pas la tâche de l'accès direct.
     services.envoyer(bilan, services.preparer_envoi(bilan, CanalEnvoi.APICRYPT), utilisateur)

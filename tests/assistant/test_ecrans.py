@@ -62,7 +62,8 @@ def test_reglage_inconnu_404(connecte):
 def test_tester_contre_le_faux_serveur(connecte, settings, faux_serveur):
     settings.ASSISTANT_SIMULE = False
     ParametresIA.objects.update_or_create(pk=1, defaults={"url": faux_serveur.url,
-                                                           "modele": ""})
+                                                           "modele": "",
+                                                           "fournisseur": "maison"})  # D132
     html = connecte.post(reverse("assistant:tester")).content.decode()
     assert "2 modèles disponibles" in html and MODELE in html
     assert "Choisissez le modèle" in html
@@ -89,7 +90,8 @@ def test_tester_serveur_eteint(connecte, settings):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    ParametresIA.objects.update_or_create(pk=1, defaults={"url": f"http://127.0.0.1:{port}"})
+    ParametresIA.objects.update_or_create(pk=1, defaults={"url": f"http://127.0.0.1:{port}",
+                                                           "fournisseur": "maison"})  # D132
     html = connecte.post(reverse("assistant:tester")).content.decode()
     assert "injoignable" in html
 

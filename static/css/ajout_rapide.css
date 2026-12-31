@@ -1,0 +1,103 @@
+/* Bouton « + » et fenêtre d'ajout rapide d'une fiche (décision D101,
+   static/js/ajout_rapide.js). Thèmes sombre et clair par les variables de theme.css ;
+   tactile : cibles de 44 px au moins ; jamais hors de l'écran (1440 × 960 comme 960 × 1440). */
+
+/* Recherche ou liste + bouton « + » côte à côte. */
+.avec-ajout-rapide { display: flex; align-items: flex-start; gap: 8px; }
+.avec-ajout-rapide > :first-child { flex: 1 1 auto; min-width: 0; }
+.avec-ajout-rapide > .bouton-ajout-rapide { flex: none; }
+.champ .avec-ajout-rapide > input[type="search"] { width: 100%; }
+
+.bouton.bouton-ajout-rapide {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  width: 48px;
+  min-height: 48px;
+  height: 48px;
+  padding: 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent-fonce);
+  border: 1.5px solid var(--accent);
+  border-radius: var(--rayon);
+  background: var(--bouton-fond, var(--surface));
+  touch-action: manipulation;
+}
+.bouton.bouton-ajout-rapide:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.bouton.bouton-ajout-rapide:active { transform: scale(0.95); }
+
+/* La fenêtre. */
+.fenetre-ajout-rapide {
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  padding: 0;
+  color: var(--texte);
+  background: var(--surface);
+  border: 1px solid var(--bord-fort);
+  border-radius: var(--rayon-carte, 12px);
+  box-shadow: var(--ombre-forte);
+}
+.fenetre-ajout-rapide::backdrop { background: var(--voile, rgba(0, 0, 0, 0.55)); }
+.ajout-rapide-contenu { padding: 16px 20px 0; }
+.ajout-rapide-contenu h2 { margin: 0 0 8px; font-size: 1.3rem; }
+.ajout-rapide-contenu h3 { margin: 0 0 6px; font-size: 1.05rem; }
+.ajout-rapide-formulaire .champ { margin: 0 0 12px; }
+.ajout-rapide-formulaire input:not([type="radio"]):not([type="checkbox"]),
+.ajout-rapide-formulaire select { width: 100%; box-sizing: border-box; min-height: 44px; }
+
+/* « Annuler » toujours visible : la barre d'actions reste collée en bas quand la fenêtre
+   défile (petit écran, clavier tactile ouvert). */
+.ajout-rapide-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin: 8px -20px 0;
+  padding: 12px 20px;
+  background: var(--surface);
+  border-top: 1px solid var(--bord);
+}
+.ajout-rapide-actions .bouton { min-height: 48px; min-width: 120px; }
+
+.ajout-rapide-doublons { margin: 0 0 12px; }
+.ajout-rapide-doublons .liste-doublons { margin: 0; padding: 0; list-style: none; }
+.ajout-rapide-doublons .liste-doublons li { display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--bord); }
+.ajout-rapide-doublons .liste-doublons .bouton { min-height: 44px; }
+
+.ajout-rapide-entites-boutons { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+.ajout-rapide-entites-boutons .bouton-choix { min-height: 48px; display: flex; align-items: center;
+  gap: 8px; padding: 6px 12px; border: 1.5px solid var(--bord-fort); border-radius: var(--rayon); }
+.ajout-rapide-entites-boutons input { width: 24px; height: 24px; }
+
+/* Fiche ajoutée à une liste : repérable d'un coup d'œil. */
+.choix-ajoute { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Message bref « Fiche créée et choisie ». */
+.ajout-rapide-annonce {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 1000;
+  max-width: calc(100vw - 32px);
+  padding: 12px 20px;
+  color: var(--accent-texte);
+  background: var(--accent);
+  border-radius: var(--rayon);
+  box-shadow: var(--ombre-forte);
+  font-weight: 600;
+  transform: translate(-50%, 200%);
+  opacity: 0;
+  transition: transform 0.2s ease, opacity 0.2s ease;
+  pointer-events: none;
+}
+.ajout-rapide-annonce.visible { transform: translate(-50%, 0); opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .ajout-rapide-annonce { transition: none; } }

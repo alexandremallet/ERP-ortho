@@ -1,0 +1,13 @@
+{% comment %}Saisie de la clé (D120) : champ masqué comme un mot de passe, sans saisie
+automatique ni micro ; la valeur n'est jamais réaffichée (le champ revient toujours vide).{% endcomment %}
+<form method="post" action="{% url 'assistant:cle_enregistrer' %}" class="assistant-cle-formulaire" autocomplete="off" data-sans-dictee>
+  {% csrf_token %}
+  <label class="libelle" for="assistant-cle-saisie">{{ libelle }}</label>
+  <div class="assistant-cle-saisie-ligne">
+    <input type="password" name="cle" id="assistant-cle-saisie" autocomplete="off" data-sans-dictee
+           spellcheck="false" autocapitalize="off" autocorrect="off" maxlength="2000" required
+           aria-describedby="assistant-cle-aide">
+    <button type="submit" class="bouton bouton-principal">Enregistrer la clé</button>
+  </div>
+  <p class="aide" id="assistant-cle-aide">Touchez le champ, collez la clé (appui long, puis « Coller »), puis « Enregistrer la clé ». Elle part aussitôt dans le coffre de Windows ; elle n'est pas vérifiée auprès d'Anthropic (ce serait payant) : seule sa forme est contrôlée.</p>
+</form>

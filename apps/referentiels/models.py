@@ -8,6 +8,8 @@ from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
+from regles import circuits as regles_circuits
+
 from .normalisation import cle
 
 
@@ -80,6 +82,8 @@ class Lieu(Archivable):
     nom_affichage = models.CharField("nom d'affichage", max_length=200)
     nom_simple = models.CharField("nom simple", max_length=120, blank=True)
     type = models.CharField(max_length=20, choices=TypeLieu.choices, default=TypeLieu.EHPAD)
+    # Numéro principal ; les suivants vont dans « Autres numéros » (`NumeroTelephone`,
+    # décision D124 du 22/11/2026).
     telephone = models.CharField("téléphone", max_length=30, blank=True)
     adresse_ligne1 = models.CharField("adresse", max_length=200, blank=True)
     adresse_ligne2 = models.CharField("complément d'adresse", max_length=200, blank=True)
@@ -119,6 +123,20 @@ class Lieu(Archivable):
     @property
     def en_dotation_globale(self) -> bool:
         return self.mode_facturation != ModeFacturation.ASSURANCE_MALADIE
+
+    @property
+    def ald_et_prescripteur_exiges(self) -> bool:
+        """Décision D102 : faux quand l'établissement paie lui-même (facture par patient ou
+        mensuelle) ; l'ALD et le prescripteur n'y changent rien à la facture."""
+        return regles_circuits.ald_et_prescripteur_exiges(
+            regles_circuits.ModeFacturationLieu(self.mode_facturation))
+
+    @property
+    def tous_les_numeros(self) -> list:
+        """Numéro principal puis « Autres numéros » encore actifs (D124)."""
+        from .telephones import numeros_de
+
+        return numeros_de(self)
 
 
 class EntiteFacturation(Archivable):
@@ -253,6 +271,23 @@ class Contact(Archivable):
         """
         return bool(self.email or self.adresse_apicrypt or self.adresse_mssante)
 
+    @property
+    def tous_les_numeros(self) -> list:
+        """Numéros principaux (secrétariat, portable, fixe) puis « Autres numéros » encore
+        actifs (D124)."""
+        from .telephones import numeros_de
+
+        return numeros_de(self)
+
+    @property
+    def a_un_portable(self) -> bool:
+        """Portable principal, ou un portable parmi les « Autres numéros » actifs."""
+        if (self.telephone_portable or "").strip():
+            return True
+        if self.pk is None:
+            return False
+        return self.autres_numeros.actifs().filter(sorte=SorteNumero.PORTABLE).exists()
+
 
 class ContactLieu(models.Model):
     """Rattachement d'un contact à un lieu (plusieurs-à-plusieurs)."""
@@ -271,6 +306,69 @@ class ContactLieu(models.Model):
 
     def __str__(self):
         return f"{self.contact} @ {self.lieu}"
+
+
+# --- Autres numéros de téléphone (décision D124 du 22/11/2026) ------------------------------
+
+
+class SorteNumero(models.TextChoices):
+    FIXE = "fixe", "Fixe"
+    PORTABLE = "portable", "Portable"
+    SECRETARIAT = "secretariat", "Secrétariat"
+    AUTRE = "autre", "Autre"
+
+
+class NumeroTelephone(Archivable):
+    """Un numéro de plus sur la fiche d'un contact OU d'un lieu (« Autres numéros ») : les
+    champs de la fiche restent le numéro principal de chaque sorte. Un numéro retiré est
+    archivé (il disparaît de l'écran, reste en base avec sa date). Les règles d'ajout
+    (forme, doublons, journal) sont dans ``apps.referentiels.telephones``."""
+
+    contact = models.ForeignKey(Contact, on_delete=models.PROTECT, null=True, blank=True,
+                                related_name="autres_numeros")
+    lieu = models.ForeignKey(Lieu, on_delete=models.PROTECT, null=True, blank=True,
+                             related_name="autres_numeros")
+    sorte = models.CharField(max_length=12, choices=SorteNumero.choices,
+                             default=SorteNumero.AUTRE)
+    numero = models.CharField("numéro", max_length=30)
+    note = models.CharField("note", max_length=80, blank=True,
+                            help_text="Par exemple « accueil de nuit », « ligne directe ».")
+    # Forme comparable (chiffres de la forme nationale) : pas de doublon sur une fiche.
+    comparable = models.CharField(max_length=20, editable=False, db_index=True)
+
+    class Meta:
+        verbose_name = "autre numéro de téléphone"
+        verbose_name_plural = "autres numéros de téléphone"
+        ordering = ["cree_le", "pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(Q(contact__isnull=False, lieu__isnull=True)
+                           | Q(contact__isnull=True, lieu__isnull=False)),
+                name="numero_d_une_seule_fiche"),
+            models.UniqueConstraint(
+                fields=["contact", "comparable"],
+                condition=Q(archive_le__isnull=True, contact__isnull=False),
+                name="numero_actif_unique_par_contact"),
+            models.UniqueConstraint(
+                fields=["lieu", "comparable"],
+                condition=Q(archive_le__isnull=True, lieu__isnull=False),
+                name="numero_actif_unique_par_lieu"),
+        ]
+
+    def __str__(self):
+        return self.numero
+
+    @property
+    def fiche(self):
+        return self.contact if self.contact_id else self.lieu
+
+    def save(self, *args, **kwargs):
+        from .normalisation import telephone_comparable
+
+        self.comparable = telephone_comparable(self.numero)[:20]
+        if kwargs.get("update_fields") is not None:
+            kwargs["update_fields"] = {*kwargs["update_fields"], "comparable"}
+        super().save(*args, **kwargs)
 
 
 # --- Patients ----------------------------------------------------------------
@@ -371,6 +469,14 @@ class Patient(Archivable):
             raise ValidationError(
                 {"entite_facturation": "L'entité de facturation doit appartenir au lieu de vie."}
             )
+
+    @property
+    def ald_et_prescripteur_exiges(self) -> bool:
+        """Décision D102 : faux quand le lieu de vie du patient paie lui-même ses soins
+        (facture par patient ou mensuelle) ; vrai sans lieu de vie."""
+        if self.lieu_de_vie_id is None:
+            return True
+        return self.lieu_de_vie.ald_et_prescripteur_exiges
 
     @property
     def sous_protection(self) -> bool:

@@ -26,6 +26,9 @@ urlpatterns = [
     path("messages/<str:code>/enregistrer/", vues_messages.enregistrer,
          name="message_enregistrer"),
     path("messages/<str:code>/origine/", vues_messages.origine, name="message_origine"),
+    # Décision D100 : textes personnalisés pour un établissement ou un contact.
+    path("messages/<str:code>/revenir/", vues_messages.revenir, name="message_revenir"),
+    path("messages/<str:code>/chercher/", vues_messages.chercher, name="message_chercher"),
     path("messages/<str:code>/reformuler/", vues_messages.reformuler,
          name="message_reformuler"),
     path("messages/<str:code>/propositions/", vues_messages.propositions,

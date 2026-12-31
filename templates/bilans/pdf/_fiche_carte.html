@@ -1,0 +1,22 @@
+{% comment %}Une carte de la fiche-patient : une rubrique et ses consignes retenues (fiche.py).{% endcomment %}
+<article class="carte {% if carte.consignes|length == 1 %}carte-unique{% else %}carte-multiple{% endif %}{% if carte.a_eviter %} carte-a-eviter{% endif %}" data-carte="{{ carte.code }}">
+  {% if carte.consignes|length == 1 %}{% with c=carte.consignes.0 %}
+    {% if c.image %}<div class="picto"><img src="{{ c.image }}" alt=""></div>{% endif %}
+    <div class="corps">
+      {% if carte.a_eviter %}<p class="nom-carte">{% if carte.code == "aliments_a_eviter" %}<span class="marque-eviter">✕ {{ carte.libelle }}</span>{% else %}<span class="marque-eviter">✕ À éviter</span> {{ carte.libelle }}{% endif %}</p>
+      {% elif carte.titre_visible %}<p class="nom-carte">{{ carte.libelle }}</p>{% endif %}
+      <p class="consigne" data-picto="{{ c.code }}" data-retenu="oui">{{ c.libelle }}</p>
+    </div>
+  {% endwith %}{% else %}
+    {% if carte.a_eviter %}<p class="nom-carte">{% if carte.code == "aliments_a_eviter" %}<span class="marque-eviter">✕ {{ carte.libelle }}</span>{% else %}<span class="marque-eviter">✕ À éviter</span> {{ carte.libelle }}{% endif %}</p>
+    {% elif carte.titre_visible %}<p class="nom-carte">{{ carte.libelle }}</p>{% endif %}
+    <div class="unites">
+      {% for c in carte.consignes %}
+        <figure class="unite{% if c.a_eviter and not carte.a_eviter %} unite-a-eviter{% endif %}">
+          {% if c.image %}<div class="picto"><img src="{{ c.image }}" alt=""></div>{% endif %}
+          <figcaption class="consigne" data-picto="{{ c.code }}" data-retenu="oui">{{ c.libelle }}</figcaption>
+        </figure>
+      {% endfor %}
+    </div>
+  {% endif %}
+</article>

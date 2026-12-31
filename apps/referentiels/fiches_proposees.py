@@ -90,6 +90,8 @@ from .models import (
     TypeLieu,
 )
 from .normalisation import chiffres, cle
+from .telephones import contacts_du_numero, lieux_du_numero
+from .telephones import textes as textes_telephones
 
 logger = logging.getLogger("ortho.referentiels.fiches")
 
@@ -275,10 +277,10 @@ def _details_contact(contact: Contact) -> tuple[str, ...]:
                        + (f" et {len(lieux) - 3} autre(s)" if len(lieux) > 3 else ""))
     if contact.ville:
         details.append(f"Ville : {contact.ville}")
-    telephone = contact.telephone_portable or contact.telephone_fixe \
-        or contact.telephone_secretariat
-    if telephone:
-        details.append(f"Téléphone : {telephone}")
+    numeros = textes_telephones(contact)
+    if numeros:
+        details.append(("Téléphone : " if len(numeros) == 1 else "Téléphones : ")
+                       + ", ".join(numeros[:3]))
     if contact.email:
         details.append(f"E-mail : {contact.email}")
     if contact.rpps:
@@ -297,6 +299,11 @@ def homonymes_contact(valeurs: dict) -> list[Homonyme]:
     nom, prenom = str(valeurs.get("nom") or ""), str(valeurs.get("prenom") or "")
     rpps = chiffres(valeurs.get("rpps"))
     rpps = rpps if len(rpps) == 11 else ""
+    # Même numéro de téléphone (l'un de ceux de la fiche, D124) : homonyme proposé, pas
+    # certain (un standard d'EHPAD est partagé par plusieurs personnes).
+    lus = [valeurs.get(c) for c in ("telephone_portable", "telephone_fixe",
+                                    "telephone_secretariat", "telephone")]
+    par_numero = {c.pk for numero in lus if numero for c in contacts_du_numero(numero)}
     lieux_actifs = Prefetch("rattachements", queryset=ContactLieu.objects.filter(
         archive_le__isnull=True, lieu__archive_le__isnull=True).select_related("lieu"))
     actifs = Contact.objects.actifs().prefetch_related(lieux_actifs)
@@ -323,6 +330,13 @@ def homonymes_contact(valeurs: dict) -> list[Homonyme]:
             trouves[contact.pk] = Homonyme(contact, _titre_contact(contact),
                                            _details_contact(contact), proche=proche,
                                            raison=raison)
+    for contact in actifs.filter(pk__in=par_numero - set(trouves)).order_by("pk"):
+        if rpps and contact.rpps and contact.rpps != rpps:
+            continue
+        trouves[contact.pk] = Homonyme(contact, _titre_contact(contact),
+                                       _details_contact(contact),
+                                       proche=memes_noms(nom, contact.nom),
+                                       raison="même téléphone")
     return sorted(trouves.values(), key=lambda h: (
         not h.certain, not h.proche, h.objet.type != valeurs.get("type"),
         cle(h.objet.nom), cle(h.objet.prenom), h.objet.pk))[:HOMONYMES_MAX]
@@ -635,8 +649,10 @@ def _details_lieu(lieu: Lieu) -> tuple[str, ...]:
     ville = " ".join(x for x in (lieu.code_postal, lieu.ville) if x and x != "00000")
     if ville:
         details.append(f"Ville : {ville}")
-    if lieu.telephone:
-        details.append(f"Téléphone : {lieu.telephone}")
+    numeros = textes_telephones(lieu)
+    if numeros:
+        details.append(("Téléphone : " if len(numeros) == 1 else "Téléphones : ")
+                       + ", ".join(numeros[:3]))
     if lieu.email:
         details.append(f"E-mail : {lieu.email}")
     return tuple(details)
@@ -648,13 +664,15 @@ def homonymes_lieu(valeurs: dict) -> list[Homonyme]:
     commun. Même téléphone : certain."""
     nom = str(valeurs.get("nom") or "")
     lus = mots_du_lieu(nom)
-    telephone = chiffres(valeurs.get("telephone"))
+    # Même numéro : principal ou l'un des « Autres numéros » de la fiche (D124).
+    par_numero = {l.pk for l in lieux_du_numero(valeurs.get("telephone"))} \
+        if valeurs.get("telephone") else set()
     trouves = []
     for lieu in Lieu.objects.actifs().exclude(type=TypeLieu.DOMICILE).order_by(
             "nom_affichage", "pk")[:2000]:
         siens = mots_du_lieu(lieu.nom_affichage) | mots_du_lieu(lieu.nom_simple)
         meme_nom = bool(cle(nom)) and cle(nom) in (cle(lieu.nom_affichage), cle(lieu.nom_simple))
-        meme_telephone = len(telephone) == 10 and chiffres(lieu.telephone) == telephone
+        meme_telephone = lieu.pk in par_numero
         communs = lus & siens
         if not (meme_nom or meme_telephone or communs):
             continue

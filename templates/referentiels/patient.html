@@ -31,15 +31,18 @@
     </section>
     <section class="groupe-champs">
       <h2>Médecins</h2>
-      {% champ_ref patient "medecin_traitant" %}
+      {% load ajout_rapide %}{# « + » : médecin créé puis choisi, le champ s'enregistre seul (D101). #}
+      {% with pk_patient=patient.pk|stringformat:"s" %}
+      {% if patient.est_archive %}{% champ_ref patient "medecin_traitant" %}{% else %}<div class="avec-ajout-rapide">{% champ_ref patient "medecin_traitant" %}{% ajout_rapide "medecin" mode="select" cible="#ed-referentiels-patient-"|add:pk_patient|add:"-medecin_traitant" libelle="Ajouter un médecin traitant" %}</div>{% endif %}
       {% if patient.medecin_traitant %}<p class="lien-fiche"><a href="{% url 'referentiels:contact' patient.medecin_traitant_id %}">Fiche du Dr {{ patient.medecin_traitant }}</a></p>{% endif %}
-      {% champ_ref patient "prescripteur_habituel" %}
+      {% if patient.est_archive %}{% champ_ref patient "prescripteur_habituel" %}{% else %}<div class="avec-ajout-rapide">{% champ_ref patient "prescripteur_habituel" %}{% ajout_rapide "medecin" mode="select" cible="#ed-referentiels-patient-"|add:pk_patient|add:"-prescripteur_habituel" libelle="Ajouter un prescripteur habituel" %}</div>{% endif %}
+      {% endwith %}
       {% if patient.prescripteur_habituel %}<p class="lien-fiche"><a href="{% url 'referentiels:contact' patient.prescripteur_habituel_id %}">Fiche du Dr {{ patient.prescripteur_habituel }}</a></p>{% endif %}
       <p class="lien-fiche"><a href="{% url 'referentiels:creer_contact' %}?type=medecin">+ Nouveau médecin</a></p>
     </section>
     <section class="groupe-champs">
       <h2>Prise en charge et situation {% terme "ald" %}{% terme "mesure_protection" %}</h2>
-      {% champ_ref patient "ald" aide="« Inconnue » reste à préciser." %}
+      {% if patient.ald_et_prescripteur_exiges %}{% champ_ref patient "ald" aide="« Inconnue » reste à préciser." %}{% else %}{% champ_ref patient "ald" aide="Facultatif ici : l'établissement où vit le patient paie lui-même ses soins, l'ALD ne change rien à la facture." %}{% endif %}
       {% champ_ref patient "ald_date" %}
       {% champ_ref patient "mesure_protection" %}
       {% champ_ref patient "date_deces" %}
@@ -63,6 +66,7 @@
                 {% if lien.contact.email %}<a href="mailto:{{ lien.contact.email }}">{{ lien.contact.email }}</a>{% endif %}
                 {% if lien.contact.telephone_portable %}<a href="tel:{{ lien.contact.telephone_portable|tel }}">{{ lien.contact.telephone_portable }}</a>{% endif %}
                 {% if lien.contact.telephone_fixe %}<a href="tel:{{ lien.contact.telephone_fixe|tel }}">{{ lien.contact.telephone_fixe }}</a>{% endif %}
+                {% for autre in lien.contact.autres_numeros.actifs %}<a href="tel:{{ autre.numero|tel }}">{{ autre.numero }}{% if autre.note %} ({{ autre.note }}){% endif %}</a>{% endfor %}
                 {% if not lien.contact.email and not lien.contact.a_adresse_postale %}<span class="manque">ni e-mail ni adresse</span>{% endif %}
               </span>
             </div>
@@ -91,9 +95,12 @@
       <div class="ajout-colonne">
         <h3>Lier un contact existant</h3>
         <label class="libelle" for="chercher-contact">Rechercher par nom</label>
+        <div class="avec-ajout-rapide">{# « + » : contact créé et lié au patient sans quitter la fiche (D101). #}
         <input type="search" id="chercher-contact" name="q" autocomplete="off" placeholder="Nom, prénom…"
                hx-get="{% url 'referentiels:chercher_contacts' %}?pour=patient&amp;cible={{ patient.pk }}"
                hx-trigger="input changed delay:250ms, search" hx-target="#resultats-contacts">
+        {% ajout_rapide "contact" mode="rafraichir" cible="#contacts" recherche="#chercher-contact" patient=patient libelle="Ajouter un contact du patient (fiche nouvelle)" %}
+        </div>
         <div id="resultats-contacts"></div>
       </div>
       <form method="post" action="{% url 'referentiels:creer_contact_lie' patient.pk %}" class="ajout-colonne">

@@ -1,6 +1,7 @@
 <section id="apercu" class="messages-apercu" aria-labelledby="apercu-titre">
   <h2 id="apercu-titre">Aperçu</h2>
   <p class="aide">Exemple inventé{% if m.exemple %} : {{ m.exemple }}{% endif %}. Rien n'est envoyé d'ici.</p>
+  {% if cible %}<p class="aide">Avec les textes personnalisés pour {{ cible.libelle }}.</p>{% endif %}
   <div aria-live="polite">
     {% if apercu %}
       {% if apercu.objet %}<p class="apercu-objet"><span class="apercu-etiquette">Objet</span> {{ apercu.objet }}</p>{% endif %}

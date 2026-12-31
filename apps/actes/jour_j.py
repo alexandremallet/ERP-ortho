@@ -12,7 +12,12 @@ bilan se choisit à chaque ajout. »
 - Un « bilan vide » est une demande de bilan planifiée dont le patient n'est pas nommé
   (``Demande.sans_nom``) ; « + Ajouter un bilan » en crée un de plus (``ajouter_bilan``).
 - Carte Vitale notée avant l'acte : ``Demande.carte_vitale_lue`` (``noter_vitale``),
-  reportée sur l'acte à sa création (``demandes.creer_acte``).
+  reportée sur l'acte à sa création (``demandes.creer_acte``). Décision D137 (23/11/2026) :
+  l'attestation de droits aussi (``Demande.attestation_droits_lue``, ``noter_attestation``).
+- Décision D136 (23/11/2026) : « premier bilan » ou « renouvellement » choisi à chaque
+  ajout (``ajouter_bilan``, ``type_bilan_choisi``), gardé sur la demande
+  (``Demande.type_bilan_prevu``, changeable par ``fixer_type_bilan``) et reporté sur le
+  type de l'acte à sa création. Les demandes créées d'office gardent « premier bilan ».
 - Ordonnance scannée d'un bilan vide : rangée telle quelle dans le dossier du lieu
   (``garder_photo``), lue par l'assistant quand il est joignable
   (``lecture_bilan_vide``), qui dépose les fiches à relire.
@@ -39,11 +44,15 @@ from . import demandes as dem
 from . import lecture_bilan_vide as lecture
 from .models import (
     NOM_A_IDENTIFIER,
+    TYPES_BILAN,
     Acte,
     CanalDemande,
     Demande,
+    GrilleTarifaire,
     Nomenclature,
     StatutDemande,
+    TarifActe,
+    TypeActe,
     TypeNomenclature,
     Visite,
 )
@@ -53,6 +62,11 @@ logger = logging.getLogger("ortho.actes")
 ERREURS_METIER = (dem.DemandeInvalide, ValidationError, FaitsIncoherents,
                   AucuneGrilleEnVigueur, LookupError)
 MESSAGE_TYPE = "Choisissez le type de bilan."
+# Décision D136 : demandé à chaque ajout d'un bilan, rien n'est coché d'office.
+MESSAGE_TYPE_BILAN = "Choisissez « Premier bilan » ou « Renouvellement »."
+MESSAGE_SANS_RENOUVELLEMENT = ("Ce type de bilan n'a pas de tarif de renouvellement : "
+                               "choisissez « Premier bilan ».")
+TYPES_DE_BILAN_PREVUS = frozenset(valeur for valeur, _ in TYPES_BILAN)
 
 
 def message_erreur(erreur) -> str:
@@ -77,44 +91,120 @@ def type_de_bilan(pk) -> Nomenclature:
     return nomenclature
 
 
-# --- Carte Vitale --------------------------------------------------------------------------
+def type_bilan_choisi(valeur) -> str:
+    """« Premier bilan » ou « Renouvellement » envoyé par l'écran (D136) ; rien de choisi,
+    ou une valeur inconnue : refusé avec un message simple."""
+    if valeur not in TYPES_DE_BILAN_PREVUS:
+        raise dem.DemandeInvalide(MESSAGE_TYPE_BILAN)
+    return valeur
 
 
-def noter_vitale(demande: Demande, valeur: bool, utilisateur=None) -> Demande:
-    """« Carte Vitale lue » sur une demande sans acte (D88 : à tout moment). Une fois l'acte
-    créé, c'est l'acte qui porte l'information (``services.enregistrer_acte``)."""
+def renouvellement_possible(nomenclature: Nomenclature | None, jour) -> bool:
+    """Le type de bilan a-t-il un tarif de renouvellement dans la grille en vigueur à cette
+    date ? Sans type ou sans grille, on ne refuse rien ici : l'acte le dira à sa création
+    (``Acte.clean``)."""
+    if nomenclature is None:
+        return True
+    try:
+        grille = GrilleTarifaire.objects.en_vigueur(jour)
+    except AucuneGrilleEnVigueur:
+        return True
+    return TarifActe.objects.filter(grille=grille, nomenclature=nomenclature,
+                                    renouvellement=True).exists()
+
+
+def _verifier_type_bilan(nomenclature, type_bilan: str, jour) -> None:
+    type_bilan_choisi(type_bilan)
+    if (type_bilan == TypeActe.BILAN_RENOUVELLEMENT
+            and not renouvellement_possible(nomenclature, jour)):
+        raise dem.DemandeInvalide(MESSAGE_SANS_RENOUVELLEMENT)
+
+
+def fixer_type_bilan(demande: Demande, type_bilan: str, utilisateur=None) -> Demande:
+    """« Premier bilan » ou « Renouvellement » d'une demande pas encore commencée (D136 :
+    changeable d'un toucher sur la carte). Une fois l'acte créé, c'est le type de l'acte
+    qui se change (``services.enregistrer_acte``)."""
+    with transaction.atomic():
+        demande = (Demande.objects.select_for_update().select_related("visite")
+                   .get(pk=demande.pk))
+        if demande.acte_id is not None:
+            raise dem.DemandeInvalide("Le bilan est commencé : son type se change sur l'acte.")
+        if not demande.ouverte:
+            raise dem.DemandeInvalide("Cette demande n'est plus ouverte.")
+        jour = demande.visite.date if demande.visite_id else horloge.aujourdhui()
+        nomenclature = (Nomenclature.objects.filter(pk=demande.nomenclature_prevue_id).first()
+                        if demande.nomenclature_prevue_id else None)
+        _verifier_type_bilan(nomenclature, type_bilan, jour)
+        if demande.type_bilan_prevu != type_bilan:
+            avant = demande.type_bilan_prevu
+            demande.type_bilan_prevu = type_bilan
+            demande.save(update_fields=["type_bilan_prevu", "modifie_le"])
+            tracer("demande_type_bilan_prevu", demande, utilisateur=utilisateur, de=avant,
+                   vers=type_bilan)
+    return demande
+
+
+# --- Pièces notées avant le bilan (carte Vitale D88, attestation de droits D137) ------------
+
+# Pièce → (champ de la demande, champ de l'acte, action du journal, nom pour les messages).
+PIECES = {
+    "carte_vitale": ("carte_vitale_lue", "carte_vitale", "demande_vitale", "la carte Vitale"),
+    "attestation": ("attestation_droits_lue", "attestation_droits", "demande_attestation",
+                    "l'attestation de droits"),
+}
+
+
+def noter_piece(demande: Demande, piece: str, valeur: bool, utilisateur=None) -> Demande:
+    """Carte Vitale (D88) ou attestation de droits (D137) notée sur une demande sans acte :
+    à tout moment, même avant le bilan. Une fois l'acte créé, c'est l'acte qui porte
+    l'information (``services.enregistrer_acte``)."""
+    champ, _, action, nom = PIECES[piece]
     with transaction.atomic():
         demande = Demande.objects.select_for_update().get(pk=demande.pk)
         if demande.acte_id is not None:
-            raise dem.DemandeInvalide("Le bilan est commencé : la carte Vitale se note sur "
-                                      "son acte.")
+            raise dem.DemandeInvalide(f"Le bilan est commencé : {nom} se note sur son acte.")
         if not demande.ouverte:
             raise dem.DemandeInvalide("Cette demande n'est plus ouverte.")
-        if demande.carte_vitale_lue != valeur:
-            demande.carte_vitale_lue = valeur
-            demande.save(update_fields=["carte_vitale_lue", "modifie_le"])
-            tracer("demande_vitale", demande, utilisateur=utilisateur, valeur=valeur)
+        if getattr(demande, champ) != valeur:
+            setattr(demande, champ, valeur)
+            demande.save(update_fields=[champ, "modifie_le"])
+            tracer(action, demande, utilisateur=utilisateur, valeur=valeur)
     return demande
+
+
+def noter_vitale(demande: Demande, valeur: bool, utilisateur=None) -> Demande:
+    """« Carte Vitale lue » sur une demande sans acte (D88 : à tout moment)."""
+    return noter_piece(demande, "carte_vitale", valeur, utilisateur)
+
+
+def noter_attestation(demande: Demande, valeur: bool, utilisateur=None) -> Demande:
+    """« Attestation de droits » sur une demande sans acte (D137 : comme la carte Vitale)."""
+    return noter_piece(demande, "attestation", valeur, utilisateur)
 
 
 # --- Ajouter un bilan -------------------------------------------------------------------------
 
 
 def ajouter_bilan(visite: Visite, nomenclature: Nomenclature, *, patient=None,
-                  utilisateur=None) -> Demande:
+                  type_bilan: str = TypeActe.BILAN_INITIAL, utilisateur=None) -> Demande:
     """Un bilan de plus dans la visite : une demande « sur place », planifiée sur cette
     visite, pour ce patient ou « patient à identifier » (bilan vide). Le type de bilan est
-    obligatoire (D88)."""
+    obligatoire (D88) ; « premier bilan » ou « renouvellement » aussi, à l'écran (D136 :
+    la vue ``journee.ajouter_bilan`` refuse l'ajout tant qu'il n'est pas choisi). Appelée
+    par programme sans ce choix, « premier bilan » d'office."""
     if nomenclature is None:
         raise dem.DemandeInvalide(MESSAGE_TYPE)
+    _verifier_type_bilan(nomenclature, type_bilan, visite.date)
     with transaction.atomic():
         demande = dem.creer_demande(
             date=horloge.aujourdhui(), canal=CanalDemande.SUR_PLACE,
             motif=dem.parametres().motif_par_defaut, patient=patient,
             nom_patient_libre="" if patient is not None else NOM_A_IDENTIFIER,
-            lieu=visite.lieu, nomenclature_prevue=nomenclature, utilisateur=utilisateur)
+            lieu=visite.lieu, nomenclature_prevue=nomenclature, type_bilan_prevu=type_bilan,
+            utilisateur=utilisateur)
         dem.planifier([demande], visite.date, visite.lieu, utilisateur)
-    logger.info("journee_bilan_ajoute visite=%s demande=%s", visite.pk, demande.pk)
+    logger.info("journee_bilan_ajoute visite=%s demande=%s type=%s", visite.pk, demande.pk,
+                type_bilan)
     return Demande.objects.get(pk=demande.pk)
 
 

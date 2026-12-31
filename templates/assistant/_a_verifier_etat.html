@@ -3,7 +3,7 @@ nouvelles propositions arrivées, demandes en échec. Se rafraîchit toutes les 
 l'assistant travaille (sur cet écran, seule la pastille du menu écoute « assistant-change »). Aucun contenu de demande : libellés, titres
 et messages simples seulement.{% endcomment %}
 <div id="a-verifier-etat" class="a-verifier-etat"
-     {% if etat.actif and file.ouvertes and not reprise %}hx-get="{% url 'assistant:a_verifier' %}?fragment=etat&amp;depuis={{ depuis }}"
+     {% if etat.actif and file.ouvertes and not reprise and not etat.attente %}hx-get="{% url 'assistant:a_verifier' %}?fragment=etat&amp;depuis={{ depuis }}"
      hx-trigger="every 10s" hx-swap="outerHTML"{% endif %} aria-live="polite">
   {% if not etat.actif %}
     <section class="groupe-champs a-verifier-eteint">
@@ -12,7 +12,13 @@ et messages simples seulement.{% endcomment %}
       {% if nombre_groupes %}<p class="aide">{{ nombre_groupes }} élément{{ nombre_groupes|pluralize }} préparé{{ nombre_groupes|pluralize }} avant l'arrêt attend{{ nombre_groupes|pluralize:",ent" }} encore : {{ nombre_groupes|pluralize:"il réapparaîtra,ils réapparaîtront" }} ici dès que l'assistant sera rallumé.</p>{% endif %}
     </section>
   {% else %}
-    {% if reprise and file.en_attente %}
+    {% if etat.attente %}
+      {# Décision D132 : modèle payant choisi, clé pas encore collée. Rien ne part. #}
+      <div class="a-verifier-bandeau a-verifier-pause" role="status" id="a-verifier-attente-cle">
+        <p>{{ etat.attente }}{% if file.en_attente %} {{ file.en_attente }} demande{{ file.en_attente|pluralize }} attend{{ file.en_attente|pluralize:",ent" }} : rien n'est perdu.{% endif %}</p>
+        <a class="bouton bouton-principal" href="{% url 'assistant:ecran' %}#assistant-cle">Ouvrir Plus → Assistant</a>
+      </div>
+    {% elif reprise and file.en_attente %}
       <div class="a-verifier-bandeau a-verifier-pause" role="status">
         <p>{{ file.en_attente }} demande{{ file.en_attente|pluralize }} attend{{ file.en_attente|pluralize:",ent" }} : {{ reprise }}, quand l'ordinateur de la maison sera allumé.</p>
         <form method="post" action="{% url 'assistant:relancer_tout' %}"
@@ -23,7 +29,7 @@ et messages simples seulement.{% endcomment %}
       </div>
     {% elif file.injoignable %}
       <div class="a-verifier-bandeau" role="status">
-        <p>L'assistant est injoignable : il reprendra dès que la tablette sera sur le réseau de la maison. {{ file.en_attente }} demande{{ file.en_attente|pluralize }} attend{{ file.en_attente|pluralize:",ent" }}.</p>
+        <p>{% if modele_payant_seul %}Pas d'Internet pour l'instant : l'assistant reprendra tout seul dès que la tablette aura de nouveau Internet.{% else %}L'assistant est injoignable : il reprendra dès que la tablette sera sur le réseau de la maison.{% endif %} {{ file.en_attente }} demande{{ file.en_attente|pluralize }} attend{{ file.en_attente|pluralize:",ent" }}.</p>
         <form method="post" action="{% url 'assistant:relancer_tout' %}"
               hx-post="{% url 'assistant:relancer_tout' %}" hx-target="#a-verifier-etat" hx-swap="outerHTML">
           {% csrf_token %}<input type="hidden" name="depuis" value="{{ depuis }}">

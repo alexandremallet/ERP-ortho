@@ -60,7 +60,8 @@ from django.utils.text import capfirst
 from apps.socle import horloge
 from apps.socle.journal import tracer
 
-from .models import Patient
+from . import telephones
+from .models import Contact, Lieu, Patient
 
 logger = logging.getLogger("ortho.export")
 
@@ -321,6 +322,9 @@ class _Serialiseur:
             ajouter(champ, [self.reference(c) for c in getattr(objet, champ.name).all().order_by("pk")])
         if _champs_generiques(type(objet)):
             champs["Objet concerné"] = self.reference(self.p.cible_generique(objet))
+        if isinstance(objet, (Contact, Lieu)):
+            # « Autres numéros » de la fiche (D124), retirés compris avec leur date.
+            champs["Autres numéros de téléphone"] = telephones.pour_export(objet)
         return {"id": objet.pk, "libelle": str(objet), "champs": champs}
 
     @staticmethod

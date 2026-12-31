@@ -2,7 +2,7 @@ from django import forms
 from django.contrib.auth import get_user_model, password_validation
 from django.contrib.auth.validators import UnicodeUsernameValidator
 
-from .models import ROLES
+from .models import ROLES, ModeDictee
 
 
 class PremierCompteForm(forms.Form):
@@ -131,6 +131,13 @@ class MotDePasseForm(forms.Form):
         if mdp and conf and mdp != conf:
             self.add_error("confirmation", "Les deux mots de passe diffèrent.")
         return donnees
+
+
+class DicteeForm(forms.Form):
+    """Réglage de la dictée à la voix (décision D105) : un choix parmi trois."""
+
+    mode_dictee = forms.ChoiceField(label="Dictée à la voix", choices=ModeDictee.choices,
+                                    widget=forms.RadioSelect)
 
 
 class TacheLibreForm(forms.Form):

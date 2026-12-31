@@ -1,0 +1,55 @@
+{% comment %}Clé du modèle payant (décision D120) : elle se colle ici et part dans le coffre de
+Windows. Elle n'est JAMAIS réaffichée, ni en entier ni en partie : l'écran dit seulement
+« Clé enregistrée » (avec la date) ou « Aucune clé ». Variables : payant (EtatPayant),
+cle_enregistree_texte, cle_a_coller (D132 : modèle payant choisi sans clé, le bloc est mis
+en évidence).{% endcomment %}
+{% with c=payant.detail_cle %}
+{% if cle_a_coller %}<style>
+  .assistant-cle-a-coller { padding: 12px 14px; border: 2px solid var(--attention);
+    border-left: 8px solid var(--attention); border-radius: var(--rayon);
+    background: var(--attention-pale); }
+  .assistant-cle-a-coller .assistant-cle-appel { font-size: 1.1rem; margin: 0 0 8px; }
+</style>{% endif %}
+<div class="assistant-cle{% if cle_a_coller %} assistant-cle-a-coller{% endif %}" id="assistant-cle" data-sans-dictee>
+  <h3>Clé du modèle payant</h3>
+  {% if cle_a_coller %}<p class="assistant-cle-appel" id="assistant-cle-appel"><strong>À faire : collez la clé dans le champ ci-dessous pour que l'assistant travaille.</strong> En attendant, rien n'est envoyé et les demandes attendent.</p>{% endif %}
+  <p class="aide">La clé est un long texte donné par Anthropic sur son site (il commence en général par « sk-ant- »). Elle permet au logiciel d'utiliser le modèle payant à votre compte : gardez-la pour vous.</p>
+  {% if c.coffre == "presente" %}
+    <p class="assistant-etat assistant-etat-allume" id="assistant-cle-etat"><strong>Clé enregistrée{% if cle_enregistree_texte %} {{ cle_enregistree_texte }}{% endif %}.</strong></p>
+    <p class="aide">Elle est rangée, chiffrée, dans le coffre de Windows (le gestionnaire d'identifiants). Elle ne s'affiche plus jamais, même ici ; elle ne part ni dans la sauvegarde ni dans le paquet d'installation.</p>
+    <div class="assistant-ligne-boutons assistant-cle-gestes">
+      <details class="assistant-cle-remplacer" id="assistant-cle-remplacer">
+        <summary class="bouton">Remplacer</summary>
+        {% include "assistant/_cle_formulaire.html" with libelle="Coller la nouvelle clé ici" %}
+      </details>
+      <details class="assistant-cle-retirer" id="assistant-cle-retirer">
+        <summary class="bouton">Retirer la clé</summary>
+        <p>La clé sera effacée du coffre de Windows. Pour utiliser de nouveau le modèle payant, il faudra la coller de nouveau.</p>
+        <form method="post" action="{% url 'assistant:cle_retirer' %}">
+          {% csrf_token %}<button type="submit" class="bouton bouton-principal">Oui, retirer la clé</button>
+        </form>
+      </details>
+    </div>
+  {% else %}
+    {% if c.coffre == "indisponible" %}
+      <p class="assistant-etat assistant-etat-echec" id="assistant-cle-etat"><strong>Le coffre de Windows ne répond pas.</strong> Réessayez dans un moment, ou redémarrez la tablette.</p>
+    {% elif c.source == "fichier" %}
+      <p class="assistant-etat assistant-etat-eteint" id="assistant-cle-etat"><strong>Aucune clé dans le coffre.</strong> Pour l'instant, la clé est lue dans un fichier sur ce poste.</p>
+    {% else %}
+      <p class="assistant-etat assistant-etat-eteint" id="assistant-cle-etat"><strong>Aucune clé.</strong></p>
+    {% endif %}
+    {% include "assistant/_cle_formulaire.html" with libelle="Coller la clé ici" %}
+  {% endif %}
+  {% if c.fichier_designe %}
+    <p class="aide" id="assistant-cle-fichier">Une clé d'essai est aussi désignée dans un fichier sur ce poste{% if c.coffre == "presente" %} ; c'est la clé du coffre qui sert{% elif c.fichier == "presente" %} ; c'est elle qui sert tant que le coffre est vide{% endif %}.</p>
+  {% elif c.fichier_a_ranger %}
+    <div class="assistant-cle-fichier" id="assistant-cle-fichier">
+      <p class="avertissement avertissement-attention">Une clé est aussi enregistrée en clair dans un fichier de ce poste (dossier <code>{{ payant.dossier }}</code>, fichier « {{ payant.nom_fichier }} »). Elle y est moins protégée que dans le coffre de Windows.{% if c.coffre == "presente" %} C'est la clé du coffre qui sert.{% endif %}</p>
+      <form method="post" action="{% url 'assistant:cle_ranger' %}">
+        {% csrf_token %}<button type="submit" class="bouton">{% if c.coffre == "presente" %}Effacer ce fichier (la clé du coffre est gardée){% else %}Ranger cette clé dans le coffre et effacer le fichier{% endif %}</button>
+      </form>
+    </div>
+  {% endif %}
+  <p class="aide">Pour arrêter le modèle payant : choisissez « Modèle de la maison » ci-dessus, ou retirez la clé.</p>
+</div>
+{% endwith %}

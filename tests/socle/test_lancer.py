@@ -1,11 +1,14 @@
-"""Commande `lancer` : écoute sur la boucle locale uniquement (brief §10)."""
+"""Commande `lancer` : écoute sur la boucle locale uniquement (brief §10) ; réparation
+d'une application bloquée (D98) ; fenêtre agrandie (D99)."""
+import os
+from io import StringIO
 from pathlib import Path
 
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-from apps.socle.management.commands import lancer
+from apps.socle.management.commands import _processus, lancer
 
 
 def test_arguments_lient_la_boucle_locale(settings):
@@ -44,6 +47,14 @@ def test_commande_fenetre_applicative():
     assert "--app=http://127.0.0.1:8765/" in cmd
 
 
+def test_fenetre_agrandie_jamais_plein_ecran():
+    """D99 : agrandie à chaque ouverture, barre des tâches visible."""
+    cmd = lancer.commande_fenetre("chrome.exe", "http://127.0.0.1:8765/", Path("P"))
+    assert "--start-maximized" in cmd
+    assert not any(o in cmd for o in ("--start-fullscreen", "--kiosk"))
+    assert f"--user-data-dir={Path('P')}" in cmd
+
+
 class _ServeurFactice:
     """Petit serveur HTTP sur 127.0.0.1, port libre, qui répond `corps` à toute requête."""
 
@@ -77,12 +88,21 @@ class _ServeurFactice:
         self.serveur.server_close()
 
 
-def _sans_effet(monkeypatch, appels):
+def _sans_effet(monkeypatch, appels, diagnostic=None):
+    """Rien de réel : ni migration, ni serveur, ni fenêtre, ni lecture des processus.
+    `diagnostic` : ce que la reconnaissance du serveur répondrait (par défaut : le port
+    est tenu par un programme étranger)."""
     monkeypatch.setattr(lancer, "appliquer_migrations", lambda: appels.append("migrate"))
     monkeypatch.setattr(lancer, "servir", lambda a: appels.append("servir"))
     monkeypatch.setattr(lancer, "ouvrir_fenetre", lambda url: appels.append(("fenetre", url)))
     monkeypatch.setattr(lancer, "demarrer_entretien", lambda: appels.append("entretien"))
     monkeypatch.setattr(lancer, "arreter_entretien", lambda: appels.append("arret_entretien"))
+    if diagnostic is None:
+        diagnostic = _processus.Diagnostic(None, None, (99999,))
+    monkeypatch.setattr(lancer, "identifier",
+                        lambda a: appels.append("identifier") or diagnostic)
+    monkeypatch.setattr(lancer, "arreter_serveur", lambda d, delai: pytest.fail("arrêt"))
+    monkeypatch.setattr(lancer, "fermer_navigateur", lambda: pytest.fail("fermeture"))
 
 
 def test_deja_lancee_ouvre_seulement_la_fenetre(monkeypatch, settings):
@@ -110,7 +130,8 @@ def test_port_pris_par_un_autre_programme(monkeypatch, settings, corps, type_con
     assert erreur.value.returncode == lancer.CODE_PORT_PRIS
     message = str(erreur.value)
     assert f"port {serveur.port}" in message and "ORTHO_PORT" in message
-    assert appels == []  # ni fenêtre sur le mauvais programme, ni serveur, ni migration
+    # Ni fenêtre sur le mauvais programme, ni arrêt, ni serveur, ni migration.
+    assert appels == ["identifier"]
 
 
 def test_sonde_sans_mandataire(monkeypatch, settings):
@@ -141,18 +162,144 @@ def test_la_sonde_de_l_application_est_reconnue(client, monkeypatch):
     assert donnees["application"] == IDENTIFIANT_APPLICATION
 
 
-def test_handle_migre_puis_sert_sans_navigateur(monkeypatch, settings):
+def test_handle_migre_puis_sert_sans_navigateur(monkeypatch, settings, tmp_path):
     settings.ADRESSE_ECOUTE = "127.0.0.1"
+    settings.DATA_DIR = tmp_path
     appels = []
+    temoins = []
+
+    def servir(a):
+        temoins.append(_processus.lire_temoin(tmp_path))
+        appels.append(("servir", a["host"], a["port"]))
+
     monkeypatch.setattr(lancer, "deja_en_service", lambda a: False)
     monkeypatch.setattr(lancer, "appliquer_migrations", lambda: appels.append("migrate"))
-    monkeypatch.setattr(lancer, "servir", lambda a: appels.append(("servir", a["host"], a["port"])))
+    monkeypatch.setattr(lancer, "servir", servir)
     monkeypatch.setattr(lancer, "ouvrir_fenetre", lambda url: appels.append("fenetre"))
     # Aucun vrai planificateur d'entretien dans ce test (voir tests/socle/test_entretien.py).
     monkeypatch.setattr(lancer, "demarrer_entretien", lambda: appels.append("entretien"))
     monkeypatch.setattr(lancer, "arreter_entretien", lambda: appels.append("arret_entretien"))
+    # Une demande d'arrêt périmée, laissée par un ancien serveur, est effacée au démarrage.
+    _processus.chemin_demande_arret(tmp_path).parent.mkdir(parents=True)
+    _processus.chemin_demande_arret(tmp_path).write_text("ancien", encoding="utf-8")
     call_command("lancer", "--sans-navigateur", "--port", "8799")
     assert appels == ["migrate", "entretien", ("servir", "127.0.0.1", 8799), "arret_entretien"]
+    if os.name == "nt":
+        # Pendant le service : le témoin de CE processus ; après : effacé.
+        assert temoins[0] is not None and temoins[0].pid == os.getpid() and temoins[0].port == 8799
+    assert not _processus.chemin_temoin(tmp_path).exists()
+    assert not _processus.chemin_demande_arret(tmp_path).exists()
+
+
+# --- Réparation automatique (D98) ------------------------------------------------------
+
+def _serveur_bloque():
+    temoin = _processus.Temoin(pid=4242, creation=1, port=8799, jeton="j")
+    serveur = _processus.InfoProcessus(4242, "python.exe", "python manage.py lancer", 1)
+    return _processus.Diagnostic(temoin, serveur, (4242,))
+
+
+def _bloque(monkeypatch, settings, tmp_path, appels, *, resultat_arret="force",
+            diagnostic=None):
+    settings.ADRESSE_ECOUTE = "127.0.0.1"
+    settings.DATA_DIR = tmp_path
+    _sans_effet(monkeypatch, appels, diagnostic or _serveur_bloque())
+    etats = iter([True])  # le port est tenu… puis libre une fois l'ancien arrêté
+    monkeypatch.setattr(lancer, "deja_en_service", lambda a: next(etats, False))
+    monkeypatch.setattr(lancer, "repond", lambda a: appels.append("sonde") or "muet")
+    monkeypatch.setattr(lancer, "arreter_serveur",
+                        lambda d, delai: appels.append(("arret", d.serveur.pid, delai))
+                        or resultat_arret)
+    monkeypatch.setattr(lancer, "fermer_navigateur", lambda: appels.append("fermer_chrome") or 3)
+
+
+def test_application_bloquee_arretee_puis_redemarree(monkeypatch, settings, tmp_path):
+    """L'icône normale répare seule : plus de « port occupé » pour NOTRE application."""
+    appels = []
+    _bloque(monkeypatch, settings, tmp_path, appels)
+    sortie = StringIO()
+    call_command("lancer", "--port", "8799", "--delai-arret", "4", "--sans-navigateur",
+                 stdout=sortie)
+    assert appels[:5] == ["sonde", "identifier", ("arret", 4242, 4.0), "fermer_chrome", "migrate"]
+    assert "servir" in appels
+    texte = sortie.getvalue()
+    assert "ne répond plus" in texte and "de force" in texte
+
+
+def test_application_bloquee_qui_ne_s_arrete_pas(monkeypatch, settings, tmp_path):
+    appels = []
+    _bloque(monkeypatch, settings, tmp_path, appels, resultat_arret="echec")
+    with pytest.raises(CommandError) as erreur:
+        call_command("lancer", "--port", "8799")
+    assert erreur.value.returncode == lancer.CODE_ARRET_IMPOSSIBLE
+    assert "Redémarrez l'ordinateur" in str(erreur.value)
+    assert "migrate" not in appels and "servir" not in appels
+
+
+@pytest.mark.parametrize("diagnostic", [
+    None,                                            # processus illisibles : on ne touche à rien
+    _processus.Diagnostic(None, None, (99999,)),      # étranger
+])
+def test_muet_mais_pas_reconnu_reste_port_pris(monkeypatch, settings, tmp_path, diagnostic):
+    appels = []
+    _bloque(monkeypatch, settings, tmp_path, appels)
+    monkeypatch.setattr(lancer, "identifier", lambda a: appels.append("identifier") or diagnostic)
+    monkeypatch.setattr(lancer, "arreter_serveur", lambda d, delai: pytest.fail("arrêt"))
+    with pytest.raises(CommandError) as erreur:
+        call_command("lancer", "--port", "8799")
+    assert erreur.value.returncode == lancer.CODE_PORT_PRIS
+    assert appels == ["sonde", "identifier"]
+
+
+def test_notre_serveur_mais_port_tenu_par_un_autre(monkeypatch, settings, tmp_path):
+    temoin = _processus.Temoin(pid=4242, creation=1, port=8799, jeton="j")
+    serveur = _processus.InfoProcessus(4242, "python.exe", "python manage.py lancer", 1)
+    appels = []
+    _bloque(monkeypatch, settings, tmp_path, appels,
+            diagnostic=_processus.Diagnostic(temoin, serveur, (99999,)))
+    monkeypatch.setattr(lancer, "arreter_serveur", lambda d, delai: pytest.fail("arrêt"))
+    with pytest.raises(CommandError) as erreur:
+        call_command("lancer", "--port", "8799")
+    assert erreur.value.returncode == lancer.CODE_PORT_PRIS
+
+
+def test_fenetre_qui_ne_s_ouvre_pas(monkeypatch, settings):
+    settings.ADRESSE_ECOUTE = "127.0.0.1"
+    appels = []
+    _sans_effet(monkeypatch, appels)
+    monkeypatch.setattr(lancer, "ouvrir_fenetre", lambda url: False)
+    with _ServeurFactice(b'{"application": "ortho-gestion"}') as serveur:
+        with pytest.raises(CommandError) as erreur:
+            call_command("lancer", "--port", str(serveur.port))
+    assert erreur.value.returncode == lancer.CODE_FENETRE_IMPOSSIBLE
+    assert "Relancer Gestion orthophonique" in str(erreur.value)
+
+
+def test_demarrage_deja_en_cours_attendu_sans_second_serveur(monkeypatch, settings, tmp_path):
+    """Port pas encore ouvert, mais un lancement de cette application est en cours
+    (témoin vérifié) : on l'attend au lieu d'en démarrer un second sur la même base."""
+    settings.ADRESSE_ECOUTE = "127.0.0.1"
+    settings.DATA_DIR = tmp_path
+    appels = []
+    _sans_effet(monkeypatch, appels, _serveur_bloque())
+    _processus.ecrire_temoin(tmp_path, 8799, pid=4242, creation=1)
+    etats = iter([False])  # au premier regard le port est fermé, puis il s'ouvre
+    monkeypatch.setattr(lancer, "deja_en_service", lambda a: next(etats, True))
+    monkeypatch.setattr(lancer, "etat_sonde", lambda a, **k: "oui")
+    monkeypatch.setattr(lancer, "serveur_toujours_vivant", lambda d: True)
+    call_command("lancer", "--port", "8799")
+    assert appels == ["identifier", ("fenetre", "http://127.0.0.1:8799/")]
+
+
+def test_temoin_d_un_processus_disparu_ne_bloque_pas(monkeypatch, settings, tmp_path):
+    settings.ADRESSE_ECOUTE = "127.0.0.1"
+    settings.DATA_DIR = tmp_path
+    appels = []
+    _sans_effet(monkeypatch, appels, _processus.Diagnostic(None, None, ()))
+    _processus.ecrire_temoin(tmp_path, 8799, pid=4242, creation=1)
+    monkeypatch.setattr(lancer, "deja_en_service", lambda a: False)
+    call_command("lancer", "--port", "8799", "--sans-navigateur")
+    assert appels[:2] == ["identifier", "migrate"] and "servir" in appels
 
 
 def test_chrome_avant_edge(tmp_path, monkeypatch):

@@ -18,13 +18,18 @@ from django.db import transaction
 from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_GET, require_POST
 
+from apps.sauvegarde.coffre import ErreurCoffre
 from apps.socle import edition
 from apps.socle.journal import tracer
 from connecteurs.ia import AdresseIARefusee, ErreurIA, verifier_adresse
 
 from . import a_verifier, plage, registre, rendu, services
+from . import cle as cle_payant
 from .models import (
     CORRECTION_CHOIX,
     CORRECTION_COMPOSEE,
@@ -32,6 +37,7 @@ from .models import (
     CORRECTION_OUI_NON,
     STATUTS_OUVERTS,
     DemandeIA,
+    Fournisseur,
     ParametresIA,
     Proposition,
     objet_depuis,
@@ -40,6 +46,41 @@ from .models import (
 logger = logging.getLogger("ortho.assistant")
 
 NOMBRE_DEMANDES_AFFICHEES = 30
+# Réglages du modèle payant (décision D108), éditables en ligne comme les autres.
+CHAMPS_PAYANT = ("fournisseur", "modele_payant", "delai_payant_secondes",
+                 "prix_entree_million", "prix_sortie_million")
+AVERTISSEMENT_PAYANT = ("Ce que l'assistant lit (photos d'ordonnances, e-mails, notes "
+                        "dictées) est envoyé à Anthropic, hors de ce poste. Le modèle de la "
+                        "maison, lui, ne fait rien sortir.")
+COMMANDE_ESSAI_PAYANT = "manage.py assistant_essai_payant --reel"
+# Décision D132 (modèle payant pour tout) : phrase claire et permanente de l'écran Plus →
+# Assistant tant que le modèle payant est choisi.
+TRANSPARENCE_PAYANT = ("Ce que l'assistant lit (ordonnances, e-mails, relevés bancaires, "
+                       "messages vocaux, notes dictées…) est envoyé à Anthropic, hors de ce "
+                       "poste, pour être lu. L'assistant ne fait que proposer : vous vérifiez "
+                       "et validez toujours.")
+
+
+def _contexte_payant(parametres: ParametresIA) -> dict:
+    """Modèle payant en mots simples : installé ou non, clé enregistrée ou non (jamais la
+    clé, ni en entier ni en partie), total du mois."""
+    enregistree = parametres.cle_enregistree_le
+    payant = services.etat_payant(parametres)
+    mode_payant = parametres.fournisseur == Fournisseur.PAYANT
+    return {
+        "cle_enregistree_texte": (f"le {timezone.localtime(enregistree):%d/%m/%Y} à "
+                                  f"{plage.heure(enregistree)}" if enregistree else ""),
+        "fournisseur": parametres.fournisseur,
+        "mode_payant": mode_payant,
+        "mode_repli": parametres.fournisseur == Fournisseur.REPLI,
+        "payant": payant,
+        # D132 : modèle payant choisi sans clé utilisable : le champ de la clé est mis en
+        # évidence (même en mode simulé : c'est un réglage à faire).
+        "cle_a_coller": mode_payant and payant.cle != cle_payant.PRESENTE,
+        "avertissement_payant": AVERTISSEMENT_PAYANT,
+        "transparence_payant": TRANSPARENCE_PAYANT,
+        "commande_essai_payant": COMMANDE_ESSAI_PAYANT,
+    }
 
 
 def _avec_evenement(reponse: HttpResponse, evenement: str = rendu.EVENEMENT) -> HttpResponse:
@@ -70,15 +111,27 @@ def _contexte_ecran() -> dict:
         "nombre_moyenne": len(durees),
         "parametres": parametres,
         "etat": services.etat(),
-        "reglages": [rendu.rendre_reglage(parametres, c) for c in ("active", "url", "modele")],
+        "reglage_active": rendu.rendre_reglage(parametres, "active"),
+        # Adresse et modèle de l'ordinateur de la maison (inutiles au modèle payant, D132).
+        "reglages_maison": [rendu.rendre_reglage(parametres, c) for c in ("url", "modele")],
         "reglages_avances": [rendu.rendre_reglage(parametres, c) for c in
                              ("modele_images", "delai_secondes", "raisonnement", "essais_max")],
         "reglage_conservation": rendu.rendre_reglage(parametres, "conservation_jours"),
         "reglages_boite": [rendu.rendre_reglage(parametres, c)
                            for c in ("releve_active", "releve_intervalle_minutes")],
-        "reglages_plage": [rendu.rendre_reglage(parametres, c)
-                           for c in ("heure_debut", "heure_fin", "a_toute_heure")],
+        # Décision D121 : deux plages, la seconde facultative (une ligne chacune).
+        "plage_1": [rendu.rendre_reglage(parametres, c) for c in ("heure_debut", "heure_fin")],
+        "plage_2": [rendu.rendre_reglage(parametres, c)
+                    for c in ("heure_debut_2", "heure_fin_2")],
+        "reglage_toute_heure": rendu.rendre_reglage(parametres, "a_toute_heure"),
         "reglage_aides": rendu.rendre_reglage(parametres, "aides_a_la_demande"),
+        "reglage_fournisseur": rendu.rendre_reglage(parametres, "fournisseur"),
+        "reglages_payant": [rendu.rendre_reglage(parametres, c)
+                            for c in ("modele_payant", "delai_payant_secondes")],
+        "reglages_prix": [rendu.rendre_reglage(parametres, c)
+                          for c in ("prix_entree_million", "prix_sortie_million")],
+        "consommation": services.consommation_du_mois(parametres),
+        **_contexte_payant(parametres),
         "competences": [c for c in registre.toutes() if not c.hors_interrupteur],
         "demandes": demandes,
         "en_attente": DemandeIA.objects.filter(statut__in=STATUTS_OUVERTS).count(),
@@ -90,16 +143,27 @@ def _contexte_ecran() -> dict:
 def _contexte_etat(parametres: ParametresIA) -> dict:
     """État de l'assistant en mots simples (décisions D74, D76) : heures de travail,
     prochaine reprise, ordinateur qui ne répond pas, dernière relève de la boîte."""
-    dans_la_plage = plage.dans_la_plage(parametres)
+    # Décision D108 : les heures ne valent que pour l'ordinateur de la maison ; le modèle
+    # payant répond à toute heure.
+    dans_la_plage = plage.file_ouverte(parametres)
     injoignable = ""
     if dans_la_plage and parametres.injoignable_depuis is not None:
         injoignable = plage.heure(parametres.injoignable_depuis)
     releve = plage.quand(parametres.derniere_releve_le) if parametres.derniere_releve_le else ""
     if releve.startswith("à "):
         releve = "aujourd'hui " + releve
+    texte_plage = plage.texte_plage(parametres)
+    a_toute_heure = plage.toujours(parametres)
+    if parametres.fournisseur == Fournisseur.PAYANT:
+        texte_plage, a_toute_heure = "à toute heure (modèle payant)", True
+    elif parametres.fournisseur == Fournisseur.REPLI and not a_toute_heure:
+        # D121 : hors des plages de la maison, le modèle payant prend le relais s'il est prêt.
+        texte_plage = (f"{texte_plage} pour le modèle de la maison ; en dehors, le modèle "
+                       "payant prend le relais")
+        a_toute_heure = True
     return {
-        "texte_plage": plage.texte_plage(parametres),
-        "a_toute_heure": plage.toujours(parametres),
+        "texte_plage": texte_plage,
+        "a_toute_heure": a_toute_heure,
         "dans_la_plage": dans_la_plage,
         "texte_reprise": plage.texte_reprise(parametres),
         "injoignable_depuis": injoignable,
@@ -107,6 +171,7 @@ def _contexte_etat(parametres: ParametresIA) -> dict:
     }
 
 
+@never_cache
 @require_GET
 def ecran(request):
     contexte = _contexte_ecran()
@@ -122,9 +187,10 @@ def ecran(request):
 def parametre(request, champ: str):
     """Édition en ligne d'un réglage de l'assistant (même comportement que le socle :
     200 « Enregistré ✓ », 422 avec le message)."""
-    if champ not in rendu.CHAMPS_REGLAGES:
+    if champ not in rendu.CHAMPS_REGLAGES and champ not in CHAMPS_PAYANT:
         raise Http404("Réglage inconnu.")
     parametres = ParametresIA.charger()
+    ancien_fournisseur = parametres.fournisseur
     form = edition.formulaire(parametres, champ, data=request.POST)
     if not form.is_valid():
         persistant = ParametresIA.charger()
@@ -135,6 +201,10 @@ def parametre(request, champ: str):
         with transaction.atomic():
             form.save()
             tracer("modification", parametres, utilisateur=request.user, champ=champ)
+            if champ == "fournisseur" and parametres.fournisseur != ancien_fournisseur:
+                # Décision D108 : le changement de fournisseur est tracé (codes seulement).
+                tracer("ia_fournisseur", parametres, utilisateur=request.user,
+                       ancien=ancien_fournisseur, nouveau=parametres.fournisseur)
     parametres = ParametresIA.charger()
     reponse = HttpResponse(rendu.rendre_reglage(parametres, champ, etat="ok"))
     return _avec_evenement(reponse, rendu.EVENEMENT_REGLAGES)
@@ -143,10 +213,19 @@ def parametre(request, champ: str):
 @require_POST
 def tester(request):
     """Interroge la liste des modèles du serveur (délai court), puis met en file une
-    demande d'essai dont le résultat s'affiche quand il arrive."""
+    demande d'essai dont le résultat s'affiche quand il arrive.
+
+    Modèle payant (D108) : AUCUN appel, il serait payant ; le bouton dit seulement si la
+    bibliothèque et la clé sont là (l'essai réel se fait par la commande
+    `assistant_essai_payant --reel`). « Maison d'abord » : l'ordinateur de la maison est
+    testé comme avant, et l'état du modèle payant est ajouté."""
     parametres = ParametresIA.charger()
     contexte = {"modeles": [], "erreur": "", "demande": None, "parametres": parametres,
-                "modele_absent": False}
+                "modele_absent": False, **_contexte_payant(parametres)}
+    if parametres.fournisseur == Fournisseur.PAYANT:
+        tracer("ia_test_connexion", utilisateur=request.user, fournisseur="payant",
+               resultat="payant_pret" if contexte["payant"].pret else "payant_incomplet")
+        return render(request, "assistant/_test.html", contexte)
     etat = services.etat()
     if not etat.simule:
         try:
@@ -170,6 +249,76 @@ def tester(request):
     if contexte["demande"] is not None:
         contexte["demande_html"] = rendu.rendre_demande(contexte["demande"])
     return render(request, "assistant/_test.html", contexte)
+
+
+# --- Clé du modèle payant (décision D120) ------------------------------------------------------
+# La clé collée part dans le coffre de Windows ; elle n'est jamais renvoyée dans une page,
+# jamais gardée dans la session (réponse : redirection, messages sans la clé), jamais
+# journalisée. Les rapports d'erreur de Django la masquent (sensitive_*).
+
+ANCRE_CLE = "#assistant-cle"
+
+
+def _retour_cle():
+    return redirect(reverse("assistant:ecran") + ANCRE_CLE)
+
+
+@sensitive_variables("texte")
+@sensitive_post_parameters("cle")
+@never_cache
+@require_POST
+def cle_enregistrer(request):
+    texte = request.POST.get("cle", "")
+    try:
+        remplacement = cle_payant.enregistrer(texte, utilisateur=request.user)
+    except ValueError as exc:
+        messages.error(request, f"Clé non enregistrée : {exc}")
+        return _retour_cle()
+    except ErreurCoffre:
+        messages.error(request, cle_payant.MESSAGE_COFFRE_REFUSE)
+        return _retour_cle()
+    messages.success(request, ("Nouvelle clé enregistrée" if remplacement else "Clé enregistrée")
+                     + " dans le coffre de Windows. Elle ne sera plus jamais affichée.")
+    return _retour_cle()
+
+
+@never_cache
+@require_POST
+def cle_retirer(request):
+    try:
+        efface = cle_payant.retirer(utilisateur=request.user)
+    except ErreurCoffre:
+        messages.error(request, cle_payant.MESSAGE_COFFRE_MUET)
+        return _retour_cle()
+    if efface:
+        messages.success(request, "Clé retirée du coffre de Windows : le modèle payant ne "
+                                  "peut plus être utilisé avant d'en enregistrer une.")
+    else:
+        messages.info(request, "Aucune clé n'était enregistrée dans le coffre.")
+    return _retour_cle()
+
+
+@never_cache
+@require_POST
+def cle_ranger(request):
+    """Geste explicite : le fichier de clé du dossier « secrets » va dans le coffre, puis il
+    est effacé (jamais automatique)."""
+    try:
+        resultat = cle_payant.ranger_fichier(utilisateur=request.user)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return _retour_cle()
+    except ErreurCoffre:
+        messages.error(request, cle_payant.MESSAGE_COFFRE_REFUSE + " Le fichier n'a pas été "
+                                                                   "effacé.")
+        return _retour_cle()
+    if resultat == "rangee":
+        messages.success(request, "Clé rangée dans le coffre de Windows ; le fichier en clair a "
+                                  "été effacé.")
+    else:
+        messages.success(request, "Le fichier en clair a été effacé ; la clé déjà enregistrée "
+                                  "dans le coffre est gardée.")
+    return _retour_cle()
 
 
 # --- Fragments ----------------------------------------------------------------------------
@@ -385,6 +534,8 @@ def _contexte_a_verifier(request, *, message: str = "", avec_groupes: bool = Fal
         "nombre_groupes": 0,
         "nouvelles": 0,
         "depuis": depuis if depuis is not None else 0,
+        # Modèle payant seul (D108) : il attend Internet, pas le réseau de la maison.
+        "modele_payant_seul": ParametresIA.charger().fournisseur == Fournisseur.PAYANT,
     }
     if not etat.actif:
         contexte["nombre_groupes"] = a_verifier.nombre_groupes()

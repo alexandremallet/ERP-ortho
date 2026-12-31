@@ -24,4 +24,15 @@
   .journee-annuler form { margin-top: 8px; }
   .journee-secondaire form { margin: 0; }
   .choix-demi-journee { border: 0; padding: 0; margin: 0; min-width: 0; }
+  /* D136 : « Premier bilan » ou « Renouvellement », deux gros boutons côte à côte. */
+  .journee-type-bilan { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0 0 10px; }
+  .journee-type-bilan form { margin: 0; }
+  .journee-type-choix { width: 100%; min-height: 48px; box-sizing: border-box; white-space: normal; }
+  .journee-type-choix.est-choisi { background: var(--accent); color: var(--accent-texte);
+    border-color: var(--accent); font-weight: 600; }
+  .journee-ajout-type { border: 0; padding: 6px 8px; margin: 0; min-width: 0; }
+  .journee-ajout-type > legend { padding: 0; }
+  .journee-ajout-type > div { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .journee-ajout-type label:has(> input[type="radio"]) { justify-content: center; min-height: 56px;
+    font-size: 1.05rem; box-sizing: border-box; }
 </style>

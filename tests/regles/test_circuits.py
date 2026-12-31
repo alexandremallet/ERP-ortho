@@ -20,9 +20,11 @@ from regles.circuits import (
     Repartition,
     ResultatCircuit,
     ZoneALD,
+    ald_et_prescripteur_exiges,
     concordance_ald,
     determiner_circuit,
     repartir,
+    zone_ald_exigee,
 )
 from regles.tarifs import PartsActe, montant_acte, parts_acte
 
@@ -242,6 +244,43 @@ def test_acces_direct(ald_patient, declare, circuit, ald_en_rapport):
 def test_ordonnance_conforme_sans_zone_ald_refusee():
     with pytest.raises(FaitsIncoherents):
         determiner_circuit(_faits(etat=CONFORME, zone=None))
+
+
+# --- Décision D102 : en dotation globale, ALD et prescripteur ne bloquent rien -------------
+
+
+@pytest.mark.parametrize("mode, exiges", [(AM, True), (PAR_PATIENT, False), (MENSUEL, False)])
+def test_ald_et_prescripteur_exiges_seulement_pour_l_assurance_maladie(mode, exiges):
+    assert ald_et_prescripteur_exiges(mode) is exiges
+
+
+@pytest.mark.parametrize(
+    "mode, etat, exigee",
+    [
+        (AM, CONFORME, True),
+        (AM, NON_CONFORME, False),
+        (AM, ABSENTE, False),
+        (AM, ACCES_DIRECT, False),
+        (PAR_PATIENT, CONFORME, False),
+        (PAR_PATIENT, NON_CONFORME, False),
+        (PAR_PATIENT, ABSENTE, False),
+        (MENSUEL, CONFORME, False),
+        (MENSUEL, NON_CONFORME, False),
+        (MENSUEL, ABSENTE, False),
+    ],
+)
+def test_zone_ald_exigee(mode, etat, exigee):
+    assert zone_ald_exigee(mode, etat) is exigee
+
+
+@pytest.mark.parametrize("mode, circuit", [(PAR_PATIENT, Circuit.A), (MENSUEL, Circuit.B)])
+@pytest.mark.parametrize("etat", [CONFORME, NON_CONFORME, ABSENTE])
+@pytest.mark.parametrize("ald", [OUI, NON, INCONNUE])
+@pytest.mark.parametrize("vitale", [True, False])
+def test_dotation_globale_sans_zone_ald_ni_ald_connue(mode, circuit, etat, ald, vitale):
+    """Ordonnance conforme sans zone ALD, ALD patient inconnue : rien ne bloque (D102)."""
+    resultat = determiner_circuit(_faits(mode=mode, vitale=vitale, etat=etat, zone=None, ald=ald))
+    assert resultat == ResultatCircuit(circuit, None, (MOTIF_DOTATION_GLOBALE,))
 
 
 @pytest.mark.parametrize(

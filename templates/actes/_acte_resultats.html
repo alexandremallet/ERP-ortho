@@ -6,7 +6,8 @@
       <div><dt>Tarif</dt><dd>{{ acte.montant_acte|euros }}</dd></div>
       <div><dt>Part obligatoire{% if acte.porte_deplacement or page_actes == "acte" %} {% terme "part_obligatoire" %}{% endif %}</dt><dd>{{ acte.part_obligatoire|euros }}</dd></div>
       <div><dt>Ticket modérateur{% if acte.porte_deplacement or page_actes == "acte" %} {% terme "ticket_moderateur" %}{% endif %}</dt><dd>{{ acte.ticket_moderateur|euros }}</dd></div>
-      <div><dt>Déplacement{% if page_actes == "acte" %} {% terme "deplacement" %}{% endif %}</dt><dd>{% if acte.porte_deplacement %}{{ acte.type_if }} {{ acte.indemnite_forfaitaire|euros }} + IK {{ acte.indemnite_kilometrique|euros }}{% if acte.km_inconnu %} <span class="a-renseigner">(km inconnus)</span>{% endif %}{% else %}non porté{% endif %}</dd></div>
+      <div><dt>Déplacement{% if page_actes == "acte" %} {% terme "deplacement" %}{% endif %}</dt><dd>{% if acte.porte_deplacement %}{{ acte.type_if }} {{ acte.indemnite_forfaitaire|euros }} + IK {{ acte.indemnite_kilometrique|euros }}{% if acte.km_inconnu %} <span class="a-renseigner">(km inconnus)</span>{% endif %}{% else %}non porté{% if porteur and porteur.pk != acte.pk %} (facturé sur {{ porteur.patient.reference }}){% endif %}{% endif %}</dd></div>
+      <div class="montant-total"><dt>Total de l'acte{% if acte.porte_deplacement %} avec le déplacement{% endif %}</dt><dd>{{ acte.montant_avec_deplacement|euros }}</dd></div>
     </dl>
     <h3>Dû par</h3>
     <dl class="montants montants-dus">

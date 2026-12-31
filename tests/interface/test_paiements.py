@@ -122,7 +122,7 @@ def test_cheque_saisi_puis_remise(page, url):
         page.get_by_role("link", name="Saisir un chèque reçu").tap()
     page.get_by_label("Date du chèque").fill("2026-11-11")
     page.get_by_label("Montant du chèque (€)").fill("12,34")
-    page.get_by_label("Numéro du chèque").fill("0001234")
+    page.get_by_label("Numéro du chèque", exact=True).fill("0001234")
     case = page.locator("input[name=creances]").first
     case.locator("xpath=ancestor::label[1]").tap()
     expect(case).to_be_checked()
@@ -329,6 +329,10 @@ def test_assistant_propose_la_facture_d_un_libelle_approximatif(nouvelle_page, u
     page.goto(url(f"/paiements/lignes/{ligne.pk}/rapprocher/"))
     bloc = page.locator(f"#assistant-ligne-{ligne.pk}")
     expect(bloc).to_contain_text("L'assistant cherche")
+    # D123 : mise en file d'office à l'import, dite en clair sur l'écran.
+    zone = page.locator("#paiements-assistant-zone")
+    expect(zone).to_contain_text("L'assistant regarde 1 virement : sa proposition arrivera "
+                                 "dans « À vérifier »")
     with essais.reponses_simulees({ia.CODE: {"mots": tronque, "candidat": numero,
                                              "niveau": "possible"}}):
         services.traiter(demande)

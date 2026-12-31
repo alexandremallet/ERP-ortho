@@ -35,6 +35,7 @@ from connecteurs.ia import RequeteIA
 
 from .models import Contact, TypeContact
 from .normalisation import cle as normaliser
+from .normalisation import numero_national as _numero_national
 
 logger = logging.getLogger("ortho.referentiels.assistant")
 
@@ -148,13 +149,9 @@ def adresses_du_texte(texte: str) -> set[str]:
 def numero_national(valeur: str) -> str | None:
     """« 06 12 34 56 78 », « +33 6 12… », « 0033 6… » → « 0612345678 » ; None si ce n'est
     pas un numéro de téléphone français. # DÉCISION PROVISOIRE : le modèle Contact n'a
-    pas de validateur de téléphone ; ce contrôle de forme est le seul."""
-    brut = re.sub(r"[\s.\-()/]", "", valeur or "")
-    brut = brut.replace("+33(0)", "+33")
-    if re.fullmatch(r"0[1-9]\d{8}", brut):
-        return brut
-    trouve = re.fullmatch(r"(?:\+33|0033)([1-9]\d{8})", brut)
-    return "0" + trouve[1] if trouve else None
+    pas de validateur de téléphone ; ce contrôle de forme est le seul. (Même règle que
+    ``normalisation.numero_national``, partagée avec les « autres numéros », D124.)"""
+    return _numero_national(valeur)
 
 
 def telephone_dans(texte: str, national: str) -> bool:

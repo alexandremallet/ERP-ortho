@@ -217,7 +217,7 @@ def test_en_cours(connecte, horloge):
 
 
 def test_injoignable_puis_reessayer_maintenant(connecte, horloge, tache):
-    essais.allumer()
+    essais.allumer(fournisseur="maison")  # D132 : le cas de l'ordinateur de la maison
     premiere = services.demander(CODE, objet=tache)
     seconde = services.demander(CODE, objet=_tache())
 

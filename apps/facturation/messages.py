@@ -47,6 +47,27 @@ def signature(cabinet: ParametresCabinet) -> str:
 class Message:
     objet: str
     corps: str
+    # Décision D100 : « Texte personnalisé pour … » (vide : modèle par défaut).
+    personnalise: str = ""
+
+
+def _parametres_pour(code: str, *, contact=None, lieu=None) -> ParametresFacturation:
+    """Paramètres du message, personnalisés pour ce contact et cet établissement
+    (décision D100 : le texte le plus précis qui existe)."""
+    from apps.documents.personnalisation import personnaliser
+
+    return personnaliser(ParametresFacturation.charger(), (code,), contact=contact, lieu=lieu)
+
+
+def lieu_de_facture(facture):
+    """Établissement concerné par le message d'une facture : le lieu facturé (facture
+    d'établissement), sinon le lieu de vie du patient.
+    # DÉCISION PROVISOIRE (D100) : pour une facture à une famille, l'établissement dont
+    # le texte personnalisé s'applique est le lieu de vie du patient."""
+    if facture.lieu_id is not None:
+        return facture.lieu
+    patient = facture.patient if facture.patient_id is not None else None
+    return patient.lieu_de_vie if patient is not None else None
 
 
 def variables_facture(facture, cabinet: ParametresCabinet | None = None) -> dict[str, str]:
@@ -64,18 +85,26 @@ def variables_facture(facture, cabinet: ParametresCabinet | None = None) -> dict
     }
 
 
-def message_envoi_facture(facture) -> Message:
-    """Objet et corps de l'e-mail d'envoi d'une facture émise."""
+def message_envoi_facture(facture, *, contact=None, lieu=None) -> Message:
+    """Objet et corps de l'e-mail d'envoi d'une facture émise ; ``contact`` et ``lieu`` :
+    destinataire et établissement, pour le texte personnalisé (D100)."""
     if not facture.numero or not facture.reference_paiement:
         raise ValueError("Seule une facture émise s'envoie.")
-    parametres = ParametresFacturation.charger()
+    parametres = _parametres_pour("facturation.envoi_patient", contact=contact, lieu=lieu)
     variables = variables_facture(facture)
     objet = parametres.modele_objet_facture.format(**variables)
     corps = parametres.modele_corps_facture.format(**variables)
     # Garde-fou : la référence doit figurer dans l'objet et dans le corps (§7).
     if facture.reference_paiement not in objet or facture.reference_paiement not in corps:
         raise ValueError("La référence de paiement manque dans l'objet ou le corps.")
-    return Message(objet=" ".join(objet.split()), corps=corps)
+    return Message(objet=" ".join(objet.split()), corps=corps,
+                   personnalise=_mention(parametres))
+
+
+def _mention(parametres) -> str:
+    from apps.documents.personnalisation import mention
+
+    return mention(parametres)
 
 
 def periode_fr(debut: date | None, fin: date | None) -> str:
@@ -87,14 +116,14 @@ def periode_fr(debut: date | None, fin: date | None) -> str:
     return f"du {date_fr(debut)} au {date_fr(fin)}"
 
 
-def message_envoi_facture_etablissement(facture) -> Message:
+def message_envoi_facture_etablissement(facture, *, lieu=None) -> Message:
     """Objet et corps de l'e-mail d'envoi d'une facture d'établissement émise (lot 6) :
     numéro de facture, montant, échéance et moyens de paiement ; aucun intitulé d'acte ni
     donnée clinique (le détail figure sur le PDF joint). Sur une facture par patient, la
     référence « NOM Prénom – n° » est citée (§7 Référence de paiement, règle 1)."""
     if not facture.numero or not facture.reference_paiement:
         raise ValueError("Seule une facture émise s'envoie.")
-    parametres = ParametresFacturation.charger()
+    parametres = _parametres_pour("facturation.envoi_etablissement", lieu=lieu)
     variables = {
         **variables_facture(facture),
         "etablissement": facture.destinataire_nom,
@@ -106,4 +135,5 @@ def message_envoi_facture_etablissement(facture) -> Message:
     # de paiement, règle 3 : les établissements sont invités à l'indiquer).
     if facture.numero not in objet or facture.numero not in corps:
         raise ValueError("Le numéro de facture manque dans l'objet ou le corps.")
-    return Message(objet=" ".join(objet.split()), corps=corps)
+    return Message(objet=" ".join(objet.split()), corps=corps,
+                   personnalise=_mention(parametres))

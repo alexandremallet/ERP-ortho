@@ -1,0 +1,20 @@
+{% load glossaire %}{% comment %}Décision D135 : la zone ALD choisie pour l'ordonnance et la fiche du patient. Fiche
+mise à jour : une ligne d'information. Fiche qui dit le contraire : on demande avant
+d'écraser (« Oui » met la fiche à jour ; « Non » garde la fiche, la question part au médecin).
+Formulaire classique (sans script) : la page est relue avec le message.{% endcomment %}
+<div class="ald-fiche" id="ald-fiche-{{ ordonnance.pk }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+  {% if ald_fiche.a_confirmer %}
+    <div class="rappel rappel-attention" role="alert">
+      <p><strong>La fiche du patient dit « ALD : {{ ald_fiche.ald_fiche }} ».</strong> {% terme "ald" %}
+        Cette ordonnance dit « {{ ald_fiche.libelle_zone }} ». Mettre la fiche à jour ?</p>
+      <form method="post" action="{% url 'ordonnances:ald_fiche' ordonnance.pk %}" class="actions-ligne">
+        {% csrf_token %}
+        <button type="submit" name="choix" value="oui" class="bouton bouton-principal">Oui, mettre à jour</button>
+        <button type="submit" name="choix" value="non" class="bouton">Non, poser la question au médecin</button>
+      </form>
+      <p class="aide">« Oui » : la fiche de {{ ald_fiche.reference }} passe à « ALD : {{ ald_fiche.ald_ordonnance }} », plus de question au médecin. « Non » : la fiche ne change pas, et le courrier demandera au médecin si ce soin est en rapport avec l'ALD.</p>
+    </div>
+  {% elif ald_fiche.mise_a_jour %}
+    <p class="rappel" role="status">{{ ald_fiche.message }}</p>
+  {% endif %}
+</div>

@@ -41,7 +41,10 @@
   {% endif %}
 
   <section aria-labelledby="boite-messages-titre">
-    <h2 id="boite-messages-titre">Messages relevés</h2>
+    <h2 id="boite-messages-titre">{% if seulement_a_trier %}Messages à trier{% else %}Messages relevés{% endif %}</h2>
+    {% if seulement_a_trier %}
+      <p class="aide">Ni demande de bilan, ni ordonnance, ni réponse d'un notaire : ouvrez chaque message pour le classer ou l'écarter. <a class="bouton" href="{% url 'assistant:boite' %}">Voir tous les messages</a></p>
+    {% endif %}
     {% if page.object_list %}
       <ul class="boite-liste">
         {% for m in page.object_list %}
@@ -59,13 +62,13 @@
       </ul>
       {% if page.has_other_pages %}
         <nav class="boite-actions" aria-label="Pages">
-          {% if page.has_previous %}<a class="bouton" href="?page={{ page.previous_page_number }}">Plus récents</a>{% endif %}
+          {% if page.has_previous %}<a class="bouton" href="?{% if seulement_a_trier %}a_trier=1&amp;{% endif %}page={{ page.previous_page_number }}">Plus récents</a>{% endif %}
           <span>Page {{ page.number }} sur {{ page.paginator.num_pages }}</span>
-          {% if page.has_next %}<a class="bouton" href="?page={{ page.next_page_number }}">Plus anciens</a>{% endif %}
+          {% if page.has_next %}<a class="bouton" href="?{% if seulement_a_trier %}a_trier=1&amp;{% endif %}page={{ page.next_page_number }}">Plus anciens</a>{% endif %}
         </nav>
       {% endif %}
     {% else %}
-      <p class="vide">Aucun message relevé pour le moment.</p>
+      <p class="vide">{% if seulement_a_trier %}Aucun message à trier.{% else %}Aucun message relevé pour le moment.{% endif %}</p>
     {% endif %}
   </section>
 {% endblock %}

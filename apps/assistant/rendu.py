@@ -107,6 +107,9 @@ def phrase_etat(demande: DemandeIA) -> str:
         return (f"« {libelle} » : l'assistant travaille… depuis {depuis(demande.debut_le)}. "
                 f"{PATIENCE}")
     if demande.statut == StatutDemande.EN_ATTENTE:
+        attente = services.attente_payant()
+        if attente:  # modèle payant sans clé (D132) : la demande attend, rien ne part
+            return f"« {libelle} » : en attente. {attente}"
         reprise = "" if demande.essai_force else plage.texte_reprise()
         if reprise:  # hors des heures de travail (D76) : on attend, sans alerte
             return f"« {libelle} » : en attente. {reprise}."
@@ -252,16 +255,20 @@ def rendre_pastille(chemin: str = "") -> str:
 
 
 def rendre_resume(nombre_titres: int = 3) -> str:
-    """Bloc compact de la page d'accueil. Rien si rien à vérifier."""
+    """Bloc compact de la page d'accueil. Rien si rien à vérifier, sauf quand l'assistant
+    allumé attend la clé du modèle payant (décision D132) : une phrase dit alors quoi faire."""
     from . import a_verifier
 
+    courant = services.etat()
+    attente = courant.attente if courant.actif else ""
     groupes, total = a_verifier.groupes(nombre_titres, avec_propositions=False)
-    if not total:
+    if not total and not attente:
         return ""
     return mark_safe(render_to_string("assistant/_resume.html", {
         "groupes": groupes, "total": total, "reste": total - len(groupes),
-        "actif": services.actif(),
+        "actif": courant.actif, "attente": attente,
         "url": reverse("assistant:a_verifier"),
+        "url_cle": reverse("assistant:ecran") + "#assistant-cle",
     }))
 
 
@@ -321,8 +328,10 @@ def rendre_demande(demande: DemandeIA) -> str:
 
 CHAMPS_REGLAGES = ("active", "url", "modele", "modele_images", "delai_secondes",
                    "raisonnement", "essais_max", "conservation_jours", "releve_active",
-                   "releve_intervalle_minutes", "heure_debut", "heure_fin", "a_toute_heure",
-                   "aides_a_la_demande")
+                   "releve_intervalle_minutes", "heure_debut", "heure_fin", "heure_debut_2",
+                   "heure_fin_2", "a_toute_heure", "aides_a_la_demande")
+# Seconde plage facultative (D121) : le choix vide se lit « aucune ».
+CHAMPS_FACULTATIFS = {"heure_debut_2": "aucune", "heure_fin_2": "aucune"}
 IMPORTANTS_REGLAGES = ("url", "modele")
 AIDES_REGLAGES = {
     "url": "Exemple : http://192.168.1.134:1234 — l'adresse de l'ordinateur de la maison où "
@@ -336,6 +345,8 @@ AIDES_REGLAGES = {
                      "qu'aucune boîte réelle n'est branchée, il lit la boîte d'essai.",
     "releve_intervalle_minutes": "120 minutes = toutes les 2 heures (15 au moins), tant que le "
                                  "logiciel est ouvert.",
+    # Heures (D121) : une phrase commune sous les deux lignes suffit.
+    "heure_debut": "", "heure_fin": "", "heure_debut_2": "", "heure_fin_2": "",
 }
 
 
@@ -344,6 +355,10 @@ def rendre_reglage(parametres: ParametresIA, champ: str, *, form=None, etat: str
     """Un réglage éditable en ligne, avec l'habillage de l'édition en ligne du socle,
     enregistré par la vue `assistant:parametre`."""
     form = form or edition.formulaire(parametres, champ)
+    if champ in CHAMPS_FACULTATIFS:
+        champ_form = form.fields[champ]
+        champ_form.choices = [("", CHAMPS_FACULTATIFS[champ])] + [
+            c for c in champ_form.choices if c[0] not in ("", None)]
     lie = form[champ]
     id_bloc_champ = f"champ-assistant-parametresia-{parametres.pk}-{champ}"
     erreurs = list(erreurs) + list(lie.errors)

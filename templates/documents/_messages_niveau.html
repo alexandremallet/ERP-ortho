@@ -1,0 +1,56 @@
+{# Décision D100 : pour qui est ce texte ? Modèle par défaut, un établissement ou un contact. #}
+<section class="messages-niveau" aria-labelledby="niveau-titre">
+  <h2 id="niveau-titre">Pour qui est ce texte ?</h2>
+  <div class="niveau-choix">
+    <a class="bouton{% if not cible %} bouton-principal{% endif %}" href="{% url 'documents:message' m.code %}"{% if not cible %} aria-current="true"{% endif %}>Modèle par défaut</a>
+    <details class="niveau-recherche"{% if cible.type == "lieu" %} data-niveau-actif{% endif %}>
+      <summary class="bouton{% if cible.type == 'lieu' %} bouton-principal{% endif %}">Pour un établissement…</summary>
+      <div class="niveau-panneau">
+        <label class="libelle" for="niveau-q-lieu">Tapez le début du nom de l'établissement</label>
+        <input type="search" id="niveau-q-lieu" name="q" autocomplete="off" placeholder="Par exemple : Tilleuls"
+               hx-get="{% url 'documents:message_chercher' m.code %}" hx-vals='{"type": "lieu"}'
+               hx-trigger="input changed delay:250ms, focus once" hx-target="#niveau-resultats-lieu"
+               hx-swap="innerHTML" hx-sync="this:replace">
+        <div id="niveau-resultats-lieu" class="niveau-resultats" aria-live="polite"></div>
+      </div>
+    </details>
+    <details class="niveau-recherche"{% if cible.type == "contact" %} data-niveau-actif{% endif %}>
+      <summary class="bouton{% if cible.type == 'contact' %} bouton-principal{% endif %}">Pour un contact…</summary>
+      <div class="niveau-panneau">
+        <label class="libelle" for="niveau-q-contact">Tapez le début du nom du contact (médecin, famille, secrétariat…)</label>
+        <input type="search" id="niveau-q-contact" name="q" autocomplete="off" placeholder="Par exemple : Martin"
+               hx-get="{% url 'documents:message_chercher' m.code %}" hx-vals='{"type": "contact"}'
+               hx-trigger="input changed delay:250ms, focus once" hx-target="#niveau-resultats-contact"
+               hx-swap="innerHTML" hx-sync="this:replace">
+        <div id="niveau-resultats-contact" class="niveau-resultats" aria-live="polite"></div>
+      </div>
+    </details>
+  </div>
+  {% if cible %}
+    <p class="niveau-actuel" role="status">
+      <strong>Texte personnalisé pour {{ cible.libelle }}</strong>{% if cible.archive %} (fiche archivée){% endif %}.
+      Seuls les textes que vous changez ici lui sont propres ; les autres suivent le modèle
+      par défaut, même s'il change plus tard.{% if cible.type == "contact" %} À l'envoi, un
+      texte que ce contact n'a pas personnalisé suit celui de l'établissement concerné, s'il
+      en a un.{% endif %}
+    </p>
+  {% else %}
+    <p class="aide">Le modèle par défaut sert à tout le monde. Vous pouvez aussi écrire un texte
+      propre à un établissement ou à un contact : à l'envoi, le texte le plus précis l'emporte
+      (contact, puis établissement, puis modèle par défaut).</p>
+  {% endif %}
+  {% if personnalisees %}
+    <details class="niveau-existants">
+      <summary>Déjà personnalisés : {{ personnalisees|length }} établissement{{ personnalisees|length|pluralize }} ou contact{{ personnalisees|length|pluralize }}</summary>
+      <ul>
+        {% for x in personnalisees %}
+          <li><a class="niveau-resultat" href="{% url 'documents:message' m.code %}?pour={{ x.cible.cle }}"{% if x.cible == cible %} aria-current="true"{% endif %}>
+            {{ x.cible.nom }}
+            <span class="aide">— {% if x.cible.type == "lieu" %}établissement{% else %}contact{% endif %},
+              {{ x.codes|length }} message{{ x.codes|length|pluralize }} personnalisé{{ x.codes|length|pluralize }}{% if m.code in x.codes %}, dont celui-ci{% endif %}{% if x.cible.archive %}, fiche archivée{% endif %}</span>
+          </a></li>
+        {% endfor %}
+      </ul>
+    </details>
+  {% endif %}
+</section>

@@ -232,12 +232,27 @@ try {
         Simule "retirer l'ancienne version gardée de côté (le code seulement, jamais les données)"
         if (-not $SansLancement) { Simule 'relancer le logiciel' }
     } else {
+        $installeLe = Valeur $ch.Installation 'installe_le'
+        $raccourcis = [bool](Valeur $ch.Installation 'raccourcis')
         if (-not $SansRaccourcis -and (Test-Path -LiteralPath $ch.RaccourciDemarrage)) {
             $r = Executer $ch.PythonEnv @($ch.Manage, 'installer_demarrage', '--dossier-demarrage', $ch.Demarrage) 'Lancement automatique'
             if ($r.Code -ne 0) { Attention "le lancement automatique n'a pas pu être rafraîchi ; l'ancien reste en place." }
+        } elseif (-not $SansRaccourcis -and $raccourcis) {
+            # Ouverture automatique retirée à la main : on la laisse retirée, mais les
+            # scripts des icônes du bureau sont rafraîchis.
+            $r = Executer $ch.PythonEnv @($ch.Manage, 'installer_demarrage', '--scripts-seulement') 'Scripts des icônes'
+            if ($r.Code -ne 0) { Attention "les scripts des icônes n'ont pas pu être rafraîchis ; les anciens restent en place." }
         }
-        $installeLe = Valeur $ch.Installation 'installe_le'
-        $raccourcis = [bool](Valeur $ch.Installation 'raccourcis')
+        if (-not $SansRaccourcis -and $raccourcis -and (Test-Path -LiteralPath $ch.Bureau -PathType Container)) {
+            # Icône « Relancer » (D98), ajoutée aussi aux installations qui ne l'avaient pas.
+            try {
+                if (Poser-IconeRelance $ch) { Reussi ("Icône « Relancer " + $script:NomLogiciel + " » en place sur le bureau.") }
+            } catch {
+                $script:MessageEchec = $null
+                Noter ([string]$_)
+                Attention "l'icône « Relancer » n'a pas pu être posée (sans gravité pour la mise à jour)."
+            }
+        }
         Ecrire-Installation $ch $version $script:PythonBase $raccourcis $installeLe
         # La mise à jour est acquise : on ne reviendra plus en arrière.
         $etat.CodeDeplace = $false

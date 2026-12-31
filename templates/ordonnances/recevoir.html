@@ -14,7 +14,8 @@
       <div class="grille-champs">
         <div class="champ">
           <label class="libelle" for="{{ form.prescripteur.id_for_label }}">{{ form.prescripteur.label }}</label>
-          {{ form.prescripteur }}
+          {% load ajout_rapide %}{# « + » : médecin créé puis choisi, sans perdre la saisie (D101). #}
+          <div class="avec-ajout-rapide">{{ form.prescripteur }}{% ajout_rapide "medecin" mode="select" cible="#"|add:form.prescripteur.id_for_label libelle="Ajouter un médecin prescripteur" %}</div>
         </div>
         <div class="champ">
           <label class="libelle" for="{{ form.date_ordonnance.id_for_label }}">{{ form.date_ordonnance.label }}</label>

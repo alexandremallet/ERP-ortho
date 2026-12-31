@@ -1,0 +1,4 @@
+{% comment %}Bouton « + » de la fenêtre d'ajout rapide (décision D101) ; voir la balise
+   {% ajout_rapide %} (apps/referentiels/templatetags/ajout_rapide.py) et
+   static/js/ajout_rapide.js.{% endcomment %}<button type="button" class="bouton bouton-ajout-rapide" data-ajout-rapide="{{ url }}" aria-haspopup="dialog"
+        aria-label="{{ libelle }}" title="{{ libelle }}"{% for nom, valeur in attributs %} data-{{ nom }}="{{ valeur }}"{% endfor %}><span aria-hidden="true">+</span></button>

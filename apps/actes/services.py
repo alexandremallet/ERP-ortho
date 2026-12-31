@@ -3,6 +3,7 @@
 Ce module ne contient aucune règle : il lit les faits en base, appelle ``regles/`` et
 stocke les résultats. Point d'entrée des écrans : ``enregistrer_acte``.
 """
+import dataclasses
 from datetime import date
 from decimal import Decimal
 
@@ -11,7 +12,7 @@ from django.db import transaction
 from django.db.models import Max
 
 from apps.referentiels.forms import entites_a_choisir
-from apps.referentiels.models import Lieu
+from apps.referentiels.models import Lieu, TypeLieu
 from apps.socle.horloge import maintenant
 from regles import circuits as regles_circuits
 from regles import deplacement as regles_deplacement
@@ -204,6 +205,76 @@ def _appliquer(acte: Acte, valeurs: dict) -> None:
     acte.save(update_fields=[*CHAMPS_CALCULES, "calcule_le", "modifie_le"])
 
 
+def _choisir_porteur(visite: Visite, actes: list[Acte], en_attente
+                     ) -> regles_deplacement.ChoixPorteur:
+    """Faits de la visite pour ``regles.deplacement.choisir_acte_porteur`` et choix.
+
+    ``en_attente`` : fonction acte → bool (circuit E), ou None pour le choix « prévu »,
+    sans tenir compte de l'attente. Un acte figé qui porte déjà le déplacement le garde.
+    # DÉCISION PROVISOIRE : avec un porteur figé, la mention « à domicile » n'est à
+    # demander que si ce porteur ne l'a pas.
+    Décision D90 : en dotation globale, la mention n'est jamais demandée. Décisions D115 et
+    D126 : dans un lieu de type domicile, elle est demandée pour chaque acte réalisé non
+    figé dont l'ordonnance ne la porte pas, même quand un acte figé porte déjà le
+    déplacement.
+    """
+    lieu = visite.lieu
+    dotation = regles_circuits.est_dotation_globale(
+        regles_circuits.ModeFacturationLieu(lieu.mode_facturation))
+    domicile = lieu.type == TypeLieu.DOMICILE
+    figes_porteurs = [a for a in actes if a.est_fige and a.porte_deplacement]
+    if figes_porteurs:
+        candidats = figes_porteurs[:1]
+        realise = {a.pk: True for a in candidats}
+        attente = {a.pk: False for a in candidats}
+        choisi = {a.pk: False for a in candidats}
+    else:
+        candidats = actes
+        realise = {a.pk: a.est_realise and not a.est_fige for a in actes}
+        attente = {a.pk: bool(en_attente and en_attente(a)) for a in actes}
+        choisi = {a.pk: bool(a.deplacement_choisi) for a in actes}
+    faits = [
+        regles_deplacement.ActeDeVisite(
+            identifiant=a.pk,
+            realise=realise[a.pk],
+            mention_a_domicile=a.mention_a_domicile,
+            ordre=a.ordre_saisie if a.ordre_saisie is not None else 0,
+            en_attente=attente[a.pk],
+            choisi=choisi[a.pk],
+        )
+        for a in candidats
+    ]
+    choix = regles_deplacement.choisir_acte_porteur(
+        faits, dotation_globale=dotation, domicile=domicile)
+    if figes_porteurs and domicile and not dotation:
+        # D126 : le porteur figé garde le déplacement ; les autres actes réalisés non
+        # figés sans la mention l'attendent quand même.
+        autres = regles_deplacement.mentions_exigees_a_domicile(
+            regles_deplacement.ActeDeVisite(
+                identifiant=a.pk, realise=True, mention_a_domicile=a.mention_a_domicile,
+                ordre=a.ordre_saisie if a.ordre_saisie is not None else 0)
+            for a in actes if a.est_realise and not a.est_fige)
+        if autres:
+            choix = dataclasses.replace(
+                choix, mention_a_demander=True,
+                autres_mentions_a_demander=tuple(dict.fromkeys(
+                    (*choix.autres_mentions_a_demander, *autres))),
+                porteur_a_la_mention=(choix.porteur_a_la_mention
+                                      or not choix.mention_a_demander))
+    return choix
+
+
+def actes_mention_a_demander(visite: Visite) -> frozenset[int]:
+    """Actes de la visite pour lesquels la mention « à domicile » est demandée au médecin
+    (§7 contrôle des ordonnances, règle 4) : le porteur prévu du déplacement (D90) et, à
+    domicile, chaque acte réalisé dont l'ordonnance ne porte pas la mention, même si une
+    autre ordonnance de la visite l'a (D115, D126). Même choix que ``recalculer_visite``
+    (porteur « prévu », sans tenir compte de l'attente). Calcul seul : rien n'est écrit."""
+    visite = Visite.objects.select_related("lieu").get(pk=visite.pk)
+    actes = list(Acte.objects.filter(visite=visite).order_by("ordre_saisie", "pk"))
+    return frozenset(_choisir_porteur(visite, actes, None).mention_demandee_pour)
+
+
 def recalculer_visite(visite: Visite) -> tuple[str, ...]:
     """Recalcule tous les actes non figés d'une visite, dans une transaction.
 
@@ -222,6 +293,9 @@ def recalculer_visite(visite: Visite) -> tuple[str, ...]:
     Décision D90 (remplace D10 dans ce cas) : si aucune ordonnance de la visite ne porte
     « à domicile » hors dotation globale, l'acte dont on demande la mention porte le
     déplacement même en attente ; il le facturera au retour de son ordonnance.
+    Décision D126 : à domicile, chaque acte dont l'ordonnance n'a pas la mention attend,
+    même si une autre ordonnance de la visite l'a ; le déplacement va alors à un acte qui
+    n'attend pas (D10), de préférence avec la mention.
     """
     signalements: list[str] = []
     with transaction.atomic():
@@ -245,43 +319,11 @@ def recalculer_visite(visite: Visite) -> tuple[str, ...]:
 
         # 2. Porteur du déplacement (§7 Déplacement, règles 1 et 2) : un acte figé qui le
         # porte déjà le garde ; sinon le choix se fait parmi les actes réalisés non figés.
-        # DÉCISION PROVISOIRE : avec un porteur figé, la mention « à domicile » n'est à
-        # demander que si ce porteur ne l'a pas.
-        figes_porteurs = [a for a in actes if a.est_fige and a.porte_deplacement]
-        if figes_porteurs:
-            candidats = figes_porteurs[:1]
-            realise = {a.pk: True for a in candidats}
-            attente = {a.pk: False for a in candidats}
-            choisi = {a.pk: False for a in candidats}
-        else:
-            candidats = actes
-            realise = {a.pk: a.est_realise and not a.est_fige for a in actes}
-            attente = {a.pk: en_attente(a) for a in actes}
-            choisi = {a.pk: bool(a.deplacement_choisi) for a in actes}
-        def faits_porteur(sans_attente: bool):
-            return [
-                regles_deplacement.ActeDeVisite(
-                    identifiant=a.pk,
-                    realise=realise[a.pk],
-                    mention_a_domicile=a.mention_a_domicile,
-                    ordre=a.ordre_saisie if a.ordre_saisie is not None else 0,
-                    en_attente=False if sans_attente else attente[a.pk],
-                    choisi=choisi[a.pk],
-                )
-                for a in candidats
-            ]
-
-        # Décision D90 : en dotation globale, la mention « à domicile » n'est jamais
-        # demandée.
-        dotation_globale = regles_circuits.est_dotation_globale(
-            regles_circuits.ModeFacturationLieu(visite.lieu.mode_facturation))
-        choix = regles_deplacement.choisir_acte_porteur(
-            faits_porteur(sans_attente=False), dotation_globale=dotation_globale)
+        choix = _choisir_porteur(visite, actes, en_attente)
         # Porteur « prévu » : le même choix sans tenir compte de l'attente (règle 4 des
         # ordonnances, voir ``Visite.acte_porteur_prevu``). Avec D90, il est le porteur
         # lui-même quand aucune ordonnance de la visite n'a la mention.
-        prevu = regles_deplacement.choisir_acte_porteur(
-            faits_porteur(sans_attente=True), dotation_globale=dotation_globale)
+        prevu = _choisir_porteur(visite, actes, None)
 
         # 3. Montants.
         for acte in actes:

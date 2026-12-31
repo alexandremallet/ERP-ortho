@@ -166,7 +166,7 @@ def test_capture_de_l_ecran(nouvelle_page, url, competence, theme):
 
     _preparer(competence)
     # Une demande en attente du réseau : bandeau « injoignable » et « Réessayer maintenant ».
-    essais.allumer()
+    essais.allumer(fournisseur="maison")  # D132 : cas de l'ordinateur de la maison
     demande = services.demander(CODE, objet=Tache.objects.create(
         type=Tache.Type.LIBRE, libelle="Tâche fictive"), entree={"valeurs": []})
 
@@ -191,3 +191,134 @@ def test_capture_de_l_ecran(nouvelle_page, url, competence, theme):
         bandeau.get_by_role("button", name="Réessayer maintenant").tap()
     expect(page.locator(".a-verifier-bandeau")).to_have_count(0)
     expect(page.locator("#a-verifier-etat")).to_contain_text("Nouvel essai demandé pour 1 demande.")
+
+
+# --- Décisions D110 et D112 du 22/11/2026 : l'accueil -------------------------------------------
+
+
+def _deux_a_trier_et_un_probleme():
+    """Deux e-mails fictifs à trier et un problème enregistré, seuls de leur sorte."""
+    from datetime import timedelta
+
+    from apps.assistant.models import EtatMessage, MessageRecu
+    from apps.socle import horloge, journaux
+    from apps.socle.models import Incident
+
+    maintenant = horloge.maintenant()
+    MessageRecu.objects.filter(etat=EtatMessage.A_TRIER).update(vu_le=maintenant)
+    Incident.objects.filter(vu=False).update(vu=True, vu_le=maintenant)
+    messages = [MessageRecu.objects.create(
+        identifiant=f"<interface-a-trier-{i}@exemple.invalid>", expediteur_nom=nom,
+        expediteur_adresse=adresse, objet=objet, texte=texte, etat=EtatMessage.A_TRIER,
+        recu_le=maintenant - timedelta(hours=i + 1))
+        for i, (nom, adresse, objet, texte) in enumerate([
+            ("Lettre d'information fictive", "info@exemple.invalid",
+             "Les nouveautés du mois de novembre",
+             "Bonjour, découvrez ce mois-ci nos nouveaux ateliers fictifs, nos horaires "
+             "d'hiver et le programme des conférences. Inscription gratuite."),
+            ("Mairie fictive", "mairie@exemple.invalid", "Travaux rue des Exemples",
+             "Madame, Monsieur,\nla rue des Exemples sera fermée à la circulation du 1er au "
+             "5 décembre pour des travaux de voirie.")])]
+    try:
+        raise RuntimeError("panne fictive")
+    except RuntimeError as erreur:
+        journaux.noter_incident(journaux.ORIGINE_ENTRETIEN, erreur, chemin="essai")
+    return messages
+
+
+@pytest.mark.parametrize("largeur, hauteur", [(1440, 960), (960, 1440)])
+def test_accueil_messages_a_trier_et_probleme_a_voir(nouvelle_page, url, largeur, hauteur):
+    messages = _deux_a_trier_et_un_probleme()
+    page = nouvelle_page(viewport={"width": largeur, "height": hauteur})
+    page.goto(url("/"))
+    lignes = page.locator("a.message-a-trier")
+    expect(lignes).to_have_count(2)
+    expect(page.locator(".messages-a-trier-titre")).to_have_text("2 messages à trier")
+    expect(lignes.first).to_contain_text("Lettre d'information fictive")
+    expect(lignes.first).to_contain_text("Les nouveautés du mois de novembre")
+    expect(lignes.nth(1)).to_contain_text("Mairie fictive")
+    for ligne in (lignes.first, lignes.nth(1)):
+        boite_ligne = ligne.bounding_box()
+        assert boite_ligne["height"] >= 44 and boite_ligne["width"] >= 44
+    # L'aperçu tient sur une ligne (coupé par des points de suspension).
+    apercu = lignes.first.locator(".message-a-trier-apercu")
+    assert apercu.evaluate("e => e.scrollHeight <= e.clientHeight + 2")
+    probleme = page.locator(".avertissement a", has_text="1 problème à voir")
+    expect(probleme).to_have_attribute("href", "/journal/#incidents")
+    assert probleme.bounding_box()["height"] >= 44
+
+    from .tactile import defilement_horizontal
+
+    assert defilement_horizontal(page) == 0
+    SORTIES_2211 = SORTIES / "retours-2211"
+    SORTIES_2211.mkdir(parents=True, exist_ok=True)
+    nom = "paysage" if largeur > hauteur else "portrait"
+    page.locator("#demandes-recues").screenshot(
+        path=str(SORTIES_2211 / f"accueil-a-trier-sombre-{nom}.png"))
+    page.screenshot(path=str(SORTIES_2211 / f"accueil-sombre-{nom}.png"), full_page=True)
+
+    # Un toucher ouvre le message ; « C'est fait » l'écarte de l'accueil.
+    with page.expect_navigation():
+        lignes.first.tap()
+    expect(page).to_have_url(url(f"/assistant/boite/messages/{messages[0].pk}/"))
+    expect(page.get_by_text("Message à trier :")).to_be_visible()
+    with page.expect_navigation():
+        page.get_by_role("button", name="C'est fait : retirer de l'accueil").tap()
+    page.goto(url("/"))
+    expect(page.locator("a.message-a-trier")).to_have_count(1)
+    expect(page.locator(".messages-a-trier-titre")).to_have_text("1 message à trier")
+
+    # « Vu » sur l'écran Journal : le signalement disparaît.
+    with page.expect_navigation():
+        probleme.tap()
+    with page.expect_navigation():
+        page.get_by_role("button", name="Tout marquer « Vu »").tap()
+    page.goto(url("/"))
+    expect(page.locator(".avertissement", has_text="problème à voir")).to_have_count(0)
+
+
+# --- Décisions D120 et D121 du 22/11/2026 : clé du modèle payant, deux plages ----------------
+
+
+def test_cle_du_modele_payant_et_deux_plages(nouvelle_page, url, monkeypatch):
+    """La clé (FICTIVE) se colle dans un champ masqué, sans micro, part dans un coffre EN
+    MÉMOIRE et n'est plus jamais affichée ; les deux plages se lisent sur deux lignes.
+    Capture de l'écran en thème sombre, 1440 × 960."""
+    from apps.assistant import cle as cle_payant
+    from apps.sauvegarde.coffre import CoffreMemoire
+
+    coffre = CoffreMemoire()
+    monkeypatch.setattr(cle_payant, "_coffre", lambda: coffre)
+    cle_fictive = "sk-ant-cle-fictive-interface-0123456789abcdef"
+    page = nouvelle_page(viewport={"width": 1440, "height": 960})
+    page.goto(url("/assistant/"))
+    zone = page.locator("#assistant-cle")
+    expect(zone.locator("#assistant-cle-etat")).to_have_text("Aucune clé.")
+    champ = page.locator("#assistant-cle-saisie")
+    expect(champ).to_have_attribute("type", "password")
+    expect(champ).to_have_attribute("autocomplete", "off")
+    expect(zone.locator(".dictee-micro")).to_have_count(0)  # aucun micro sur la clé
+    plages = page.locator("#assistant-plage")
+    expect(plages.locator("#assistant-plage-1 select")).to_have_count(2)
+    expect(plages.locator("#assistant-plage-2 select")).to_have_count(2)
+    # D132 : modèle payant par défaut ; les heures (de la maison) restent réglables.
+    expect(page.locator("#assistant-etat-plage")).to_contain_text(
+        "à toute heure (modèle payant)")
+    dossier = SORTIES / "retours-2211"
+    dossier.mkdir(parents=True, exist_ok=True)
+    zone.evaluate("e => e.scrollIntoView({block: 'center'})")
+    page.screenshot(path=str(dossier / "assistant-cle-a-saisir-sombre.png"), full_page=False)
+    champ.fill(cle_fictive)
+    with page.expect_navigation():
+        zone.get_by_role("button", name="Enregistrer la clé").tap()
+    expect(page.locator("#assistant-cle-etat")).to_contain_text("Clé enregistrée le ")
+    assert coffre.lire(cle_payant.NOM_COFFRE) == cle_fictive
+    assert cle_fictive not in page.content() and cle_fictive[-8:] not in page.content()
+    expect(page.locator("#assistant-cle summary", has_text="Remplacer")).to_be_visible()
+    expect(page.locator("#assistant-cle summary", has_text="Retirer la clé")).to_be_visible()
+    _controles_tactiles(page)
+    page.locator("#assistant-cle").evaluate("e => e.scrollIntoView({block: 'center'})")
+    page.screenshot(path=str(dossier / "assistant-cle-sombre.png"), full_page=False)
+    page.locator("#assistant-plage").evaluate("e => e.scrollIntoView({block: 'center'})")
+    page.screenshot(path=str(dossier / "assistant-plages-sombre.png"), full_page=False)
+    page.screenshot(path=str(dossier / "assistant-ecran-sombre.png"), full_page=True)

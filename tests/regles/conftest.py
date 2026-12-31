@@ -164,9 +164,10 @@ def modele_courrier() -> ModeleCourrier:
             "À la demande de {etablissement}, je dois réaliser les bilans orthophoniques "
             "ci-dessous."
         ),
+        # Décision D114 : bilan pas encore fait, « une ordonnance de régularisation » aussi.
         phrase_nouvelle_ordonnance=(
             "Pour qu'ils puissent être pris en charge, pourriez-vous établir pour chaque "
-            "patient concerné une nouvelle ordonnance ?"
+            "patient concerné une ordonnance de régularisation ?"
         ),
         gabarit_identite="{patient}, né(e) le {date_naissance}",
         gabarit_identite_sans_naissance="{patient}",

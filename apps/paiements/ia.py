@@ -7,8 +7,11 @@ expliquer ». Le logiciel prépare lui-même une COURTE liste de factures plausi
 payeur, paiement partiel) ; l'assistant lit le libellé et choisit parmi elles, ou
 « aucune ». L'utilisatrice valide : rien n'est rapproché sans son geste.
 
-- Mise en file : à l'import d'un relevé (``demander_pour_releve``, jamais bloquant) et
-  par le bouton « Demander à l'assistant » d'une ligne. Les candidats sont figés dans
+- Mise en file : d'office à l'import d'un relevé (``demander_pour_releve``, jamais
+  bloquant, sans bouton : décision D123 du 22/11/2026, « oui tant que tu proposes ») et
+  par le bouton « Demander à l'assistant » d'une ligne, qui reste pour relancer. Une
+  ligne n'est mise d'office qu'une fois : un second passage ne crée pas de seconde
+  demande, même si la première est terminée. Les candidats sont figés dans
   ``DemandeIA.entree`` (base locale) au moment de la demande ; ``preparer`` écarte ceux
   qui ont changé depuis (facture réglée entre-temps).
 - ``interpreter`` écarte un choix hors liste, une citation absente du libellé, ou une
@@ -217,11 +220,21 @@ def demander_explication(ligne: LigneReleve, utilisateur=None, faits=None
     return demande, "" if demande is not None else MESSAGE_ETEINT
 
 
+def deja_demandees(ligne_ids) -> set[int]:
+    """Lignes pour lesquelles l'assistant a déjà reçu une demande, quel qu'en soit le sort
+    (en file, terminée, en échec, annulée) : la mise en file d'office ne les reprend pas."""
+    return set(DemandeIA.objects.filter(competence=CODE, objet_type=OBJET_TYPE,
+                                        objet_id__in=list(ligne_ids))
+               .values_list("objet_id", flat=True))
+
+
 def demander_pour_releve(releve, utilisateur=None) -> int:
-    """À l'import d'un relevé : une demande pour chaque nouvelle ligne d'encaissement
-    restée sans proposition des règles et qui a au moins un candidat. Rend le nombre de
-    demandes mises en file. Ne lève jamais : une erreur est notée (identifiants seulement)
-    et l'import reste acquis."""
+    """À l'import d'un relevé, d'office (décision D123) : une demande pour chaque nouvelle
+    ligne d'encaissement restée sans proposition des règles et qui a au moins un candidat.
+    Idempotent : une ligne qui a déjà eu une demande n'en reçoit pas d'autre (le bouton
+    de la ligne reste pour relancer). Sans effet si l'assistant est éteint. Rend le nombre
+    de demandes mises en file. Ne lève jamais : une erreur est notée (identifiants
+    seulement) et l'import reste acquis."""
     from . import rapprochement
 
     try:
@@ -230,6 +243,8 @@ def demander_pour_releve(releve, utilisateur=None) -> int:
         faits = rapprochement._faits()
         lignes = list(LigneReleve.objects.filter(releve=releve, statut=StatutLigne.A_RAPPROCHER,
                                                  montant__gt=0).order_by("date", "pk"))
+        deja = deja_demandees(l.pk for l in lignes)
+        lignes = [l for l in lignes if l.pk not in deja]
     except Exception as exc:
         logger.warning("assistant releve=%s mise en file impossible (%s)",
                        getattr(releve, "pk", None), type(exc).__name__)
@@ -520,15 +535,38 @@ def rendre_ligne(ligne: LigneReleve, request=None, *, message: str = "", suite: 
                                       request=request))
 
 
+def nombre_en_cours(ligne_ids) -> int:
+    """Nombre de virements (lignes) que l'assistant regarde en ce moment."""
+    return (DemandeIA.objects.filter(competence=CODE, objet_type=OBJET_TYPE,
+                                     objet_id__in=list(ligne_ids), statut__in=STATUTS_OUVERTS)
+            .values("objet_id").distinct().count())
+
+
+def texte_regarde(nombre: int) -> str:
+    """« L'assistant regarde 3 virements : ses propositions arriveront dans « À vérifier ». »
+    (décision D123) ; vide si rien n'est en cours."""
+    if nombre <= 0:
+        return ""
+    if nombre == 1:
+        return "L'assistant regarde 1 virement : sa proposition arrivera dans"
+    return f"L'assistant regarde {nombre} virements : ses propositions arriveront dans"
+
+
 def rendre_zone(ligne_ids, request=None, *, avec_lignes: bool = False, suite: str = "") -> str:
     """Zone unique de la page qui écoute « assistant-change » (et interroge toutes les
-    4 s tant qu'une demande de ces lignes est en cours). Avec ``avec_lignes`` : suivie du
-    fragment de chaque ligne, remplacé hors bande."""
+    4 s tant qu'une demande de ces lignes est en cours). Elle dit en clair combien de
+    virements l'assistant regarde (D123). Avec ``avec_lignes`` : suivie du fragment de
+    chaque ligne, remplacé hors bande."""
     if not assistant.actif():
         return ""
+    from apps.assistant import plage
+
     ids = [int(i) for i in ligne_ids][:200]
+    nombre = nombre_en_cours(ids) if ids else 0
     html = render_to_string("paiements/_assistant_zone.html", {
-        "ids": ",".join(str(i) for i in ids), "en_cours": en_cours(ids) if ids else False,
+        "ids": ",".join(str(i) for i in ids), "en_cours": bool(nombre),
+        "texte_regarde": texte_regarde(nombre),
+        "reprise": plage.texte_reprise() if nombre else "",
     }, request=request)
     if avec_lignes and ids:
         propositions = _propositions_ouvertes(ids)

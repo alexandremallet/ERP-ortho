@@ -15,6 +15,7 @@ Aucune vue de suppression. Journaux techniques : identifiants seulement.
 import hashlib
 import logging
 
+from django import forms
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import ValidationError
@@ -23,6 +24,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import NoReverseMatch, reverse
 from django.utils.http import content_disposition_header
+from django.utils.safestring import mark_safe
 from django.utils.module_loading import import_string
 from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_GET, require_POST
@@ -220,7 +222,38 @@ def contexte_rubrique(bilan: Bilan, rubrique: sch.Rubrique, *, valeur=None, etat
                        for c in rubrique.codes_choix if c in retenus] if rubrique.precisions
         else [],
     })
+    contexte.update(_contexte_diagnostic(bilan, rubrique))
     return contexte
+
+
+# Décision D134 : ce que l'écran demande sous les boutons du diagnostic, tant que le compte
+# rendu ne peut pas être finalisé (donc pas envoyé). La saisie reste libre.
+ALERTE_TROUBLE = ("À cocher : « Dysphagie » ou « Presbyphagie ». Sans ce choix, le compte "
+                  "rendu ne peut être ni finalisé ni envoyé.")
+ALERTE_SEVERITE = ("À cocher : la sévérité de la dysphagie, de « Légère » à « Sévère ». Sans "
+                   "ce choix, le compte rendu ne peut être ni finalisé ni envoyé.")
+AIDE_SANS_DEGRE = "Presbyphagie : pas de degré à choisir."
+AIDE_DEGRES_DYSPHAGIE = "Les degrés ne concernent que la dysphagie."
+
+
+def _contexte_diagnostic(bilan: Bilan, rubrique: sch.Rubrique) -> dict:
+    """Trouble et sévérité (version 5) : alerte tant qu'il manque un choix, degrés retirés
+    pour une presbyphagie (seul le commentaire du diagnostic reste)."""
+    schema = bilan.deglutition.schema
+    if not (schema.trouble_exige and bilan.est_brouillon) or rubrique.code not in (
+            sch.NATURE_TROUBLE, sch.SEVERITE):
+        return {}
+    donnees = bilan.deglutition.donnees or {}
+    manques = dict(sch.manques_diagnostic(schema, donnees))
+    if rubrique.code == sch.NATURE_TROUBLE:
+        return {"alerte": ALERTE_TROUBLE if sch.NATURE_TROUBLE in manques else ""}
+    nature = sch.nature_choisie(donnees)
+    return {
+        "sans_degre": sch.sans_degre(schema, nature),
+        "aide_degres": AIDE_SANS_DEGRE if sch.sans_degre(schema, nature)
+        else (AIDE_DEGRES_DYSPHAGIE if nature is None else ""),
+        "alerte": ALERTE_SEVERITE if sch.SEVERITE in manques else "",
+    }
 
 
 def _blocs_formulaire(bilan: Bilan) -> list[dict]:
@@ -257,6 +290,93 @@ def contexte_cotation(bilan: Bilan, *, etat: str = "", erreurs=()) -> dict:
     }
 
 
+AIDE_DATE = ("C'est aussi la date de l'acte : la changer ici rattache le bilan à la visite "
+             "de ce jour dans le même lieu, et le tarif en vigueur ce jour-là s'applique.")
+
+
+def rendre_date(bilan: Bilan, *, valeur=None, etat: str = "", erreurs=()) -> str:
+    """Champ « Date du bilan » de l'en-tête (décision D116), au balisage du socle
+    (``socle/_champ.html``) : sélecteur de date, enregistré à chaque changement.
+
+    ``valeur`` : la saisie refusée à réafficher (sinon la date de l'acte en base)."""
+    acte = Acte.objects.get(pk=bilan.acte_id)
+    id_bloc = f"champ-bilans-bilan-{bilan.pk}-date"
+    id_controle = f"ed-bilans-bilan-{bilan.pk}-date"
+    attrs = {
+        "id": id_controle,
+        # Décision D127 : aucune borne, une date après aujourd'hui est acceptée.
+        "hx-post": reverse("bilans:date", args=[bilan.pk]),
+        "hx-trigger": "change",
+        "hx-target": f"#{id_bloc}",
+        "hx-swap": "outerHTML",
+        "hx-sync": "this:replace",
+        "aria-describedby": f"{id_bloc}-etat",
+        "class": "controle-champ",
+    }
+    erreurs = list(erreurs)
+    if erreurs:
+        attrs["aria-invalid"] = "true"
+    aide = AIDE_DATE
+    if not bilan.est_brouillon:
+        attrs["disabled"] = True
+        aide = services.MESSAGE_DATE_BILAN_FINALISE
+    elif acte.est_fige:
+        attrs["disabled"] = True
+        aide = services.MESSAGE_DATE_ACTE_FIGE
+    controle = forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d").render(
+        "date", acte.date if valeur is None else valeur, attrs)
+    return mark_safe(render_to_string("socle/_champ.html", {
+        "id_bloc": id_bloc,
+        "id_controle": id_controle,
+        "libelle": "Date du bilan",
+        "aide": aide,
+        "controle": controle,
+        "est_case": False,
+        "important": True,
+        "vide_important": False,
+        "etat": etat,
+        "erreurs": erreurs,
+    }))
+
+
+@require_POST
+def date(request, pk):
+    """Date du bilan changée sur le compte rendu (décision D116) : c'est la date de l'acte,
+    changée par ``services.modifier_date`` (donc par ``enregistrer_acte``). 200 et page
+    rechargée quand le bilan change de visite (comme l'écran de l'acte), 422 saisie
+    refusée, 409 compte rendu finalisé ou acte facturé."""
+    bilan = _bilan(pk)
+    saisie = request.POST.get("date", "")
+    champ = forms.DateField(required=False)
+    try:
+        nouvelle = champ.clean(saisie)
+    except ValidationError:
+        return HttpResponse(rendre_date(bilan, valeur=saisie, etat="erreur", erreurs=[
+            "Date illisible : choisissez le jour dans le calendrier."]), status=422)
+    try:
+        resultat = services.modifier_date(bilan, nouvelle, request.user)
+    except services.BilanFige as erreur:
+        return HttpResponse(rendre_date(bilan, etat="erreur", erreurs=[str(erreur)]),
+                            status=409)
+    except services.DateRefusee as erreur:
+        fige = Acte.objects.get(pk=bilan.acte_id).est_fige
+        # Acte facturé : la date de la facture reste affichée ; sinon la saisie refusée.
+        return HttpResponse(rendre_date(bilan, valeur=None if fige else saisie, etat="erreur",
+                                        erreurs=[str(erreur)]),
+                            status=409 if fige else 422)
+    reponse = HttpResponse(rendre_date(_bilan(pk), etat="ok"))
+    if resultat.visite_changee:
+        acte = resultat.acte
+        visite = ("une nouvelle visite, créée pour ce jour" if resultat.visite_creee
+                  else "la visite de ce jour")
+        messages.success(request, f"Date du bilan enregistrée : {acte.date:%d/%m/%Y}. "
+                                  f"Le bilan est maintenant rattaché à {visite} à "
+                                  f"{acte.visite.lieu}.")
+        # Comme sur l'écran de l'acte : le bilan a changé de visite, toute la page change.
+        reponse["HX-Refresh"] = "true"
+    return reponse
+
+
 @require_GET
 def bilan(request, pk):
     bilan = _bilan(pk)
@@ -284,6 +404,8 @@ def bilan(request, pk):
         "patient": acte.patient,
         "blocs": _blocs_formulaire(bilan),
         "cotation": contexte_cotation(bilan),
+        # Décision D116 : la date du bilan se change sur le compte rendu.
+        "date_bilan": rendre_date(bilan),
         "manquants": services.manquants_entete(bilan) if bilan.est_brouillon else [],
         "precedents": list(services.precedents_possibles(bilan)) if bilan.est_brouillon else [],
         "envois": envois,
@@ -292,6 +414,8 @@ def bilan(request, pk):
         "nb_pictogrammes": len(services.fiche_mod.pictogrammes_retenus(bilan)),
         "cabinet": ParametresCabinet.charger(),
         "libelle_finaliser": LIBELLE_FINALISER,
+        # Décision D133 : alerte quand le compte rendu dépasse deux pages, même réduit.
+        "message_depassement": rendu.MESSAGE_DEPASSEMENT,
         "url_patient": _url_ou_vide("referentiels:patient", acte.patient_id),
         "url_acte": _url_ou_vide("actes:acte", acte.pk),
         "url_medecin": _url_ou_vide("referentiels:contact", bilan.destinataire_id)
@@ -350,7 +474,14 @@ def rubrique(request, pk, code):
     logger.info("bilan rubrique bilan=%s", bilan.pk)
     bilan = _bilan(pk)
     contexte = contexte_rubrique(bilan, rubrique, etat="ok")
-    return _fragment(request, gabarit, contexte)
+    reponse = _fragment(request, gabarit, contexte)
+    if code == sch.NATURE_TROUBLE and bilan.deglutition.schema.trouble_exige:
+        # Décision D134 : le trouble choisi décide si les degrés sont proposés (dysphagie)
+        # ou retirés (presbyphagie, degré déjà coché effacé) : la sévérité suit aussitôt.
+        severite = contexte_rubrique(bilan, bilan.deglutition.schema.rubrique(sch.SEVERITE))
+        severite["oob"] = True
+        reponse.content += render_to_string(gabarit, {"c": severite}, request=request).encode()
+    return reponse
 
 
 @require_POST
@@ -403,9 +534,10 @@ def copier(request, pk):
 @require_GET
 @xframe_options_sameorigin
 def apercu(request, pk):
-    """Aperçu HTML du compte rendu, tel qu'il sera imprimé."""
+    """Aperçu HTML du compte rendu, tel qu'il sera imprimé. Le même document, chargé dans
+    un cadre caché de la page du bilan, mesure s'il tient sur deux pages (décision D133)."""
     bilan = _bilan(pk)
-    reponse = HttpResponse(rendu.html_crbo(bilan, apercu=bilan.est_brouillon))
+    reponse = HttpResponse(rendu.html_crbo(bilan, apercu=bilan.est_brouillon, ecran=True))
     reponse["Cache-Control"] = "no-store, private"
     # Les polices du modèle de compte rendu sont intégrées au document (« data: ») : la
     # politique de sécurité ordinaire les refuserait. Seule différence : font-src.
@@ -500,8 +632,10 @@ def pdf_revision(request, pk, numero):
 @require_GET
 @xframe_options_sameorigin
 def apercu_fiche(request, pk):
+    """Aperçu de la fiche-patient : la page telle qu'elle s'imprime, et sous elle (à l'écran
+    seulement) les noms de fichier qui permettent de remplacer un dessin (décision D106)."""
     bilan = _bilan(pk)
-    reponse = HttpResponse(rendu.html_fiche(bilan))
+    reponse = HttpResponse(services.fiche_mod.html(bilan, apercu=True))
     reponse["Cache-Control"] = "no-store, private"
     return reponse
 

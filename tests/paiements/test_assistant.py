@@ -122,6 +122,60 @@ def test_l_import_reussit_meme_si_la_mise_en_file_leve(facture, allume, monkeypa
     assert not demandes().exists()
 
 
+def test_mise_en_file_d_office_une_seule_fois_par_ligne(facture, allume):
+    """D123 : sans bouton, et un second passage ne crée pas de seconde demande, même
+    quand la première est terminée ou annulée."""
+    (ligne,) = importer(("35.35", APPROCHE))
+    releve = ligne.releve
+    (demande,) = demandes()
+    assert ia.demander_pour_releve(releve) == 0  # demande encore en file
+    for statut in (StatutDemande.TERMINEE, StatutDemande.ECHEC, StatutDemande.ANNULEE):
+        demandes().update(statut=statut)
+        assert ia.demander_pour_releve(releve) == 0
+    assert list(demandes()) == [demande]
+    assert ia.deja_demandees([ligne.pk]) == {ligne.pk}
+    # Le bouton de la ligne reste pour relancer.
+    nouvelle, message = ia.demander_explication(ligne)
+    assert nouvelle is not None and nouvelle != demande and message == ""
+
+
+def test_rapport_d_import_compte_les_virements_confies(facture, allume):
+    contenu = ofx([(JOUR, "35.35", APPROCHE, "R1"), (JOUR, "35.35", "VIR DUPOND MARIE", "R2")])
+    rapport = importer_releve(contenu, nom="releve.ofx")
+    assert rapport.assistant == 1
+    assert "confiés à l'assistant  : 1" in rapport.en_texte()
+    essais.allumer(active=False)
+    rapport = importer_releve(ofx([(JOUR, "35.35", APPROCHE, "R3")]), nom="releve-2.ofx")
+    assert rapport.assistant == 0 and "assistant" not in rapport.en_texte()
+
+
+def test_l_ecran_dit_combien_de_virements_l_assistant_regarde(facture, allume, connecte):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    contenu = ofx([(JOUR, "35.35", APPROCHE, "E1"), (JOUR, "35.35", "VIR SEPA DUPON M", "E2")])
+    reponse = connecte.post(reverse("paiements:importer_releve"),
+                            {"fichier": SimpleUploadedFile("releve.ofx",
+                                                           contenu.encode("cp1252"))},
+                            follow=True)
+    page = reponse.content.decode().replace("&#x27;", "'").replace("&quot;", '"')
+    assert ("L'assistant regarde 2 virements : ses propositions arriveront dans « À vérifier »"
+            in page)
+    assert 'id="paiements-assistant-zone"' in page and "Ouvrir « À vérifier »" in page
+    lignes = list(LigneReleve.objects.order_by("pk"))
+    zone = connecte.get(reverse("paiements:assistant_zone")
+                        + "?lignes=" + ",".join(str(l.pk) for l in lignes)).content.decode()
+    zone = zone.replace("&#x27;", "'")
+    assert "L'assistant regarde 2 virements" in zone and "every 4s" in zone
+    demandes().filter(objet_id=lignes[0].pk).update(statut=StatutDemande.TERMINEE)
+    zone = connecte.get(reverse("paiements:assistant_zone")
+                        + "?lignes=" + ",".join(str(l.pk) for l in lignes)).content.decode()
+    assert "L&#x27;assistant regarde 1 virement : sa proposition arrivera dans" in zone \
+        or "L'assistant regarde 1 virement : sa proposition arrivera dans" in zone
+    demandes().update(statut=StatutDemande.TERMINEE)
+    html = ia.rendre_zone([l.pk for l in lignes])
+    assert "regarde" not in html and " hidden" in html and "every 4s" not in html
+
+
 def test_bouton_sur_une_ligne_a_expliquer(facture, allume, utilisateur):
     (ligne,) = importer(("35.35", APPROCHE))
     demandes().update(statut=StatutDemande.ANNULEE)

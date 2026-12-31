@@ -181,6 +181,10 @@ class Envoi(models.Model):
         related_name="+",
     )
     envoye_le = models.DateTimeField("envoyé le", null=True, blank=True)
+    # Décision D100 : « Texte personnalisé pour « EHPAD … » » quand le texte vient d'un
+    # modèle personnalisé pour un établissement ou un contact ; vide = modèle par défaut.
+    texte_personnalise = models.CharField("modèle de texte utilisé", max_length=300,
+                                          blank=True)
 
     objects = EnvoiQuerySet.as_manager()
 
@@ -394,6 +398,60 @@ class MessageType(models.Model):
 
     def delete(self, *args, **kwargs):
         raise SuppressionInterdite("Un repère de message ne se supprime pas.")
+
+
+class TextePersonnaliseQuerySet(SansSuppressionQuerySet):
+    def actifs(self):
+        return self.filter(archive_le__isnull=True)
+
+
+class TextePersonnalise(models.Model):
+    """Un champ d'un modèle de message personnalisé pour un établissement (``lieu``) ou
+    pour un contact (décision D100, 22/11/2026).
+
+    Seuls les champs réellement modifiés sont stockés : un champ sans ligne active suit le
+    niveau au-dessus (contact → établissement → modèle par défaut), même quand ce niveau
+    change plus tard. Une modification archive la ligne précédente et en crée une
+    nouvelle ; « Revenir au modèle du niveau au-dessus » l'archive seulement. Rien ne se
+    supprime ; le journal d'audit garde le code du message et le nom du champ, jamais le
+    texte."""
+
+    code = models.CharField("code du message", max_length=80, db_index=True)
+    champ = models.CharField("champ du message", max_length=80)
+    lieu = models.ForeignKey("referentiels.Lieu", on_delete=models.PROTECT, null=True,
+                             blank=True, related_name="textes_personnalises")
+    contact = models.ForeignKey("referentiels.Contact", on_delete=models.PROTECT, null=True,
+                                blank=True, related_name="textes_personnalises")
+    valeur = models.TextField("texte")
+    cree_le = models.DateTimeField("créé le", default=horloge.maintenant)
+    cree_par = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                 null=True, blank=True, related_name="+")
+    archive_le = models.DateTimeField("archivé le", null=True, blank=True)
+
+    objects = TextePersonnaliseQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "texte personnalisé"
+        verbose_name_plural = "textes personnalisés"
+        ordering = ["code", "champ", "-cree_le", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(models.Q(lieu__isnull=False, contact__isnull=True)
+                           | models.Q(lieu__isnull=True, contact__isnull=False)),
+                name="texte_personnalise_un_seul_niveau"),
+            models.UniqueConstraint(
+                fields=["code", "champ", "lieu"], name="texte_personnalise_unique_lieu",
+                condition=models.Q(archive_le__isnull=True, lieu__isnull=False)),
+            models.UniqueConstraint(
+                fields=["code", "champ", "contact"], name="texte_personnalise_unique_contact",
+                condition=models.Q(archive_le__isnull=True, contact__isnull=False)),
+        ]
+
+    def __str__(self):
+        return f"Texte personnalisé {self.code}/{self.champ} n° {self.pk}"
+
+    def delete(self, *args, **kwargs):
+        raise SuppressionInterdite("Un texte personnalisé ne se supprime pas : il s'archive.")
 
 
 @receiver(m2m_changed, sender=Envoi.pieces.through, dispatch_uid="documents.pieces_figees")

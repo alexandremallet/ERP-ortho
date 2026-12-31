@@ -17,7 +17,7 @@ from apps.referentiels.models import Contact, ContactPatient, RoleContact, TypeC
 from apps.socle.models import Journal, Tache
 from tests.socle.conftest import connecte, utilisateur  # noqa: F401  (fixtures de session)
 
-from .conftest import FauxPDF
+from .conftest import FauxPDF, choisir_le_trouble
 
 pytestmark = pytest.mark.django_db
 
@@ -36,7 +36,7 @@ def brouillon(acte, utilisateur, cabinet):  # noqa: F811
     bilan = services.creer_pour_acte(acte, utilisateur)
     bilan.indications = "Indication fictive"
     bilan.save()
-    return bilan
+    return choisir_le_trouble(bilan, utilisateur)  # décision D134 : prêt à finaliser
 
 
 def _choisis(bilan):

@@ -11,9 +11,34 @@
   if (window.__fenetreChoixChargee) { return; }
   window.__fenetreChoixChargee = true;
 
+  /* Jamais d'écran sans issue (retours du 22/11/2026) : une fenêtre vide ne s'ouvre pas, et
+     une fenêtre sans aucun bouton ni lien pour en sortir reçoit « Fermer cette fenêtre ». */
+  function aUneSortie(d) {
+    return !!d.querySelector("button[type=submit], a[href], [data-fenetre-fermer]");
+  }
+
+  function ajouterSortie(d) {
+    var ligne = document.createElement("p");
+    ligne.className = "fenetre-annuler";
+    var bouton = document.createElement("button");
+    bouton.type = "button";
+    bouton.className = "bouton";
+    bouton.setAttribute("data-fenetre-fermer", "");
+    bouton.textContent = "Fermer cette fenêtre";
+    ligne.appendChild(bouton);
+    d.appendChild(ligne);
+  }
+
   function preparer(d) {
     if (d.dataset.fenetrePrete) { return; }
     d.dataset.fenetrePrete = "1";
+    if (!d.textContent.trim()) {
+      d.dataset.fenetreLibre = "1";
+      if (d.open) { d.close(); }
+      d.remove();
+      return;
+    }
+    if (!aUneSortie(d)) { ajouterSortie(d); }
     d.addEventListener("cancel", function (evt) { evt.preventDefault(); });
     d.addEventListener("close", function () {
       if (d.isConnected && !d.dataset.fenetreLibre && !d.open) { d.showModal(); }

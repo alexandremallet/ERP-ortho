@@ -35,6 +35,10 @@ def _ajouter_acte(page, recherche, reference):
     expect(choix).to_have_count(1)
     choix.tap()
     expect(choix.locator("input[type=radio]")).to_be_checked()
+    # Décision D136 : premier bilan ou renouvellement, choisi à chaque ajout (rien d'office).
+    type_acte = page.locator("fieldset.ajout-acte-type")
+    expect(type_acte.locator("input[type=radio]:checked")).to_have_count(0)
+    type_acte.locator("label", has_text="Premier bilan").tap()
     with page.expect_navigation():
         page.get_by_role("button", name="Ajouter l'acte").tap()
     acte = page.locator("article.acte", has=page.locator("h2", has_text=reference))
@@ -163,6 +167,7 @@ def _demander_l_acte(page, patient):
     page.locator("#choix-patients label.choix-patient", has_text=patient.reference).tap()
     page.locator("#ajout-acte select[name=nomenclature]").select_option(
         str(Nomenclature.objects.get(code="BILAN_OMF_ORALITE").pk))
+    page.locator("fieldset.ajout-acte-type label", has_text="Premier bilan").tap()  # D136
     with page.expect_navigation():
         page.get_by_role("button", name="Ajouter l'acte").tap()
 
@@ -385,6 +390,28 @@ def test_ma_journee_bilans_au_doigt(nouvelle_page, url, taille):
     expect(carte.get_by_role("switch", name="Carte Vitale lue")).to_have_attribute(
         "aria-checked", "true")
     assert Demande.objects.get(pk=demande.pk).carte_vitale_lue is True
+    # Attestation de droits notée elle aussi avant le bilan (D137).
+    attestation = carte.get_by_role("switch", name="Attestation de droits")
+    expect(attestation).to_be_enabled()
+    with attendre_reponse(page, f"/actes/journee/demandes/{demande.pk}/attestation/"):
+        attestation.tap()
+    expect(carte.get_by_role("switch", name="Attestation de droits")).to_have_attribute(
+        "aria-checked", "true")
+    assert Demande.objects.get(pk=demande.pk).attestation_droits_lue is True
+    # Premier bilan d'office (demande reçue), changé d'un toucher (D136).
+    groupe = carte.get_by_role("group", name="Premier bilan ou renouvellement")
+    expect(groupe.get_by_role("button", name="Premier bilan")).to_have_attribute(
+        "aria-pressed", "true")
+    with attendre_reponse(page, f"/actes/journee/demandes/{demande.pk}/type-bilan/"):
+        groupe.get_by_role("button", name="Renouvellement").tap()
+    expect(carte.get_by_role("group", name="Premier bilan ou renouvellement").get_by_role(
+        "button", name="Renouvellement")).to_have_attribute("aria-pressed", "true")
+    assert Demande.objects.get(pk=demande.pk).type_bilan_prevu == "bilan_renouvellement"
+    with attendre_reponse(page, f"/actes/journee/demandes/{demande.pk}/type-bilan/"):
+        carte.get_by_role("group", name="Premier bilan ou renouvellement").get_by_role(
+            "button", name="Premier bilan").tap()
+    expect(carte.get_by_role("group", name="Premier bilan ou renouvellement").get_by_role(
+        "button", name="Premier bilan")).to_have_attribute("aria-pressed", "true")
 
     # Bilan vide : « Bilan 1 », saisir le patient ou scanner l'ordonnance.
     carte_vide = page.locator(f"#carte-demande-{vide.pk}")
@@ -409,6 +436,10 @@ def test_ma_journee_bilans_au_doigt(nouvelle_page, url, taille):
     page.screenshot(path=str(RACINE_SORTIES / f"ma-journee-{nom}.png"), full_page=False)
     page.locator(f"#visite-{visite.pk} .journee-ajout > summary").tap()
     expect(page.locator(f"#ajout-type-{visite.pk}")).to_be_visible()
+    # D136 : « Premier bilan » / « Renouvellement » visibles, rien de coché d'office.
+    choix_type = page.locator(f"#ajout-bilan-{visite.pk} .journee-ajout-type")
+    expect(choix_type.locator("input[type=radio]")).to_have_count(2)
+    expect(choix_type.locator("input[type=radio]:checked")).to_have_count(0)
     assert _cibles_trop_petites_journee(page) == []
     assert page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth") <= 0
     assert page.evaluate(
@@ -460,7 +491,7 @@ def test_ma_journee_bilan_vide_saisir_le_patient(page, url):
         page.locator(f"#carte-demande-{vide.pk}").get_by_role(
             "link", name="Saisir le patient").tap()
     page.get_by_label("Nom", exact=True).fill(patient.nom)
-    page.get_by_label("Prénom").fill(patient.prenom)
+    page.get_by_label("Prénom", exact=True).fill(patient.prenom)
     if patient.date_naissance:
         page.get_by_label("Date de naissance").fill(patient.date_naissance.isoformat())
     with page.expect_navigation():
@@ -534,7 +565,7 @@ def test_assistant_prepare_les_demandes_depuis_un_email(page, url):
     bloc = page.locator("#assistant-email")
     expect(bloc.get_by_text("L'assistant prépare une demande par patient ; vous vérifiez.")
            ).to_be_visible()
-    bloc.get_by_label("Texte de l'e-mail").fill(email)
+    bloc.get_by_label("Texte de l'e-mail", exact=True).fill(email)
     with page.expect_navigation():
         bloc.get_by_role("button", name="Préparer les demandes avec l'assistant").tap()
     expect(page.locator("#assistant-email-suivi .assistant-sablier")).to_have_count(1)
@@ -656,3 +687,221 @@ def test_assistant_lit_une_page_de_l_agenda(page, url):
     page.set_viewport_size({"width": 960, "height": 1440})
     _sans_debordement(page, "#detail")
     assert _cibles_trop_petites_dans(page, "#agenda-tableau") == []
+
+
+# =============================================================================================
+# Retours des essais sur la tablette du 22/11/2026 : case « Facturer le déplacement » sur la
+# fiche de l'acte, « Débuter le bilan » (D103), établissement qui paie lui-même (D102).
+# Captures (thème sombre, 1440 × 960) dans sorties/retours-2211/.
+# =============================================================================================
+
+SORTIES_2211 = RACINE_SORTIES / "retours-2211"
+EUROS = " €"
+
+
+def _capture(page, nom: str) -> None:
+    SORTIES_2211.mkdir(parents=True, exist_ok=True)
+    page.evaluate("() => window.scrollTo(0, 0)")
+    page.screenshot(path=str(SORTIES_2211 / f"{nom}-{_orientation()}.png"), full_page=False)
+
+
+def _pk(article) -> int:
+    return int(article.get_attribute("id").split("-")[1])
+
+
+def test_fiche_acte_case_deplacement_met_a_jour_le_total(page, url):
+    """Cocher « Facturer le déplacement » sur la fiche d'un acte : son total passe à
+    tarif + déplacement, sans recharger ; décocher : il revient, et l'explication dit sur
+    quel patient le déplacement est retourné."""
+    from apps.actes.models import Acte
+
+    _ouvrir_visite(page, url)
+    pk1 = _pk(_ajouter_acte(page, "simul", "SIMULARD Lucienne"))
+    pk2 = _pk(_ajouter_acte(page, "fantais", "FANTAISOIS Éliane"))
+    page.goto(url(f"/actes/{pk2}/"))
+    page.evaluate("window.__sans_rechargement = true")
+    total = page.locator(f"#acte-{pk2}-resultats .montant-total dd")
+    info = page.locator(f"#acte-{pk2}-deplacement-info")
+    expect(total).to_have_text("88,37" + EUROS)
+    expect(page.locator(f"#acte-{pk2}-resultats")).to_contain_text(
+        "non porté (facturé sur SIMULARD Lucienne)")
+    expect(info).to_contain_text("facturé sur SIMULARD Lucienne, choisi automatiquement")
+    _capture(page, "deplacement-1-avant-de-cocher")
+
+    case = f"ed-actes-acte-{pk2}-deplacement_choisi"
+    with attendre_reponse(page, f"/actes/{pk2}/champ/deplacement_choisi/"):
+        page.locator(f"label[for='{case}']").tap()
+    expect(page.locator(f"#{case}")).to_be_checked()
+    expect(total).to_have_text("98,47" + EUROS)  # 88,37 + IFD 2,50 + IK 20 × 0,38
+    expect(page.locator(f"#acte-{pk2}-resultats")).to_contain_text("IFD 2,50")
+    expect(info).to_contain_text("facturé sur ce patient, comme vous l'avez choisi")
+    expect(page.locator(f"#acte-{pk2}-titre .badge-deplacement")).to_be_visible()
+    assert Acte.objects.get(pk=pk2).porte_deplacement
+    assert not Acte.objects.get(pk=pk1).porte_deplacement
+    _capture(page, "deplacement-2-coche")
+
+    with attendre_reponse(page, f"/actes/{pk2}/champ/deplacement_choisi/"):
+        page.locator(f"label[for='{case}']").tap()
+    expect(page.locator(f"#{case}")).not_to_be_checked()
+    expect(total).to_have_text("88,37" + EUROS)
+    expect(info).to_contain_text("facturé sur SIMULARD Lucienne, choisi automatiquement")
+    expect(page.locator(f"#acte-{pk2}-titre .badge-deplacement")).to_have_count(0)
+    assert Acte.objects.get(pk=pk1).porte_deplacement
+    assert page.evaluate("window.__sans_rechargement") is True
+    _capture(page, "deplacement-3-decoche")
+
+    # L'acte qui porte le déplacement d'office : la case n'y change rien, l'écran le dit.
+    page.goto(url(f"/actes/{pk1}/"))
+    expect(page.locator(f"#acte-{pk1}-deplacement-info")).to_contain_text(
+        "choisi automatiquement : une visite compte toujours un déplacement")
+    expect(page.locator(f"#acte-{pk1}-resultats .montant-total dd")).to_have_text(
+        "98,47" + EUROS)
+    _capture(page, "deplacement-4-porteur-automatique")
+
+
+def _touchers_rapides(page, id_case: str, nombre: int) -> None:
+    """``nombre`` touchers de la case dans le même instant (moins de 30 ms entre eux) : le
+    deuxième change part avant la réponse au premier."""
+    with page.expect_response(lambda r: "/champ/deplacement_choisi/" in r.url
+                              and r.request.method == "POST"):
+        page.evaluate("""([id, n]) => {
+            const etiquette = document.querySelector(`label[for='${id}']`);
+            for (let i = 0; i < n; i++) etiquette.click();
+        }""", [id_case, nombre])
+    attendre_htmx(page)
+
+
+def _attendre_en_base(acte_pk: int, valeur: bool) -> None:
+    from time import monotonic, sleep
+
+    from apps.actes.models import Acte
+
+    fin = monotonic() + 10
+    while Acte.objects.get(pk=acte_pk).deplacement_choisi is not valeur:
+        assert monotonic() < fin, f"deplacement_choisi reste {not valeur} en base"
+        sleep(0.05)
+
+
+def test_fiche_acte_deux_touchers_rapides_case_deplacement(page, url):
+    """Deux touchers très rapprochés de « Facturer le déplacement » sur la fiche de l'acte
+    (défaut du 22/11/2026) : la réponse au premier remplaçait la case et HTMX abandonnait
+    la requête en file du second, partie d'une case retirée de la page ; la case restait
+    cochée. L'état final est toujours celui du dernier toucher, à l'écran et en base."""
+    from apps.actes.models import Acte
+
+    _ouvrir_visite(page, url)
+    pk1 = _pk(_ajouter_acte(page, "simul", "SIMULARD Lucienne"))
+    pk2 = _pk(_ajouter_acte(page, "fantais", "FANTAISOIS Éliane"))
+    page.goto(url(f"/actes/{pk2}/"))
+    page.evaluate("window.__sans_rechargement = true")
+    case = f"ed-actes-acte-{pk2}-deplacement_choisi"
+    total = page.locator(f"#acte-{pk2}-resultats .montant-total dd")
+    info = page.locator(f"#acte-{pk2}-deplacement-info")
+
+    # Cocher puis décocher aussitôt : décochée.
+    _touchers_rapides(page, case, 2)
+    expect(page.locator(f"#{case}")).not_to_be_checked()
+    _attendre_en_base(pk2, False)
+    attendre_htmx(page)
+    expect(page.locator(f"#{case}")).not_to_be_checked()
+    expect(total).to_have_text("88,37" + EUROS)
+    expect(info).to_contain_text("facturé sur SIMULARD Lucienne, choisi automatiquement")
+    assert Acte.objects.get(pk=pk1).porte_deplacement
+
+    # Trois touchers : cochée, le déplacement passe sur ce patient.
+    _touchers_rapides(page, case, 3)
+    _attendre_en_base(pk2, True)
+    attendre_htmx(page)
+    expect(page.locator(f"#{case}")).to_be_checked()
+    expect(total).to_have_text("98,47" + EUROS)
+    expect(info).to_contain_text("facturé sur ce patient, comme vous l'avez choisi")
+
+    # Décocher puis recocher aussitôt : cochée.
+    _touchers_rapides(page, case, 2)
+    attendre_htmx(page)
+    expect(page.locator(f"#{case}")).to_be_checked()
+    _attendre_en_base(pk2, True)
+    assert page.evaluate("window.__sans_rechargement") is True
+
+    page.reload()
+    expect(page.locator(f"#{case}")).to_be_checked()
+
+
+def test_debuter_le_bilan_depuis_l_acte(page, url):
+    """Décision D103 : dès l'acte créé, « Débuter le bilan » ouvre le formulaire du compte
+    rendu ; ensuite le bouton devient « Ouvrir le bilan ». Gros bouton visible sans faire
+    défiler."""
+    from apps.bilans.models import Bilan
+
+    _ouvrir_visite(page, url)
+    article = _ajouter_acte(page, "simul", "SIMULARD Lucienne")
+    pk = _pk(article)
+    # Sur la visite, juste après l'ajout (la page s'ouvre sur l'acte) : le bouton est là.
+    bouton = article.get_by_role("button", name="Débuter le bilan")
+    expect(bouton).to_be_in_viewport()
+    assert bouton.bounding_box()["height"] >= 44
+
+    page.goto(url(f"/actes/{pk}/"))
+    bouton = page.get_by_role("button", name="Débuter le bilan")
+    boite = bouton.bounding_box()
+    assert boite["height"] >= 44 and boite["y"] >= 0
+    assert boite["y"] + boite["height"] <= page.viewport_size["height"], boite
+    _capture(page, "bilan-1-debuter")
+    with page.expect_navigation():
+        bouton.tap()
+    bilan = Bilan.objects.get(acte_id=pk)
+    expect(page).to_have_url(re.compile(rf"/bilans/{bilan.pk}/$"))
+
+    page.goto(url(f"/actes/{pk}/"))
+    expect(page.get_by_role("button", name="Débuter le bilan")).to_have_count(0)
+    ouvrir = page.get_by_role("link", name="Ouvrir le bilan")
+    expect(ouvrir).to_be_in_viewport()
+    assert ouvrir.bounding_box()["height"] >= 44
+    _capture(page, "bilan-2-ouvrir")
+    with page.expect_navigation():
+        ouvrir.tap()
+    expect(page).to_have_url(re.compile(rf"/bilans/{bilan.pk}/$"))
+    assert Bilan.objects.filter(acte_id=pk).count() == 1
+
+
+def test_etablissement_qui_paie_ald_et_prescripteur_facultatifs(page, url):
+    """Décision D102 : lieu en facture par patient, patient à ALD inconnue et sans médecin.
+    Prescripteur non signalé, ordonnance « Conforme » acceptée sans zone ALD. Décision
+    D138 : « ordonnance absente » signalée en gris, mais l'acte reste en circuit A."""
+    from apps.actes.models import Acte
+    from apps.referentiels.models import ALD, Lieu, Patient
+
+    lieu = Lieu.objects.get(nom_simple="Clos Imaginaire")
+    assert lieu.en_dotation_globale
+    patient = Patient.objects.create(nom="Dotationfictive", prenom="Odile", lieu_de_vie=lieu,
+                                     date_naissance=date(1931, 2, 3), ald=ALD.INCONNUE)
+    _ouvrir_visite(page, url, jour="2026-11-13", lieu=lieu.nom_affichage)
+    with attendre_reponse(page, "/patients/", "GET"):
+        page.locator("#recherche-patient").fill("dotationfic")
+    choix = page.locator("#choix-patients label.choix-patient", has_text=patient.reference)
+    expect(choix).to_contain_text("aucun (facultatif ici)")
+    choix.tap()
+    page.locator("fieldset.ajout-acte-type label", has_text="Premier bilan").tap()  # D136
+    with page.expect_navigation():
+        page.get_by_role("button", name="Ajouter l'acte").tap()
+    acte = Acte.objects.get(patient=patient)
+    assert acte.prescripteur is None and acte.circuit == "A"
+    page.goto(url(f"/actes/{acte.pk}/"))
+    bloc = page.locator(f"#champ-actes-acte-{acte.pk}-prescripteur")
+    expect(bloc).not_to_have_class(re.compile("champ-vide-important"))
+    expect(bloc).to_contain_text("Facultatif ici")
+    expect(page.locator(f"#champ-actes-acte-{acte.pk}-zone_ald_ordonnance")).to_contain_text(
+        "Facultatif ici")
+    # Décision D138 : « ordonnance absente » de nouveau signalée en gris, sans bloquer (A).
+    ordonnance = page.locator(f"#champ-actes-acte-{acte.pk}-etat_ordonnance")
+    expect(ordonnance).to_have_class(re.compile("champ-vide-important"))
+    expect(ordonnance).to_contain_text("sa facture peut partir sans ordonnance")
+    with attendre_reponse(page, f"/actes/{acte.pk}/champ/etat_ordonnance/"):
+        page.locator(f"#champ-actes-acte-{acte.pk}-etat_ordonnance").get_by_text(
+            "Conforme", exact=True).tap()
+    expect(page.locator(f"#champ-actes-acte-{acte.pk}-etat_ordonnance")).to_have_class(
+        re.compile("champ-ok"))
+    expect(page.locator(f"#acte-{acte.pk}-resultats .pastille")).to_have_text("A")
+    acte.refresh_from_db()
+    assert acte.etat_ordonnance == "conforme" and acte.zone_ald_ordonnance == ""
+    _capture(page, "dotation-ald-prescripteur-facultatifs")

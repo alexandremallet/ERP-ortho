@@ -19,8 +19,9 @@ Parcours d'un message
 2. **Tri par règles** (sans modèle) : (a) réponse du notaire d'une déclaration de créance
    envoyée → ``apps.relances.services.noter_reponse_du_notaire`` ; (b) pièce audio →
    message vocal ; (c) image ou PDF → ordonnance possible ; (d) expéditeur connu de la base ;
-   (e) e-mail ordinaire. Un e-mail ordinaire sans pièce, d'un inconnu, qui ne parle ni de
-   bilan ni d'orthophonie est gardé « à trier » sans rien créer.
+   (e) e-mail ordinaire. Tout message est ensuite lu par l'assistant, même un e-mail d'un
+   inconnu sans pièce jointe (décision D111 du 22/11/2026) ; celui où il ne trouve aucune
+   demande est gardé « à trier » et montré un par un sur l'accueil (D110).
 3. **Message vocal** : transcription (``registre.transcription``) ; si elle est impossible,
    une tâche « Écouter le message vocal » mène à la page du message (lecteur audio, zone
    pour taper ce qui est dit) ; le texte tapé suit la même voie.
@@ -28,8 +29,10 @@ Parcours d'un message
    plan) ; à son retour (``lecture_terminee``), APPLICATION SANS GESTE : demandes de bilan
    créées (« reçue par l'assistant », reliées au message, annulables d'un toucher), N
    patients non nommés → N demandes « patient à identifier » ; établissement reconnu sans
-   ambiguïté → utilisé ; inconnu sans homonyme → fiche créée d'office (type EHPAD si le
-   message le dit, téléphone de l'appelant) + tâche « Compléter la fiche » ; homonymes →
+   ambiguïté → utilisé (message vocal : numéro de l'appelant ajouté à la fiche de
+   l'établissement et de la personne connue qui appelle s'il n'y est pas, D125 ; e-mail :
+   numéro lu PROPOSÉ dans « À vérifier ») ; inconnu sans homonyme → fiche créée d'office
+   (type EHPAD si le message le dit, téléphone de l'appelant) + tâche « Compléter la fiche » ; homonymes →
    fiche à relire (``fiches_proposees``, genre « lieu ») et demandes créées une fois le choix
    fait ; personne qui demande et patients nommés inconnus → fiches à relire (D79).
 5. **Pièces image ou PDF** : un seul patient connu et une seule pièce → ordonnance importée
@@ -83,11 +86,9 @@ logger = logging.getLogger("ortho.boite")
 CODE_LECTURE = "actes.demande_recue"  # compétence déclarée par apps.actes.ia
 EXTENSIONS_AUDIO = frozenset({".mp3", ".m4a", ".wav", ".ogg", ".oga", ".opus", ".amr",
                               ".aac", ".3gp"})
-# DÉCISION PROVISOIRE : un e-mail d'un inconnu, sans pièce jointe, n'est lu par l'assistant
-# que s'il contient l'un de ces mots (sans accents ni casse) ; sinon il est gardé « à trier ».
-MOTS_DE_DEMANDE = frozenset({"bilan", "bilans", "orthophonie", "orthophoniste",
-                             "orthophonique", "orthophoniques", "deglutition", "ordonnance",
-                             "ordonnances", "dysphagie", "fausses", "rendez", "visite"})
+# Décision D111 du 22/11/2026 (« Lis tout ») : l'assistant lit TOUS les e-mails, y compris
+# celui d'un inconnu sans pièce jointe ; l'ancien filtre par mots (« bilan »,
+# « orthophonie »…) est retiré. Il propose, l'utilisateur valide : rien d'autre ne change.
 NOTE_ANNULATION = ("Annulée depuis le message reçu : demande lue par erreur par "
                    "l'assistant.")
 ERREUR_TRAITEMENT = ("Ce message n'a pas pu être traité (erreur du logiciel) : touchez "
@@ -294,12 +295,6 @@ def trier(message: MessageRecu) -> str:
     return GenreMessage.ORDINAIRE
 
 
-def parle_d_une_demande(texte: str) -> bool:
-    from apps.referentiels.normalisation import cle
-
-    return bool(set(cle(texte).split()) & MOTS_DE_DEMANDE)
-
-
 # --- Traitement ------------------------------------------------------------------------------
 
 
@@ -336,11 +331,7 @@ def _traiter(message: MessageRecu, utilisateur, transcrit: tuple[str, str] | Non
     if message.genre == GenreMessage.VOCAL and not message.transcription:
         if not _noter_transcription(message, transcrit or ("", ""), utilisateur):
             return
-    if message.genre == GenreMessage.ORDINAIRE and not parle_d_une_demande(message.texte_a_lire):
-        _changer(message, etat=EtatMessage.A_TRIER, erreur="",
-                 resume="Rien n'indique une demande de bilan : gardé à trier.")
-        return
-    demander_lecture(message, utilisateur)
+    demander_lecture(message, utilisateur)  # tout e-mail est lu (D111)
 
 
 def _noter_notaire(message: MessageRecu, utilisateur) -> None:
@@ -474,15 +465,99 @@ def _lieux_de_l_expediteur(message: MessageRecu) -> list:
     return lieux
 
 
-def _lieux_du_telephone(telephone: str) -> list:
-    from apps.referentiels.models import Lieu
-    from apps.referentiels.normalisation import chiffres
+def numero_comparable(telephone: str) -> str:
+    """Chiffres d'un numéro, forme nationale (« +33 6… », « 0033 6… » → « 06… ») : deux
+    écritures du même numéro donnent la même valeur."""
+    from apps.referentiels.normalisation import telephone_comparable
 
-    numero = chiffres(telephone)
-    if len(numero) != 10:
+    return telephone_comparable(telephone)
+
+
+def _lieux_du_telephone(telephone: str) -> list:
+    """Établissements actifs qui portent ce numéro : numéro principal ou l'un de leurs
+    « Autres numéros » (décision D124)."""
+    from apps.referentiels.telephones import lieux_du_numero
+
+    if len(numero_comparable(telephone)) != 10:
         return []
-    return [l for l in Lieu.objects.actifs().exclude(telephone="")
-            if chiffres(l.telephone) == numero]
+    return lieux_du_numero(telephone)
+
+
+def _note_vocal(message: MessageRecu) -> str:
+    return f"message vocal du {_jour(message.recu_le):%d/%m/%Y}"
+
+
+def apprendre_numero(message: MessageRecu, fiche, utilisateur=None):
+    """Décision D125 du 22/11/2026 (« si tu peux en ajouter ») : le numéro de l'appelant
+    d'un message vocal (une donnée du message) est AJOUTÉ d'office à la fiche déjà connue
+    (établissement ou personne) s'il n'y est pas : numéro principal si la fiche n'en a
+    aucun, sinon dans « Autres numéros » avec la note « message vocal du JJ/MM/AAAA ». Le
+    numéro reste aussi noté sur la demande. Journal sans le numéro. Rend l'ajout, ou None
+    quand rien ne change."""
+    from apps.referentiels import telephones
+
+    numero = (message.telephone or "").strip()
+    if fiche is None or not message.est_vocal or not numero:
+        return None
+    return telephones.apprendre(fiche, numero, note=_note_vocal(message),
+                                regle=telephones.SI_AUCUN, utilisateur=utilisateur,
+                                source="boite", message=message.pk)
+
+
+def _phrase_numero(ajout, qui: str) -> str:
+    ou = "comme numéro principal" if ajout.principal else "dans « Autres numéros »"
+    return f"numéro de l'appelant ajouté à la fiche {qui} ({ou})"
+
+
+def _noter_numeros_appris(message: MessageRecu, lieu, contact, utilisateur=None,
+                          lieu_cree: bool = False) -> list[str]:
+    """Message vocal : numéro de l'appelant ajouté à l'établissement connu et à la personne
+    connue qui appelle (D125). Rend les phrases ajoutées au résumé du message."""
+    phrases = []
+    if lieu is not None and not lieu_cree:
+        ajout = apprendre_numero(message, lieu, utilisateur)
+        if ajout is not None:
+            phrases.append(_phrase_numero(ajout, "de l'établissement"))
+    if contact is not None:
+        ajout = apprendre_numero(message, contact, utilisateur)
+        if ajout is not None:
+            phrases.append(_phrase_numero(ajout, "de la personne qui appelle"))
+    if phrases:
+        message.refresh_from_db(fields=["resume"])
+        _changer(message, resume=" ; ".join([message.resume, *phrases])[:300])
+    return phrases
+
+
+def proposer_numero_lu(message: MessageRecu, lecture: dict, lieu, contact,
+                       utilisateur=None) -> list:
+    """Décision D125 : un numéro LU par l'assistant dans un e-mail (signature, corps) ne
+    s'écrit jamais tout seul. Il devient une proposition « Ajouter le … à la fiche de … ? »
+    (« À vérifier »), sur la fiche de l'expéditeur connu (la personne, sinon son
+    établissement). Écarté s'il ne figure pas tel quel dans le texte du message."""
+    from apps.referentiels import telephones
+
+    numero = (lecture or {}).get("telephone") or ""
+    if message.est_vocal or not numero:
+        return []
+    fiche = contact if contact is not None else lieu
+    if fiche is None:
+        return []
+    jour = f"{_jour(message.recu_le):%d/%m/%Y}"
+    proposition = telephones.proposer_numero(
+        fiche, numero, texte=message.texte_a_lire, note=f"e-mail du {jour}",
+        explication=f"Lu dans l'e-mail reçu le {jour} (signature ou corps du message).",
+        origine=message.demande_ia, message=message, utilisateur=utilisateur)
+    return [proposition] if proposition is not None else []
+
+
+def _contact_de_l_expediteur(message: MessageRecu):
+    from apps.referentiels.models import Contact
+
+    if not message.expediteur_adresse or message.est_vocal:
+        return None
+    trouves = list(Contact.objects.actifs().filter(
+        email__iexact=message.expediteur_adresse)[:2])
+    return trouves[0] if len(trouves) == 1 else None
 
 
 def resoudre_lieu(message: MessageRecu, lecture: dict):
@@ -586,6 +661,9 @@ def appliquer_lecture(message: MessageRecu, lecture: dict, utilisateur=None) -> 
                  resume="L'assistant n'y a pas trouvé de demande de bilan : gardé à trier.")
         if message.pieces.filter(etat=EtatPiece.A_CLASSER).exists():
             _changer(message, resume="Pas de demande de bilan lue ; pièces jointes à classer.")
+        lieux = _lieux_de_l_expediteur(message)
+        proposer_numero_lu(message, lecture, lieux[0] if len(lieux) == 1 else None,
+                           _contact_de_l_expediteur(message), utilisateur)
         tracer("boite_message_lu", message, demandes=0)
         return
     lieu, candidats = resoudre_lieu(message, lecture)
@@ -605,6 +683,18 @@ def appliquer_lecture(message: MessageRecu, lecture: dict, utilisateur=None) -> 
     if cree:
         ouvrir_tache_lieu(message, lieu, utilisateur)
     creer_demandes(message, lecture, lieu, utilisateur)
+    _apres_demandes(message, lecture, lieu, utilisateur, lieu_cree=cree)
+
+
+def _apres_demandes(message: MessageRecu, lecture: dict, lieu, utilisateur,
+                    lieu_cree: bool) -> list[str]:
+    """Numéro de l'appelant (message vocal) ajouté aux fiches connues ; numéro lu dans un
+    e-mail proposé (D125)."""
+    contact = _demandeur_connu(message, lecture, lieu)
+    if message.est_vocal:
+        return _noter_numeros_appris(message, lieu, contact, utilisateur, lieu_cree=lieu_cree)
+    proposer_numero_lu(message, lecture, None if lieu_cree else lieu, contact, utilisateur)
+    return []
 
 
 def _demande_ouverte_du_patient(patient):
@@ -630,6 +720,13 @@ def _demandeur_connu(message: MessageRecu, lecture: dict, lieu):
             email__iexact=message.expediteur_adresse)[:2])
         if len(par_adresse) == 1:
             return par_adresse[0]
+    if message.est_vocal and lecture.get("telephone"):
+        # La personne qui appelle, reconnue par son numéro (l'un de ceux de sa fiche, D124).
+        from apps.referentiels.telephones import contacts_du_numero
+
+        par_numero = contacts_du_numero(lecture["telephone"])
+        if len(par_numero) == 1:
+            return par_numero[0]
     return None
 
 
@@ -729,7 +826,9 @@ def creer_demandes(message: MessageRecu, lecture: dict, lieu, utilisateur=None) 
                    "prenom": lecture.get("demandeur_prenom") or ""}
         telephone = lecture.get("telephone") or ""
         if telephone:
-            portable = telephone.replace(" ", "")[:2] in ("06", "07")
+            from apps.referentiels.telephones import SorteNumero, sorte_selon_numero
+
+            portable = sorte_selon_numero(telephone) == SorteNumero.PORTABLE
             valeurs["telephone_portable" if portable else "telephone_fixe"] = telephone
         if message.expediteur_adresse and not message.est_vocal:
             valeurs["email"] = message.expediteur_adresse
@@ -820,9 +919,13 @@ def fiche_relue(message_pk, genre: str, objet, utilisateur, cree: bool) -> list[
         if cree:
             ouvrir_tache_lieu(message, objet, utilisateur)
         creees = creer_demandes(message, message.lecture, objet, utilisateur)
+        phrases = []
         n = len(creees)
-        return [f"{n} demande{'s' if n > 1 else ''} de bilan créée{'s' if n > 1 else ''} "
-                "d'après le message reçu"] if n else []
+        if n:
+            phrases.append(f"{n} demande{'s' if n > 1 else ''} de bilan créée"
+                           f"{'s' if n > 1 else ''} d'après le message reçu")
+        phrases += _apres_demandes(message, message.lecture, objet, utilisateur, lieu_cree=cree)
+        return phrases
     if genre == "contact":
         poses = 0
         for demande in demandes_du_message(message):
@@ -832,8 +935,17 @@ def fiche_relue(message_pk, genre: str, objet, utilisateur, cree: bool) -> list[
                 tracer("demande_demandeur", demande, utilisateur=utilisateur,
                        contact=objet.pk, source="boite")
                 poses += 1
-        return [f"demandeur de {poses} demande{'s' if poses > 1 else ''} de bilan"] \
+        phrases = [f"demandeur de {poses} demande{'s' if poses > 1 else ''} de bilan"] \
             if poses else []
+        if not cree and message.est_vocal:
+            # Personne déjà connue choisie à la relecture : le numéro de l'appelant est
+            # ajouté à sa fiche s'il n'y est pas (D125).
+            ajout = apprendre_numero(message, objet, utilisateur)
+            if ajout is not None:
+                phrases.append(_phrase_numero(ajout, "de la personne qui appelle"))
+        elif not cree and message.lecture:
+            proposer_numero_lu(message, message.lecture, None, objet, utilisateur)
+        return phrases
     return []
 
 
@@ -1003,11 +1115,26 @@ def recopier_renseignements(message: MessageRecu, utilisateur) -> list[str]:
         if valeur and not (getattr(lieu, champ) or "").strip():
             setattr(lieu, champ, valeur)
             faits.append(champ)
+    from apps.referentiels import telephones
+
+    numero = (message.renseignements.get("telephone") or "").strip()
+    # D124 : un numéro trouvé, différent de ceux de la fiche, rejoint ses « Autres numéros »
+    # au lieu d'être perdu (même geste de l'utilisateur).
+    numero_a_ajouter = bool(numero) and "telephone" not in faits \
+        and not telephones.a_le_numero(lieu, numero)
+    if not faits and not numero_a_ajouter:
+        raise GesteRefuse("Les champs de la fiche sont déjà remplis : rien n'a changé.")
+    if faits:
+        lieu.full_clean()
+        lieu.save(update_fields=[*faits, "modifie_le"])
+        tracer("modification", lieu, utilisateur=utilisateur, champs=faits, source="boite")
+    if numero_a_ajouter and telephones.apprendre(
+            lieu, numero, regle=telephones.AUTRES,
+            note=f"trouvé le {_jour(message.releve_le):%d/%m/%Y}", utilisateur=utilisateur,
+            source="boite", message=message.pk) is not None:
+        faits.append("autres_numeros")
     if not faits:
         raise GesteRefuse("Les champs de la fiche sont déjà remplis : rien n'a changé.")
-    lieu.full_clean()
-    lieu.save(update_fields=[*faits, "modifie_le"])
-    tracer("modification", lieu, utilisateur=utilisateur, champs=faits, source="boite")
     return faits
 
 
@@ -1086,8 +1213,36 @@ def messages_utiles(limite: int = 20) -> list[MessageRecu]:
     return resultat
 
 
+A_TRIER_SUR_L_ACCUEIL = 10
+LONGUEUR_APERCU = 160
+
+
+def _a_trier():
+    return MessageRecu.objects.filter(etat=EtatMessage.A_TRIER, vu_le__isnull=True)
+
+
 def nombre_a_trier() -> int:
-    return MessageRecu.objects.filter(etat=EtatMessage.A_TRIER, vu_le__isnull=True).count()
+    return _a_trier().count()
+
+
+def apercu(message: MessageRecu, longueur: int = LONGUEUR_APERCU) -> str:
+    """Début du texte (ou de la transcription) sur une ligne : espaces et retours à la ligne
+    ramenés à un seul espace, coupé au-delà de ``longueur`` caractères."""
+    corps = (message.transcription if message.est_vocal else message.texte) or ""
+    ligne = " ".join(corps.split())
+    return ligne if len(ligne) <= longueur else ligne[:longueur - 1].rstrip() + "…"
+
+
+def messages_a_trier(limite: int = A_TRIER_SUR_L_ACCUEIL) -> list[MessageRecu]:
+    """Décision D110 du 22/11/2026 : les e-mails que le logiciel ne sait pas classer (ni
+    demande, ni ordonnance, ni notaire) s'affichent UN PAR UN sur l'accueil, du plus récent
+    au plus ancien (``limite`` au plus ; les autres derrière « Voir les N autres »). Un
+    message classé (lu, repris) ou écarté (« C'est fait ») quitte la liste. Chaque message
+    porte ``apercu`` : le début de son texte sur une ligne."""
+    resultat = list(_a_trier().order_by("-recu_le", "-pk")[:max(0, limite)])
+    for message in resultat:
+        message.apercu = apercu(message)
+    return resultat
 
 
 def message_d_origine(demande) -> MessageRecu | None:

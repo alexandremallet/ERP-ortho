@@ -1,5 +1,7 @@
 {% comment %}Explication sous l'interrupteur « Facturer le déplacement (IK/IF) sur ce patient »
-   (décisions D10 et D11). Rendu aussi hors bande après chaque saisie de la visite.{% endcomment %}
+   (décisions D10 et D11). Rendu aussi hors bande après chaque saisie de la visite : elle dit
+   toujours sur quel patient le déplacement de la visite est facturé, pour que cocher ou
+   décocher la case montre son effet (retours du 22/11/2026).{% endcomment %}
 <div class="acte-deplacement-info" id="acte-{{ acte.pk }}-deplacement-info" aria-live="polite"{% if oob %} hx-swap-oob="true"{% endif %}>
   {% if acte.deplacement_choisi and not acte.porte_deplacement %}
     {% if not acte.est_realise %}
@@ -9,5 +11,11 @@
     {% elif porteur and porteur.est_fige %}
       <p class="avertissement avertissement-attention">Le déplacement est déjà facturé avec l'acte de {{ porteur.patient.reference }} : il ne peut plus changer de patient.</p>
     {% endif %}
+  {% elif acte.porte_deplacement and acte.deplacement_choisi %}
+    <p class="aide deplacement-etat">Le déplacement de la visite est facturé sur ce patient, comme vous l'avez choisi.</p>
+  {% elif acte.porte_deplacement %}
+    <p class="aide deplacement-etat">Le déplacement de la visite est facturé sur ce patient, choisi automatiquement : une visite compte toujours un déplacement, sur un seul patient. Case décochée, l'application le place seule ; pour le mettre sur un autre patient, cochez la case sur son acte.</p>
+  {% elif page_actes == "acte" and porteur and porteur.pk != acte.pk %}
+    <p class="aide deplacement-etat">Le déplacement de la visite est facturé sur {{ porteur.patient.reference }}{% if porteur.deplacement_choisi %}, comme vous l'avez choisi{% else %}, choisi automatiquement{% endif %}.{% if acte.est_realise and acte.circuit != "E" and not porteur.est_fige and not acte.est_fige %} Cochez la case pour le facturer sur ce patient à la place.{% endif %}</p>
   {% endif %}
 </div>

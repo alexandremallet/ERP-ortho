@@ -10,4 +10,9 @@
       {% for nom, aide in champs %}{% champ parametres nom aide=aide %}{% endfor %}
     </section>
   {% endfor %}
+  <section class="groupe-champs" id="groupe-dictee">
+    <h2>Dictée à la voix</h2>
+    <p class="aide">Un micro est placé à côté de chaque champ de texte : touchez-le, parlez, touchez-le de nouveau pour arrêter. Le texte s'écrit dans le champ et s'enregistre.</p>
+    {% include "socle/_dictee.html" %}
+  </section>
 {% endblock %}

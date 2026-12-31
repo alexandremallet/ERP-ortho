@@ -1,16 +1,36 @@
 <!doctype html>
+{% load static %}
 {% comment %}
-  Compte rendu de bilan orthophonique (CRBO), A4, autonome : aucune ressource externe.
-  Mise en page du modèle de l'orthophoniste (décision D50, templates/bilans/crbo.docx,
-  hors git) : bandeau et titre, « Informations & Contexte » et bloc destinataire,
-  « Observations générales et clinique », tableau « Motricité bucco-faciale » (zone,
-  praxies évaluées, perturbations), « Commentaires spécifiques », « Observations au repas »
-  (SOLIDES / LIQUIDES), « Diagnostic Orthophonique », « Stratégies d’adaptation », remise
-  à l'équipe soignante et confidentialité, signature, pied de page.
-  Chaque rubrique à choix liste tous ses choix, case cochée devant ceux retenus.
-  Coordonnées, qualité et signature : paramètres du cabinet et des comptes rendus.
-  Feuille blanche, quel que soit le thème de l'application. Repères pour les tests :
-  data-rubrique (rubrique), data-valeur (valeur), data-choix / data-retenu (choix).
+  Compte rendu de bilan orthophonique (CRBO), DEUX pages A4 au plus (décision D133),
+  autonome : aucune ressource externe dans le document imprimé.
+  Mise en page du modèle de l'orthophoniste (templates/bilans/crbo.docx, export Word du
+  Google Doc, hors git ; relevé dans sorties/retours-2211/modele-google-doc-structure.md),
+  bloc par bloc, dans son ordre et À SES TAILLES : marges de 5 mm ; texte Arial 10 pt,
+  libellés des tableaux 11 pt, titres de bloc et titre du document 12 pt, signature 12 pt,
+  mentions 9 pt, pied de page 10 pt ; une case par ligne pour les difficultés au repas,
+  les défauts du diagnostic et les stratégies ; hauteurs minimales des cadres du modèle
+  (bandeau 22 mm, indications 17,5 mm, en-tête de la motricité 6,2 mm, « Commentaires
+  spécifiques » 50 mm) ; case grise à droite du diagnostic.
+  Blocs : bandeau et titre en capitales ; « Informations & Contexte » (Patient / Naissance,
+  Type de bilan / Date du bilan, Facturation, Indications) et bloc destinataire à droite ;
+  « Observations générales et clinique » (libellé, cases sur cinq colonnes, une ligne sur
+  deux grisée) ; « Motricité bucco-faciale » (Zone, Praxies évaluées, Perturbations) ;
+  « Commentaires spécifiques » (cadre) ; « Observations au repas » (SOLIDES / LIQUIDES,
+  difficultés) ; « Diagnostic Orthophonique » ; « Stratégies d’adaptation » ; remise à
+  l'équipe soignante et confidentialité, signature ; pied de page.
+  Conclusion et projet thérapeutique (données communes, absents du modèle) : sous le
+  diagnostic, sur toute la largeur.
+  Deux pages au plus : le script crbo_deux_pages.js découpe le document en morceaux
+  insécables (data-insecable : une ligne de tableau, un défaut, une stratégie… ;
+  « titre » reste avec ce qui le suit, « suite » avec ce qui le précède) et place le saut
+  de page lui-même : jamais un titre de bloc seul en bas de page, jamais la signature seule
+  en haut de la page 2. Si le contenu dépasse deux pages, le texte est réduit juste assez,
+  jusqu'au plancher de lisibilité (rendu.TAILLE_MIN_PT).
+  Écarts voulus : D84 (toux directe / secondaire), D85 (phrase « impactant » inchangée),
+  D86 (image de la signature), D104 et D134 (un seul trouble écrit : « Dysphagie légère à
+  modérée » ou « Presbyphagie », sans degré).
+  Repères pour les tests : data-rubrique (rubrique), data-valeur (valeur), data-choix /
+  data-retenu (choix), data-insecable (morceaux), data-pages / data-echelle (mise en page).
 {% endcomment %}
 <html lang="fr">
 <head>
@@ -19,121 +39,140 @@
 <style>
   {% for graisse, donnees in polices %}@font-face { font-family: "Comfortaa Modele"; font-weight: {{ graisse }}; src: url(data:font/ttf;base64,{{ donnees }}) format("truetype"); }
   {% endfor %}
-  /* Marges du modèle (0,5 cm) ; pied de page du modèle répété en bas de chaque page. */
+  /* Page A4, marges du modèle ; pied de page du modèle répété en bas de chaque page. */
   @page {
-    size: A4; margin: 5mm 5mm 14mm 5mm;
-    @bottom-center { content: {{ pied_de_page_css }}; white-space: pre; text-align: center; vertical-align: top; padding-top: 2.5mm; font-family: "Comfortaa Modele", "Comfortaa", "Segoe UI", Arial, sans-serif; font-size: 10pt; color: #434343; line-height: 1.3; }
+    size: A4; margin: {{ page.haut }}mm {{ page.cotes }}mm {{ page.bas }}mm {{ page.cotes }}mm;
+    @bottom-center { content: {{ pied_de_page_css }}; white-space: pre; text-align: center; vertical-align: top; padding-top: 1.5mm; font-family: "Comfortaa Modele", "Comfortaa", "Segoe UI", Arial, sans-serif; font-size: 10pt; color: #434343; line-height: 1.15; }
   }
+  /* --e : échelle du texte et des cadres, réglée par le script (1 = tailles du modèle). */
+  :root { --e: 1; }
   * { box-sizing: border-box; }
   html, body { background: #fff; }
-  body { font-family: Arial, "Liberation Sans", Helvetica, sans-serif; font-size: 11pt; color: #000; margin: 0; line-height: 1.15; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: Arial, "Liberation Sans", Helvetica, sans-serif; font-size: calc({{ page.taille }}pt * var(--e)); color: #000; margin: 0; line-height: 1.15; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .page-crbo { width: {{ page.largeur }}mm; }
   .comfortaa, h1, h2.titre-bloc span, .entete-colonne { font-family: "Comfortaa Modele", "Comfortaa", "Segoe UI", Arial, sans-serif; }
-  .petit { font-size: 10pt; }
-  .gris { color: #434343; }
-  .souligne { text-decoration: underline; }
   .texte-libre { white-space: pre-line; }
-  table { border-collapse: collapse; width: 100%; }
-  td, th { vertical-align: top; padding: 1mm 1.4mm; }
-  .bandeau-apercu { border: 2px dashed #b3261e; color: #b3261e; padding: 4px 8px; margin: 0 0 6px; font-weight: 600; text-align: center; }
+  table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+  td, th { vertical-align: top; padding: 0 0.5em; }
+  tr, li, [data-insecable] { break-inside: avoid; }
+  /* Saut de page placé par le script (D133) ; pas d'espace avant un titre en haut de page. */
+  .saut-avant { break-before: page; margin-top: 0 !important; }
 
-  /* Pied de page : imprimé dans la marge de chaque page (@page) ; à l'écran (aperçu),
-     affiché une fois en bas du document. */
-  footer.pied-page { text-align: center; font-size: 10pt; color: #434343; line-height: 1.3; margin-top: 6mm; }
-  @media print { footer.pied-page { display: none; } }
+  /* Éléments de l'écran seulement (aperçu dans l'application). */
+  .bandeau-apercu { border: 2px dashed #b3261e; color: #b3261e; padding: 4px 8px; margin: 0 0 6px; font: 600 11pt Arial, sans-serif; text-align: center; width: {{ page.largeur }}mm; }
+  footer.pied-page { width: {{ page.largeur }}mm; text-align: center; font-size: 10pt; color: #434343; line-height: 1.15; margin-top: 4mm; }
+  @media print { footer.pied-page, .bandeau-apercu { display: none; } }
 
-  /* En-tête : bandeau du cabinet (redessiné, sans l'image du modèle) et titre. */
-  table.en-tete { width: 180mm; margin-bottom: 4mm; }
-  table.en-tete td { padding: 0; vertical-align: middle; height: 22mm; }
+  /* En-tête : bandeau du cabinet (redessiné, sans l'image du modèle) et titre (12 pt). */
+  table.en-tete { width: 179.9mm; }
+  table.en-tete td { padding: 0; vertical-align: middle; height: calc(22mm * var(--e)); }
   td.cellule-bandeau { width: 113mm; }
-  .bandeau { display: flex; align-items: center; gap: 3mm; width: max-content; min-width: 79mm; max-width: 111mm; height: 18.6mm; margin-left: 1.3mm; background: #999999; color: #fff; padding: 1.5mm 2.5mm; }
-  .bandeau svg { flex: 0 0 auto; width: 20mm; height: 15.5mm; }
-  .bandeau .nom { font-size: 13pt; line-height: 1.1; white-space: nowrap; }
-  .bandeau .qualite, .bandeau .courriel { font-size: 7.5pt; line-height: 1.35; }
+  .bandeau { display: flex; align-items: center; gap: 2.5mm; width: max-content; min-width: 79mm; max-width: 111mm; height: calc(15mm * var(--e)); margin-left: 1.3mm; background: #999999; color: #fff; padding: 0.8mm 2.5mm; }
+  .bandeau svg { flex: 0 0 auto; width: 15mm; height: 12mm; }
+  .bandeau .nom { font-size: 1.4em; line-height: 1.1; white-space: nowrap; }
+  .bandeau .qualite, .bandeau .courriel { font-size: 0.9em; line-height: 1.25; }
   .bandeau .courriel::before { content: "✉ "; }
-  h1 { font-size: 12pt; font-weight: 700; text-align: center; margin: 0; line-height: 1.6; }
+  h1 { font-size: 1.2em; font-weight: 700; text-align: center; margin: 0; line-height: 1.15; }
 
-  /* Titres de bloc : texte blanc, gras, sur fond gris (style « Titre 1 » du modèle). */
-  h2.titre-bloc { margin: 3.5mm 0 1.5mm 2.5mm; font-size: 12pt; font-weight: 700; line-height: 1.2; break-after: avoid; }
+  /* Titres de bloc : 12 pt, texte blanc, gras, sur fond gris (style « Titre 1 » du modèle,
+     10 pt d'espace avant). */
+  h2.titre-bloc { margin: 0.85em 0 0.25em 2.5mm; font-size: 1.2em; font-weight: 700; line-height: 1.15; break-after: avoid; }
   h2.titre-bloc span { background: #999999; color: #fff; padding: 0 1mm; }
 
-  /* Cases à cocher des choix. */
-  .choix { display: inline-flex; align-items: flex-start; gap: 1.4mm; font-size: 10pt; }
-  .case { flex: 0 0 auto; display: inline-block; width: 3.1mm; height: 3.1mm; border: 0.3mm solid #000; margin-top: 0.5mm; position: relative; background: #fff; }
-  .retenu > .case::before, .retenu > .case::after { content: ""; position: absolute; left: 50%; top: -12%; width: 0.4mm; height: 124%; background: #000; }
+  /* Cases à cocher des choix (puces du modèle). */
+  .choix { display: inline-flex; align-items: flex-start; gap: 0.3em; vertical-align: top; }
+  .case { flex: 0 0 auto; display: inline-block; width: 0.9em; height: 0.9em; border: 0.25mm solid #000; margin-top: 0.1em; position: relative; background: #fff; }
+  .retenu > .case::before, .retenu > .case::after { content: ""; position: absolute; left: 50%; top: -12%; width: 0.35mm; height: 124%; background: #000; }
   .retenu > .case::before { transform: translateX(-50%) rotate(45deg); }
   .retenu > .case::after { transform: translateX(-50%) rotate(-45deg); }
-  .retenu > .libelle-choix { font-weight: 700; }
-  .precision, .commentaire { font-size: 9.5pt; font-style: italic; }
+  .retenu > .libelle-choix, .retenu .libelle-choix { font-weight: 700; }
+  .precision, .commentaire { font-style: italic; }
   ul.liste-choix { list-style: none; margin: 0; padding: 0; }
-  ul.liste-choix li { margin: 0 0 0.6mm; }
 
-  /* Informations & Contexte. */
-  table.infos { width: 199.7mm; }
-  table.infos > tbody > tr > td { padding: 0; min-height: 65mm; height: 65mm; }
+  /* Informations & Contexte (colonne de 81,5 mm, libellés 10 pt) et bloc destinataire. */
+  table.infos > tbody > tr > td { padding: 0; }
   td.contexte { width: 81.5mm; }
-  td.cadre-destinataire { width: 118.2mm; }
   table.champs-infos { width: 78.8mm; margin-left: 1mm; }
-  table.champs-infos td { border-top: 0.25mm solid #999999; padding: 1.2mm 1.6mm; }
-  table.champs-infos td.etiquette { width: 26.2mm; text-align: right; font-size: 10pt; text-decoration: underline; border-left: 0.25mm solid #999999; }
+  table.champs-infos td { padding: 0.15em 0.55em; }
+  table.champs-infos td.valeur { font-size: 1.1em; }
+  table.champs-infos tr:first-child td { border-top: 0.25mm solid #999999; padding-top: 0.25em; }
+  table.champs-infos td.etiquette { width: 26.2mm; text-align: right; text-decoration: underline; border-left: 0.25mm solid #999999; }
   table.champs-infos td.valeur { border-right: 0.25mm solid #999999; }
-  table.champs-infos tr:last-child td { border-bottom: 0.25mm solid #999999; }
-  td.indications { border-left: 0.25mm solid #999999; border-right: 0.25mm solid #999999; height: 17.5mm; }
-  td.indications .etiquette-indications { font-size: 10pt; text-decoration: underline; }
-  .destinataire { margin: 13mm 0 0 21mm; width: 83mm; min-height: 29mm; line-height: 1.35; }
+  td.indications { border: 0.25mm solid #999999; border-top: none; height: calc(17.5mm * var(--e)); padding-bottom: 0.25em; }
+  .etiquette-indications { text-decoration: underline; }
+  td.cadre-destinataire { vertical-align: middle; }
+  .destinataire { margin: calc(13.2mm * var(--e)) 0 0 21mm; width: 83mm; line-height: 1.15; font-size: 1.1em; }
 
-  /* Tableaux de rubriques (observations, motricité, repas). */
-  table.grille { width: 198.4mm; border: 0.35mm solid #999999; }
-  table.grille > tbody > tr:nth-child(even) > td, table.grille > tbody > tr.gris > td { background: #f3f3f3; }
+  /* Tableaux de rubriques (observations, motricité, repas) : libellés 11 pt, cases 10 pt. */
+  table.grille { border: 0.35mm solid #999999; }
+  table.grille > tbody > tr.gris > td { background: #f3f3f3; }
   table.grille > tbody > tr.blanc > td { background: #fff; }
-  table.observations td.etiquette { width: 53.2mm; text-align: right; font-weight: 700; }
-  table.observations td.cellule-choix { width: 29mm; }
-  table.motricite td, table.motricite th { border: 0.25mm solid #999999; }
-  table.motricite th { font-weight: 700; text-align: center; background: #fff; }
-  table.motricite td.zone { width: 24.3mm; text-align: center; font-weight: 700; }
-  table.motricite td.praxies { width: 72mm; font-style: italic; font-size: 10pt; }
-  .commentaires { border: 0.25mm solid #999999; min-height: 50mm; padding: 2mm; width: 198.1mm; }
-  table.repas { width: 177.8mm; border: none; }
+  table.observations { width: 198.4mm; }
+  /* Cellules serrées comme le modèle : « Dissociation auto-volontaire » (11 pt gras) et une
+     case cochée en gras tiennent sur une ligne dans les colonnes du modèle. */
+  table.observations td, table.motricite td { padding-left: 1mm; padding-right: 1mm; }
+  table.observations td { padding-top: 0.02em; padding-bottom: 0.02em; vertical-align: middle; }
+  table.observations td.etiquette { text-align: right; font-weight: 700; font-size: 1.1em; padding: 0 0.6mm 0 0; }
+  tr.suite td.commentaire { padding-top: 0; vertical-align: top; }
+  table.motricite { width: 198.2mm; }
+  table.motricite td, table.motricite th { vertical-align: middle; padding-top: 0.05em; padding-bottom: 0.05em; }
+  table.motricite tr.entete-motricite th { font-weight: 700; font-size: 1.1em; text-align: center; background: #fff; border-bottom: 0.25mm solid #999999; height: calc(6.2mm * var(--e)); }
+  table.motricite td.zone { text-align: center; font-weight: 700; font-size: 1.1em; }
+  table.motricite td.praxies { font-style: italic; }
+  table.commentaires { width: 198.1mm; margin-left: 0.3mm; }
+  table.commentaires td { border: 0.25mm solid #999999; height: calc(50mm * var(--e)); padding: 0.2em 0.6em; }
+  table.repas { width: 177.8mm; border: none; margin-left: 1.1mm; }
   table.repas td { border: 0.25mm solid #999999; }
-  table.repas td.titre-ligne { width: 25.4mm; text-align: center; font-weight: 700; font-size: 10pt; vertical-align: middle; }
-  table.repas td.etat { width: 25mm; }
-  table.repas tr.entete-repas td { background: #fff; font-weight: 700; font-size: 10pt; color: #434343; text-align: center; }
-  table.repas tr.entete-repas td.vide { border-top: none; border-left: none; }
+  table.repas tr.ligne-repas > td { border-top-color: #fff; border-bottom-color: #fff; }
+  table.repas tr.ligne-repas:last-child > td { border-bottom-color: #999999; }
+  table.repas tr.entete-repas + tr > td { border-top-color: #999999; }
+  table.repas td.titre-ligne { text-align: center; font-weight: 700; vertical-align: middle; }
+  table.repas td.etat { vertical-align: middle; padding-left: 1.2em; }
+  table.repas td.difficultes { vertical-align: middle; padding-top: 0.05em; padding-bottom: 0.05em; }
+  table.repas tr.entete-repas td { background: #fff; font-weight: 700; color: #434343; text-align: center; vertical-align: middle; }
+  table.repas tr.entete-repas td.vide-gauche { border-top-color: #fff; border-left-color: #fff; }
+  table.repas tr.entete-repas td.vide-droite { border-top-color: #fff; border-right-color: #fff; }
 
-  /* Diagnostic et stratégies. */
-  table.diagnostic, table.strategies { width: 195.6mm; }
+  /* Diagnostic (case grise à droite, comme le modèle) et stratégies. */
+  table.diagnostic { width: 195.5mm; margin-top: 1.4mm; }
+  table.strategies { width: 194.7mm; margin-top: 1.4mm; }
   table.diagnostic td.cadre, table.strategies td.cadre { border: 0.25mm solid #999999; }
-  table.diagnostic td.droite { width: 56.4mm; background: #f3f3f3; font-size: 10pt; }
-  .severite { margin: 0 0 1.5mm; }
-  .severite .etiquette { font-weight: 700; font-size: 10pt; text-decoration: underline; }
-  ul.defauts { list-style: none; margin: 0; padding: 0 0 0 4mm; }
-  ul.defauts li { margin: 0 0 0.8mm; }
+  table.diagnostic td.cadre { padding-top: 0.1em; padding-bottom: 0.1em; }
+  table.diagnostic td.case-grise, table.diagnostic td.conclusion { background: #f3f3f3; }
+  td.cellule-titre { padding: 0; border-bottom: 0.25mm solid #999999; }
+  td.cellule-titre h2.titre-bloc { margin-top: 0; }
+  .trouble { margin: 0 0 0.2em; font-weight: 700; }
+  .trouble .nom-trouble { text-decoration: underline; }
+  ul.defauts { padding: 0 0 0 1.4em; }
+  /* Le modèle écrit chaque défaut en gras ; la case dit s'il est retenu. */
   ul.defauts .libelle-choix { font-weight: 700; }
-  ul.strategies { margin: 0; padding-left: 7.5mm; font-size: 10pt; }
-  ul.strategies > li { margin: 0 0 1mm; }
-  ul.sous-strategies { list-style: "-  "; margin: 0.6mm 0 0; padding-left: 12mm; }
-  ul.sous-strategies > li { margin: 0 0 0.8mm; }
+  .conclusion-titre { font-weight: 700; }
+  ul.strategies { margin: 0; padding: 0.15em 0.5em 0 2.4em; }
+  ul.strategies-fin { padding-bottom: 0.2em; }
+  ul.sous-strategies { list-style: "-  "; margin: 0; padding-left: 3.2em; }
   .phrase { font-weight: 700; text-decoration: underline; }
-  .etiquette-strategie { text-decoration: underline; }
-  .choix-en-ligne .choix { margin-right: 3mm; }
+  .etiquette-sous-strategie { text-decoration: underline; }
 
-  /* Remise, confidentialité, signature. */
-  table.signature { width: 195.6mm; margin-top: 2mm; break-inside: avoid; }
-  table.signature td.mentions { width: 128.3mm; text-align: center; font-size: 9pt; vertical-align: middle; }
-  table.signature td.signataire { font-style: italic; color: #434343; padding-top: 21mm; padding-left: 2.5mm; }
-  /* Image de la signature (décision D86) : à la place de l'espace pour signer à la main,
-     même hauteur totale, au-dessus du nom. */
-  table.signature td.signataire.avec-image { padding-top: 1mm; }
-  img.image-signature { display: block; max-width: 60mm; max-height: 19mm; width: auto; height: auto; margin: 0 0 1mm; }
-  .discret { color: #555; font-size: 8pt; }
-  .acces-direct { font-size: 8.5pt; color: #333; margin: 1mm 0 0; }
-  section.bloc-autre { margin: 3mm 0; }
+  /* Dernière ligne du tableau des stratégies (modèle) : mentions (9 pt) à gauche,
+     signature (12 pt) à droite. */
+  tr.pied td { border: none; }
+  tr.pied td.mentions { width: 130.7mm; text-align: center; font-size: 0.9em; font-style: italic; vertical-align: middle; padding: 1mm 2mm 0.25em; }
+  tr.pied td.signataire { font-size: 1.2em; font-style: italic; color: #434343; padding-top: calc(10mm * var(--e)); padding-left: 2.5mm; }
+  /* Image de la signature (décision D86) : à la place de l'espace pour signer à la main. */
+  tr.pied td.signataire.avec-image { padding-top: 0.8mm; }
+  img.image-signature { display: block; max-width: 50mm; max-height: calc(14mm * var(--e)); width: auto; height: auto; margin: 0 0 0.3mm; }
+  .acces-direct { font-size: 1em; color: #333; margin: 0.4mm 0 0; font-style: normal; }
+  section.bloc-autre { margin: 1.2mm 0; }
 </style>
 </head>
-<body data-document="crbo" data-bilan="{{ bilan.pk }}" data-version-schema="{{ version_schema }}">
+<body data-document="crbo" data-bilan="{{ bilan.pk }}" data-version-schema="{{ version_schema }}"
+      data-hauteur-utile-mm="{{ page.hauteur_utile }}" data-echelle-min="{{ page.echelle_min }}" data-pages-max="{{ page.pages_max }}">
 {% if apercu %}<p class="bandeau-apercu">Aperçu — compte rendu non finalisé</p>{% endif %}
+{% if ecran %}<p class="bandeau-apercu" id="alerte-depassement" hidden>{{ message_depassement }}</p>{% endif %}
+<main class="page-crbo">
 
 {# --- En-tête : bandeau du cabinet et titre ------------------------------------------- #}
-<table class="en-tete">
+<table class="en-tete" data-insecable="titre">
   <tr>
     <td class="cellule-bandeau">
       <div class="bandeau comfortaa" aria-label="Cabinet">
@@ -151,7 +190,7 @@
 </table>
 
 {# --- Informations & Contexte, et bloc destinataire ----------------------------------- #}
-<table class="infos" data-bloc="{{ entete.code }}">
+<table class="infos" data-bloc="{{ entete.code }}" data-insecable="">
   <tr>
     <td class="contexte">
       <h2 class="titre-bloc"><span>{{ entete.libelle }}</span></h2>
@@ -165,7 +204,7 @@
           <td class="valeur"><span data-valeur="type_bilan">{{ e.type_bilan.lignes|join:" " }}</span><br><span data-valeur="date_bilan">{{ e.date_bilan.lignes|join:" " }}</span></td>
         </tr>
         <tr>
-          <td class="etiquette"><span data-rubrique="cotation">{{ e.cotation.libelle }}</span></td>
+          <td class="etiquette comfortaa"><span data-rubrique="cotation">{{ e.cotation.libelle }}</span></td>
           <td class="valeur comfortaa"><span data-valeur="cotation" title="{{ e.cotation.lignes|join:' ' }}">{{ cotation }}</span></td>
         </tr>
         <tr>
@@ -186,28 +225,29 @@
   </tr>
 </table>
 
-{# --- Observations générales et clinique ---------------------------------------------- #}
+{# --- Observations générales et clinique : libellé, puis cinq colonnes de cases -------- #}
 {% with b=blocs.observations_generales %}{% if b %}
-<h2 class="titre-bloc"><span>{{ b.libelle }}</span></h2>
+<h2 class="titre-bloc" data-insecable="titre"><span>{{ b.libelle }}</span></h2>
 <table class="grille observations" data-bloc="{{ b.code }}">
+  <colgroup><col style="width:53.2mm"><col style="width:23.5mm"><col style="width:31.5mm"><col style="width:34.9mm"><col style="width:26.5mm"><col style="width:28.8mm"></colgroup>
   <tbody>
-  {% for r in b.rubriques %}{% if r.type != "commun" %}
-    <tr data-rubrique="{{ r.code }}" class="{% cycle 'blanc' 'gris' %}">
+  {% for r in b.rubriques %}{% if r.type != "commun" %}{% cycle 'blanc' 'gris' as fond silent %}
+    <tr data-rubrique="{{ r.code }}" class="{{ fond }}" data-insecable="">
       <td class="etiquette">{{ r.libelle }}</td>
       {% if r.type == "texte" %}
         <td colspan="5" data-valeur="{{ r.code }}" data-renseignee="{{ r.renseignee|yesno:'oui,non' }}"><span class="texte-libre"> : {{ r.texte }}</span></td>
       {% else %}
         {% for c in r.choix %}
-          <td class="cellule-choix"{% if forloop.last and r.choix|length < 5 %} colspan="{% if r.choix|length == 4 %}2{% elif r.choix|length == 3 %}3{% elif r.choix|length == 2 %}4{% else %}5{% endif %}"{% endif %}{% if forloop.first %} data-valeur="{{ r.code }}" data-renseignee="{{ r.renseignee|yesno:'oui,non' }}"{% endif %}>
+          <td{% if forloop.last and r.choix|length < 5 %} colspan="{% if r.choix|length == 4 %}2{% elif r.choix|length == 3 %}3{% elif r.choix|length == 2 %}4{% else %}5{% endif %}"{% endif %}{% if forloop.first %} data-valeur="{{ r.code }}" data-renseignee="{{ r.renseignee|yesno:'oui,non' }}"{% endif %}>
             <span class="choix{% if c.retenu %} retenu{% endif %}" data-choix="{{ c.code }}" data-retenu="{{ c.retenu|yesno:'oui,non' }}"><span class="case"></span><span class="libelle-choix">{{ c.libelle }}</span></span>
-            {% if forloop.last and r.commentaire %}<div class="commentaire texte-libre">{{ r.commentaire }}</div>{% endif %}
           </td>
         {% endfor %}
       {% endif %}
     </tr>
+    {% if r.commentaire %}<tr class="suite {{ fond }}" data-insecable="suite"><td></td><td colspan="5" class="commentaire texte-libre">{{ r.commentaire }}</td></tr>{% endif %}
   {% endif %}{% endfor %}
-  {% for r in b.rubriques %}{% if r.type == "commun" and r.renseignee %}
-    <tr data-rubrique="{{ r.code }}">
+  {% for r in b.rubriques %}{% if r.type == "commun" and r.renseignee %}{% cycle 'blanc' 'gris' as fond silent %}
+    <tr data-rubrique="{{ r.code }}" class="{{ fond }}" data-insecable="">
       <td class="etiquette">{{ r.libelle }}</td>
       <td colspan="5" class="texte-libre" data-valeur="{{ r.code }}">{{ r.lignes|join:" " }}</td>
     </tr>
@@ -218,43 +258,44 @@
 
 {# --- Motricité bucco-faciale : zone, praxies évaluées, perturbations ------------------- #}
 {% with b=blocs.motricite_bucco_faciale %}{% if b %}
-<h2 class="titre-bloc"><span>{{ b.libelle }}</span></h2>
+<h2 class="titre-bloc" data-insecable="titre"><span>{{ b.libelle }}</span></h2>
 <table class="grille motricite" data-bloc="{{ b.code }}">
+  <colgroup><col style="width:24.3mm"><col style="width:72mm"><col style="width:22.8mm"><col style="width:28.6mm"><col style="width:25.9mm"><col style="width:24.6mm"></colgroup>
   <tbody>
-    <tr class="blanc"><th class="entete-colonne">Zone</th><th class="entete-colonne">Praxies évaluées</th><th class="entete-colonne" colspan="4">Perturbations</th></tr>
-    {% for r in b.rubriques %}
-      <tr data-rubrique="{{ r.code }}" class="{% cycle 'gris' 'blanc' %}">
+    <tr class="blanc entete-motricite" data-insecable="titre"><th class="entete-colonne">Zone</th><th class="entete-colonne">Praxies évaluées</th><th class="entete-colonne" colspan="4">Perturbations</th></tr>
+    {% for r in b.rubriques %}{% cycle 'gris' 'blanc' as fond silent %}
+      <tr data-rubrique="{{ r.code }}" class="{{ fond }}" data-insecable="">
         <td class="zone">{{ r.libelle }}</td>
-        <td class="praxies">{{ r.praxies|join:" / " }}{% if r.commentaire %}<div class="commentaire texte-libre">{{ r.commentaire }}</div>{% endif %}</td>
+        <td class="praxies">{{ r.praxies|join:" / " }}</td>
         {% for c in r.choix %}
           <td{% if forloop.first %} data-valeur="{{ r.code }}" data-renseignee="{{ r.renseignee|yesno:'oui,non' }}"{% endif %}><span class="choix{% if c.retenu %} retenu{% endif %}" data-choix="{{ c.code }}" data-retenu="{{ c.retenu|yesno:'oui,non' }}"><span class="case"></span><span class="libelle-choix">{{ c.libelle }}</span></span></td>
         {% endfor %}
       </tr>
+      {% if r.commentaire %}<tr class="suite {{ fond }}" data-insecable="suite"><td></td><td colspan="5" class="commentaire texte-libre">{{ r.commentaire }}</td></tr>{% endif %}
     {% endfor %}
   </tbody>
 </table>
 {% endif %}{% endwith %}
 
-{# --- Commentaires spécifiques -------------------------------------------------------- #}
+{# --- Commentaires spécifiques : cadre de 5 cm au moins, comme le modèle ---------------- #}
 {% with b=blocs.commentaires_specifiques %}{% if b %}
-<h2 class="titre-bloc"><span>{{ b.libelle }}</span></h2>
-<div class="commentaires" data-bloc="{{ b.code }}">
-  {% for r in b.rubriques %}<div data-rubrique="{{ r.code }}"><span hidden>{{ r.libelle }}</span><div class="texte-libre" data-valeur="{{ r.code }}" data-renseignee="{{ r.renseignee|yesno:'oui,non' }}">{{ r.texte }}</div></div>{% endfor %}
-</div>
+<h2 class="titre-bloc" data-insecable="titre"><span>{{ b.libelle }}</span></h2>
+<table class="commentaires" data-bloc="{{ b.code }}" data-insecable=""><tr><td>{% for r in b.rubriques %}<div data-rubrique="{{ r.code }}"><span hidden>{{ r.libelle }}</span><div class="texte-libre" data-valeur="{{ r.code }}" data-renseignee="{{ r.renseignee|yesno:'oui,non' }}">{{ r.texte }}</div></div>{% endfor %}</td></tr></table>
 {% endif %}{% endwith %}
 
-{# --- Observations au repas : SOLIDES / LIQUIDES -------------------------------------- #}
+{# --- Observations au repas : SOLIDES / LIQUIDES, une difficulté par ligne -------------- #}
 {% with b=blocs.observations_repas %}{% if b %}
-<h2 class="titre-bloc"><span>{{ b.libelle }}</span></h2>
+<h2 class="titre-bloc" data-insecable="titre"><span>{{ b.libelle }}</span></h2>
 <table class="grille repas" data-bloc="{{ b.code }}">
+  <colgroup><col style="width:25.4mm"><col style="width:24.9mm"><col style="width:25.9mm"><col></colgroup>
   <tbody>
-    <tr class="entete-repas"><td class="vide"></td><td>SOLIDES</td><td>LIQUIDES</td><td class="vide" style="border-right:none;border-top:none"></td></tr>
+    <tr class="entete-repas" data-insecable="titre"><td class="vide-gauche"></td><td>SOLIDES</td><td>LIQUIDES</td><td class="vide-droite"></td></tr>
     {% for l in repas %}
-      <tr class="{% cycle 'gris' 'blanc' %}" data-ligne="{{ l.titre }}">
+      <tr class="ligne-repas {% cycle 'gris' 'blanc' %}" data-ligne="{{ l.titre }}" data-insecable="">
         <td class="titre-ligne">{{ l.titre }}</td>
         <td class="etat">{% if l.solides %}<ul class="liste-choix" data-rubrique="{{ l.solides.code }}" data-valeur="{{ l.solides.code }}" data-renseignee="{{ l.solides.renseignee|yesno:'oui,non' }}"><li hidden>{{ l.solides.libelle }}</li>{% for c in l.solides.etats %}<li><span class="choix{% if c.retenu %} retenu{% endif %}" data-choix="{{ c.code }}" data-retenu="{{ c.retenu|yesno:'oui,non' }}"><span class="case"></span><span class="libelle-choix">{{ c.libelle }}</span></span></li>{% endfor %}</ul>{% endif %}</td>
         <td class="etat">{% if l.liquides %}<ul class="liste-choix" data-rubrique="{{ l.liquides.code }}" data-valeur="{{ l.liquides.code }}" data-renseignee="{{ l.liquides.renseignee|yesno:'oui,non' }}"><li hidden>{{ l.liquides.libelle }}</li>{% for c in l.liquides.etats %}<li><span class="choix{% if c.retenu %} retenu{% endif %}" data-choix="{{ c.code }}" data-retenu="{{ c.retenu|yesno:'oui,non' }}"><span class="case"></span><span class="libelle-choix">{{ c.libelle }}</span></span></li>{% endfor %}</ul>{% endif %}</td>
-        <td data-difficultes="{{ l.codes }}">
+        <td class="difficultes" data-difficultes="{{ l.codes }}">
           <ul class="liste-choix">
             {% for d in l.difficultes %}<li><span class="choix{% if d.retenu %} retenu{% endif %}" data-choix="{{ d.code }}" data-retenu="{{ d.retenu|yesno:'oui,non' }}"><span class="case"></span><span class="libelle-choix">{{ d.libelle }}{% if d.precision %} ({{ d.precision }}){% endif %}</span></span></li>{% endfor %}
             {% if l.autre_libre %}<li><span class="choix{% if l.autres %} retenu{% endif %}" data-choix="autre" data-retenu="{{ l.autres|yesno:'oui,non' }}"><span class="case"></span><span class="libelle-choix">{% if l.titre == "Mastication" %}Autres{% else %}Autre{% endif %} : {% for colonne, texte in l.autres %}{{ texte }}{% if l.autres|length > 1 %} ({{ colonne }}){% endif %}{% if not forloop.last %} ; {% endif %}{% endfor %}</span></span></li>{% endif %}
@@ -267,65 +308,70 @@
 </table>
 {% endif %}{% endwith %}
 
-{# --- Diagnostic Orthophonique (conclusion et projet dans la case grise) --------------- #}
+{# --- Diagnostic Orthophonique : trouble, défauts (une ligne chacun), case grise ------- #}
 {% with b=blocs.diagnostic %}{% if b %}
 <table class="diagnostic" data-bloc="{{ b.code }}">
-  <tr><td colspan="2" style="border-bottom:0.25mm solid #999999;padding:0"><h2 class="titre-bloc"><span>{{ b.libelle }}</span></h2></td></tr>
+  <colgroup><col style="width:139.2mm"><col></colgroup>
+  <tr data-insecable="titre"><td class="cellule-titre" colspan="2"><h2 class="titre-bloc"><span>{{ b.libelle }}</span></h2></td></tr>
   <tr>
     <td class="cadre">
-      {% for r in b.rubriques %}
-        {% if r.code == "severite_dysphagie" %}
-          <div class="severite choix-en-ligne" data-rubrique="{{ r.code }}"><span class="etiquette">{{ r.libelle }} :</span> <span data-valeur="{{ r.code }}" data-renseignee="{{ r.renseignee|yesno:'oui,non' }}">{% for c in r.choix %}<span class="choix{% if c.retenu %} retenu{% endif %}" data-choix="{{ c.code }}" data-retenu="{{ c.retenu|yesno:'oui,non' }}"><span class="case"></span><span class="libelle-choix">{{ c.libelle }}</span></span>{% endfor %}</span>{% if r.commentaire %}<div class="commentaire texte-libre">{{ r.commentaire }}</div>{% endif %}</div>
-        {% else %}
-          <div data-rubrique="{{ r.code }}"><span hidden>{{ r.libelle }}</span>
-            <ul class="defauts" data-valeur="{{ r.code }}" data-renseignee="{{ r.renseignee|yesno:'oui,non' }}">
-              {% for c in r.choix %}<li><span class="choix{% if c.retenu %} retenu{% endif %}" data-choix="{{ c.code }}" data-retenu="{{ c.retenu|yesno:'oui,non' }}"><span class="case"></span><span><span class="libelle-choix">{{ c.libelle }}</span>{% if c.precision %} : <span class="precision">{{ c.precision }}</span>{% endif %}</span></span></li>{% endfor %}
-            </ul>
-            {% if r.commentaire %}<div class="commentaire texte-libre">{{ r.commentaire }}</div>{% endif %}
-          </div>
-        {% endif %}
-      {% endfor %}
-    </td>
-    <td class="cadre droite">
-      {% with c=blocs.conclusion %}{% if c %}{% for r in c.rubriques %}{% if r.renseignee %}
-        <div data-rubrique="{{ r.code }}"><strong>{{ r.libelle }}</strong><div class="texte-libre" data-valeur="{{ r.code }}">{{ r.lignes|join:" " }}</div></div>
-      {% endif %}{% endfor %}{% endif %}{% endwith %}
-    </td>
-  </tr>
-</table>
-{% endif %}{% endwith %}
-
-{# --- Stratégies d'adaptation ---------------------------------------------------------- #}
-{% with b=blocs.strategies %}{% if b %}
-<table class="strategies" data-bloc="{{ b.code }}">
-  <tr><td style="border-bottom:0.25mm solid #999999;padding:0"><h2 class="titre-bloc"><span>{{ b.libelle }}</span></h2></td></tr>
-  <tr><td class="cadre">
-    <ul class="strategies">
-      {% if b.titre_sous_groupe %}
-        <li>{{ b.titre_sous_groupe }} : <span class="phrase">{{ b.phrase }}</span> :
-          <ul class="sous-strategies">
-            {% for r in b.rubriques %}{% if r.sous_groupe %}{% include "bilans/pdf/_strategie.html" %}{% endif %}{% endfor %}
+      {# Décisions D104 et D134 : seul le trouble retenu est écrit ; la dysphagie suivie de sa sévérité, la presbyphagie seule. #}
+      {% with n=diagnostic.rubriques.nature_trouble s=diagnostic.rubriques.severite_dysphagie %}
+      <div class="trouble" data-trouble="{{ diagnostic.nature|default:'' }}" data-insecable=""{% if not diagnostic.texte %} hidden{% endif %}>{% if n %}<span data-rubrique="{{ n.code }}"><span data-valeur="{{ n.code }}" data-renseignee="{{ n.renseignee|yesno:'oui,non' }}">{% endif %}<span class="nom-trouble"{% if n.renseignee %} data-choix="{{ diagnostic.nature }}" data-retenu="oui"{% endif %}>{{ diagnostic.libelle_nature }}</span>{% if n %}</span></span>{% endif %}{% if s %}<span data-rubrique="{{ s.code }}"><span data-valeur="{{ s.code }}" data-renseignee="{{ s.renseignee|yesno:'oui,non' }}">{% if diagnostic.severite %} <span data-choix="{{ diagnostic.severite }}" data-retenu="oui">{{ diagnostic.libelle_severite }}</span>{% endif %}</span></span>{% endif %}</div>
+      <span hidden>{% if n %}{{ n.libelle }} {% endif %}{{ s.libelle }}</span>
+      {% if n.commentaire %}<div class="commentaire texte-libre" data-insecable="">{{ n.commentaire }}</div>{% endif %}
+      {% if s.commentaire %}<div class="commentaire texte-libre" data-insecable="">{{ s.commentaire }}</div>{% endif %}
+      {% endwith %}
+      {% for r in b.rubriques %}{% if r.code != "nature_trouble" and r.code != "severite_dysphagie" %}
+        <div data-rubrique="{{ r.code }}"><span hidden>{{ r.libelle }}</span>
+          <ul class="defauts liste-choix" data-valeur="{{ r.code }}" data-renseignee="{{ r.renseignee|yesno:'oui,non' }}">
+            {% for c in r.choix %}<li data-insecable=""><span class="choix{% if c.retenu %} retenu{% endif %}" data-choix="{{ c.code }}" data-retenu="{{ c.retenu|yesno:'oui,non' }}"><span class="case"></span><span><span class="libelle-choix">{{ c.libelle }}</span>{% if c.precision %} : <span class="precision">{{ c.precision }}</span>{% endif %}</span></span></li>{% endfor %}
           </ul>
-        </li>
-      {% endif %}
-      {% for r in b.rubriques %}{% if not r.sous_groupe %}{% include "bilans/pdf/_strategie.html" %}{% endif %}{% endfor %}
-    </ul>
-  </td></tr>
+          {% if r.commentaire %}<div class="commentaire texte-libre" data-insecable="">{{ r.commentaire }}</div>{% endif %}
+        </div>
+      {% endif %}{% endfor %}
+    </td>
+    <td class="cadre case-grise"></td>
+  </tr>
+  {# Données communes (brief §6.9), absentes du modèle : sous le diagnostic, sur toute la largeur. #}
+  {% with c=blocs.conclusion %}{% if c %}{% for r in c.rubriques %}{% if r.renseignee %}
+  <tr data-insecable=""><td class="cadre conclusion" colspan="2" data-rubrique="{{ r.code }}"><span class="conclusion-titre">{{ r.libelle }} :</span> <span class="texte-libre" data-valeur="{{ r.code }}">{{ r.lignes|join:" " }}</span></td></tr>
+  {% endif %}{% endfor %}{% endif %}{% endwith %}
 </table>
 {% endif %}{% endwith %}
 
 {# --- Blocs d'une autre version du schéma (aucun aujourd'hui) -------------------------- #}
 {% for b in autres_blocs %}
-  <section class="bloc-autre" data-bloc="{{ b.code }}">
+  <section class="bloc-autre" data-bloc="{{ b.code }}" data-insecable="">
     <h2 class="titre-bloc"><span>{{ b.libelle }}</span></h2>
     {% for r in b.rubriques %}<div data-rubrique="{{ r.code }}"><strong>{{ r.libelle }} :</strong> <span data-valeur="{{ r.code }}">{{ r.lignes|join:" ; " }}</span></div>{% endfor %}
   </section>
 {% endfor %}
 
-{# --- Remise à l'équipe soignante, confidentialité, signature -------------------------- #}
-<table class="signature" data-bloc="{{ pied.code }}">
-  <tr>
-    <td class="mentions">
+{% comment %} --- Stratégies d'adaptation (une par ligne), puis (dernière ligne du même
+     tableau, comme le modèle) remise à l'équipe soignante et confidentialité à gauche,
+     signature à droite : jamais seule en haut d'une page (data-insecable="suite").{% endcomment %}
+<table class="strategies" data-bloc="{% if blocs.strategies %}{{ blocs.strategies.code }}{% else %}pied{% endif %}">
+  <colgroup><col style="width:130.7mm"><col></colgroup>
+{% with b=blocs.strategies %}{% if b %}
+  <tr data-insecable="titre"><td colspan="2" class="cellule-titre"><h2 class="titre-bloc"><span>{{ b.libelle }}</span></h2></td></tr>
+  <tr><td colspan="2" class="cadre" style="padding:0">
+    <ul class="strategies">
+      {% if b.titre_sous_groupe %}
+        <li><div data-insecable="titre">{{ b.titre_sous_groupe }} : <span class="phrase">{{ phrase_debut }}</span>{{ phrase_fin }} :</div>
+          <ul class="sous-strategies">
+            {% for r in b.rubriques %}{% if r.sous_groupe %}{% include "bilans/pdf/_strategie.html" with sous=True %}{% endif %}{% endfor %}
+          </ul>
+        </li>
+      {% endif %}
+    </ul>
+    <ul class="strategies strategies-fin">
+      {% for r in b.rubriques %}{% if not r.sous_groupe %}{% include "bilans/pdf/_strategie.html" with sous=False %}{% endif %}{% endfor %}
+    </ul>
+  </td></tr>
+{% endif %}{% endwith %}
+  <tr class="pied" data-bloc="{{ pied.code }}" data-insecable="suite">
+    <td class="mentions comfortaa">
       <div data-rubrique="remise_equipe"><span hidden>{{ pied_par_code.remise_equipe.libelle }}</span><span class="texte-libre" data-valeur="remise_equipe">{{ pied_par_code.remise_equipe.lignes|join:" " }}</span></div>
       <div data-rubrique="confidentialite"><span hidden>{{ pied_par_code.confidentialite.libelle }}</span><span class="texte-libre" data-valeur="confidentialite">{{ pied_par_code.confidentialite.lignes|join:" " }}</span></div>
       {% if acces_direct %}<p class="acces-direct">Bilan réalisé en accès direct : compte rendu adressé au médecin traitant.</p>{% endif %}
@@ -334,6 +380,9 @@
   </tr>
 </table>
 
+</main>
+
 <footer class="pied-page comfortaa" data-bloc="pied-de-page">{% for ligne in pied_de_page %}{{ ligne }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</footer>
+{% if ecran %}<script src="{% static script_mise_en_page_statique %}"></script>{% elif script_mise_en_page %}<script>{{ script_mise_en_page }}</script>{% endif %}
 </body>
 </html>

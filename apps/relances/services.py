@@ -79,6 +79,7 @@ from apps.facturation.models import (
 )
 from apps.paiements import soldes
 from apps.referentiels import coordonnees as regles_coordonnees
+from apps.referentiels import telephones as numeros_telephone
 from apps.referentiels.models import Contact, ContactPatient, Patient, RoleContact
 from apps.socle import horloge, taches
 from apps.socle.journal import tracer
@@ -241,6 +242,33 @@ def _code(etape):
 
 def parametres() -> ParametresRelances:
     return ParametresRelances.charger()
+
+
+def _textes(params: ParametresRelances, code_message: str, contact: Contact | None, *,
+            facture: Facture | None = None, patient: Patient | None = None):
+    """Paramètres du message ``code_message`` personnalisés pour ce destinataire et
+    l'établissement concerné (décision D100 : contact, sinon établissement, sinon défaut).
+    # DÉCISION PROVISOIRE : l'établissement concerné est le lieu facturé (facture
+    # d'établissement), sinon le lieu de vie du patient."""
+    from apps.documents.personnalisation import personnaliser
+    from apps.facturation.messages import lieu_de_facture
+
+    if facture is not None:
+        lieu = lieu_de_facture(facture)
+    else:
+        lieu = patient.lieu_de_vie if patient is not None else None
+    return personnaliser(params, (code_message,), contact=contact, lieu=lieu)
+
+
+def _mention(textes) -> str:
+    from apps.documents.personnalisation import mention
+
+    return mention(textes)
+
+
+def _code_message(code, succession: bool = False) -> str:
+    """Code du message déclaré (écran « Messages ») d'une étape de relance."""
+    return "relances.notaire" if succession else f"relances.{code.value}"
 
 
 def _patient_decede(facture: Facture) -> bool:
@@ -570,6 +598,8 @@ class CoordonneesEtablissement:
     email: str
     adresse_postale: str
     telephone: str
+    # Tous les numéros du lieu, principal d'abord (« Autres numéros », décision D124).
+    telephones: tuple[str, ...] = ()
 
 
 def coordonnees_etablissement(facture: Facture) -> CoordonneesEtablissement:
@@ -585,9 +615,10 @@ def coordonnees_etablissement(facture: Facture) -> CoordonneesEtablissement:
                 f"{nom}\n{facture.destinataire_adresse}").en_texte()
         except ValueError:
             adresse = ""
-    telephone = facture.lieu.telephone if facture.lieu_id else ""
+    numeros = tuple(numeros_telephone.textes(facture.lieu)) if facture.lieu_id else ()
     return CoordonneesEtablissement(nom=nom, email=email or "", adresse_postale=adresse,
-                                    telephone=telephone or "")
+                                    telephone=numeros[0] if numeros else "",
+                                    telephones=numeros)
 
 
 def _canaux_etablissement(coordonnees: CoordonneesEtablissement) -> set[str]:
@@ -1121,18 +1152,25 @@ def _plan_canaux(cibles: list[_Cible], etape: EtapeCalendrier, canaux,
 
 def _ouvrir_tache_appel(relance: Relance, facture: Facture, utilisateur,
                         signalements: list[dict]) -> Tache:
-    """Tâche d'appel de la relance : le payeur (portable, sinon fixe) ; pour une facture
-    d'établissement, le téléphone du lieu."""
+    """Tâche d'appel de la relance : le payeur (portable, sinon fixe, puis ses autres
+    numéros) ; pour une facture d'établissement, les numéros du lieu (principal d'abord,
+    puis ses « Autres numéros », décision D124)."""
     if facture.est_etablissement:
-        telephone = facture.lieu.telephone if facture.lieu_id else ""
+        numeros = numeros_telephone.textes(facture.lieu) if facture.lieu_id else []
         qui, saisis = "l'établissement", {"lieu": facture.lieu_id}
         ident = ETABLISSEMENT
     else:
         payeur = destinataire_par_defaut(facture)
-        telephone = (payeur.telephone_portable or payeur.telephone_fixe) if payeur else ""
+        numeros = numeros_telephone.textes(payeur) if payeur else []
+        if payeur is not None:
+            # Portable, sinon fixe, en tête (règle d'avant D124), puis les autres numéros.
+            premier = payeur.telephone_portable or payeur.telephone_fixe
+            if premier in numeros:
+                numeros = [premier, *[n for n in numeros if n != premier]]
         qui = "le notaire" if _notaire(facture) is not None else "le payeur"
         saisis = {"contact": payeur.pk if payeur else None}
         ident = payeur.pk if payeur else None
+    telephone = numeros[0] if numeros else ""
     if not telephone:
         signalements.append({"contact": ident, "canal": "tache_appel",
                              "motif": "telephone_manquant"})
@@ -1145,6 +1183,7 @@ def _ouvrir_tache_appel(relance: Relance, facture: Facture, utilisateur,
         rouvrir=True, utilisateur=utilisateur,
     )
     tache.champs_saisis = {**(tache.champs_saisis or {}), **saisis, "telephone": telephone,
+                           "telephones": list(numeros),
                            "relance": relance.pk, "motif": relance.etape}
     tache.save(update_fields=["champs_saisis"])
     return tache
@@ -1227,10 +1266,13 @@ def preparer_relance(facture: Facture, etape, destinataires: Iterable, *, canaux
             _noter_etablissement(relance, cibles)
             relance.save()
             relance.destinataires.set([c.contact for c in cibles if c.contact is not None])
-            message = messages.message_relance(facture, code, solde, params,
-                                               succession=succession)
             envois = []
             for cible in cibles:
+                # D100 : chaque destinataire reçoit le texte de son propre niveau.
+                textes = _textes(params, _code_message(code, succession), cible.contact,
+                                 facture=facture)
+                message = messages.message_relance(facture, code, solde, textes,
+                                                   succession=succession)
                 for canal in plan[cible.cle]:
                     try:
                         if canal == CanalEnvoi.EMAIL:
@@ -1240,16 +1282,18 @@ def preparer_relance(facture: Facture, etape, destinataires: Iterable, *, canaux
                                 canal=canal, destinataire=cible.contact,
                                 adresse=cible.adresse(canal), objet=message.objet,
                                 corps=message.corps, pieces=[facture.document],
-                                objet_lie=relance)
+                                objet_lie=relance, texte_personnalise=_mention(textes))
                         elif canal == CanalEnvoi.SMS:
+                            textes_sms = _textes(params, "relances.sms", cible.contact,
+                                                 facture=facture)
                             envoi = service_envois.preparer(
                                 canal=canal, destinataire=cible.contact,
-                                corps=messages.texte_sms(facture, solde, params),
-                                objet_lie=relance)
+                                corps=messages.texte_sms(facture, solde, textes_sms),
+                                objet_lie=relance, texte_personnalise=_mention(textes_sms))
                         else:
                             html = messages.html_courrier_relance(
                                 facture, code, solde, cible.bloc_lettre(),
-                                date_lettre=aujourd_hui, parametres=params,
+                                date_lettre=aujourd_hui, parametres=textes,
                                 succession=succession)
                             document = _produire_pdf(
                                 html, generer_pdf, facture=facture,
@@ -1258,7 +1302,8 @@ def preparer_relance(facture: Facture, etape, destinataires: Iterable, *, canaux
                             envoi = service_envois.preparer(
                                 canal=canal, destinataire=cible.contact,
                                 adresse=cible.adresse(canal), objet=message.objet,
-                                pieces=[document], objet_lie=relance)
+                                pieces=[document], objet_lie=relance,
+                                texte_personnalise=_mention(textes))
                     except service_envois.ErreurEnvoi as erreur:
                         signalements.append({
                             "contact": cible.contact.pk if cible.contact else ETABLISSEMENT,
@@ -1439,6 +1484,7 @@ def _lettre_et_envois(facture: Facture, relance: Relance, cible: _Cible, *, sold
     # Après un décès, la mise en demeure va au notaire : « Maître » (D45, 14/11/2026).
     succession = (notaire is not None and cible.contact is not None
                   and cible.contact.pk == notaire.pk)
+    params = _textes(params, "relances.mise_en_demeure", cible.contact, facture=facture)
     html = messages.html_mise_en_demeure(facture, solde, cible.bloc_lettre(),
                                          date_lettre=date_lettre, date_limite=date_limite,
                                          parametres=params, succession=succession)
@@ -1451,7 +1497,7 @@ def _lettre_et_envois(facture: Facture, relance: Relance, cible: _Cible, *, sold
     envois = [service_envois.preparer(
         canal=CanalEnvoi.RECOMMANDE_AR, destinataire=cible.contact,
         adresse=cible.adresse(CanalEnvoi.RECOMMANDE_AR), objet=objet.objet,
-        pieces=[document], objet_lie=relance)]
+        pieces=[document], objet_lie=relance, texte_personnalise=_mention(params))]
     canaux = [CanalEnvoi.RECOMMANDE_AR.value]
     signalements = []
     if avec_email:
@@ -1460,7 +1506,8 @@ def _lettre_et_envois(facture: Facture, relance: Relance, cible: _Cible, *, sold
             envois.append(service_envois.preparer(
                 canal=CanalEnvoi.EMAIL, destinataire=cible.contact,
                 adresse=cible.adresse(CanalEnvoi.EMAIL), objet=objet.objet,
-                corps=objet.corps, pieces=pieces, objet_lie=relance))
+                corps=objet.corps, pieces=pieces, objet_lie=relance,
+                texte_personnalise=_mention(params)))
             canaux.append(CanalEnvoi.EMAIL.value)
         else:
             signalements.append({"contact": ident, "canal": "email",
@@ -2034,7 +2081,8 @@ def relance_sans_moyen_de_contact(contact: Contact, aujourd_hui: date | None = N
     portable. Faux dès que la facture est payée, annulée, contestée ou ses relances
     arrêtées. Règle inscrite dans ``apps.referentiels.coordonnees`` : elle ouvre et ferme
     la tâche « Trouver le téléphone ou l'e-mail de … » (une seule par personne)."""
-    if contact is None or contact.pk is None or contact.email or contact.telephone_portable:
+    # Un portable parmi les « Autres numéros » compte aussi (D124).
+    if contact is None or contact.pk is None or contact.email or contact.a_un_portable:
         return False
     aujourd_hui = aujourd_hui or horloge.aujourdhui()
     calendrier = parametres().vers_calendrier()
@@ -2148,10 +2196,11 @@ def preparer_declaration(patient: Patient, *, courrier: bool | None = None, util
                 patient=patient, notaire=notaire, montant=due.total,
                 statut=StatutRelance.A_CONFIRMER, canaux=canaux, date_lettre=aujourd_hui)
             declaration.factures.set(due.factures)
-            message = messages.message_declaration(patient, due.lignes, parametres=params,
+            textes = _textes(params, "relances.declaration", notaire, patient=patient)
+            message = messages.message_declaration(patient, due.lignes, parametres=textes,
                                                    date_lettre=aujourd_hui)
             html = messages.html_declaration(patient, due.lignes, notaire,
-                                             date_lettre=aujourd_hui, parametres=params)
+                                             date_lettre=aujourd_hui, parametres=textes)
             document = _pdf_declaration(html, generer_pdf, patient,
                                         nom=f"Declaration de creance {patient.pk}.pdf")
             documents.append(document)
@@ -2160,11 +2209,13 @@ def preparer_declaration(patient: Patient, *, courrier: bool | None = None, util
                 pieces = [document] + [f.document for f in due.factures if f.document_id]
                 envois.append(service_envois.preparer(
                     canal=CanalEnvoi.EMAIL, destinataire=notaire, objet=message.objet,
-                    corps=message.corps, pieces=pieces, objet_lie=declaration))
+                    corps=message.corps, pieces=pieces, objet_lie=declaration,
+                    texte_personnalise=_mention(textes)))
             if CanalEnvoi.COURRIER_SIMPLE.value in canaux:
                 envois.append(service_envois.preparer(
                     canal=CanalEnvoi.COURRIER_SIMPLE, destinataire=notaire,
-                    objet=message.objet, pieces=[document], objet_lie=declaration))
+                    objet=message.objet, pieces=[document], objet_lie=declaration,
+                    texte_personnalise=_mention(textes)))
             declaration.envois.set(envois)
             declaration.document = document
             declaration.signalements = signalements
@@ -2461,17 +2512,18 @@ def preparer_courrier_declaration(declaration: DeclarationCreance, *, expres: bo
                 raise AucunEnvoiPossible([{"contact": notaire.pk, "canal": "courrier_simple",
                                            "motif": "payant_petite_somme"}])
             patient = declaration.patient
-            message = messages.message_declaration(patient, du.lignes, parametres=params,
+            textes = _textes(params, "relances.declaration", notaire, patient=patient)
+            message = messages.message_declaration(patient, du.lignes, parametres=textes,
                                                    date_lettre=aujourd_hui)
             html = messages.html_declaration(patient, du.lignes, notaire,
-                                             date_lettre=aujourd_hui, parametres=params)
+                                             date_lettre=aujourd_hui, parametres=textes)
             document = _pdf_declaration(
                 html, generer_pdf, patient,
                 nom=f"Declaration de creance {patient.pk} courrier.pdf")
             documents.append(document)
             envoi = service_envois.preparer(
                 canal=CanalEnvoi.COURRIER_SIMPLE, destinataire=notaire, objet=message.objet,
-                pieces=[document], objet_lie=declaration)
+                pieces=[document], objet_lie=declaration, texte_personnalise=_mention(textes))
             declaration.envois.add(envoi)
             declaration.courrier_document = document
             declaration.courrier_date_lettre = aujourd_hui

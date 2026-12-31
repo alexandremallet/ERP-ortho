@@ -16,7 +16,7 @@
       {% if a.objet %}<div><dt>Objet</dt><dd class="objet-message">{{ a.objet }}</dd></div>{% endif %}
       <div><dt>Pièce jointe</dt><dd>{% for p in a.pieces %}{{ p.nom }} <span class="discret">({{ p.taille|filesizeformat }})</span>{% if not forloop.last %}<br>{% endif %}{% empty %}aucune{% endfor %}</dd></div>
     </dl>
-    {% if a.corps %}<pre class="corps-message">{{ a.corps }}</pre>{% endif %}
+    {% if a.corps %}<pre class="corps-message">{{ a.corps }}</pre>{% endif %}{% include "documents/_texte_personnalise.html" with texte=a.texte_personnalise %}
   </section>
 
   {% if message_jour_sans_envoi and a_confirmer or message_jour_sans_envoi and relancable %}

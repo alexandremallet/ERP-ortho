@@ -131,6 +131,83 @@ def test_guillemets_neutralises_dans_le_script():
                                  variables={"ORTHO_PORT": "1\r\nCreateObject"})
 
 
+def test_script_de_relance_ecrit_et_retire(dossiers, faux_raccourci, monkeypatch):
+    """D98 : second script, pour l'icône « Relancer Gestion orthophonique »."""
+    startup, donnees = dossiers
+    monkeypatch.setenv("ORTHO_PORT", "8766")
+    texte = _commande("--dossier-demarrage", str(startup))
+    relance = donnees / "demarrage" / demarrage.NOM_SCRIPT_RELANCE
+    assert relance.is_file() and "script de relance" in texte
+    brut = relance.read_bytes()
+    assert brut.startswith(b"\xff\xfe")
+    contenu = brut.decode("utf-16")
+    assert "manage.py\" relancer" in contenu.replace('""', '"')
+    assert 'env("ORTHO_PORT") = "8766"' in contenu
+    assert ", 0, True)" in contenu  # sans console, code de sortie attendu
+    assert '"Le logiciel a été relancé."' in contenu
+    for code in (demarrage.CODE_PORT_PRIS, demarrage.CODE_FENETRE_IMPOSSIBLE,
+                 demarrage.CODE_ARRET_IMPOSSIBLE):
+        assert f"ElseIf code = {code} Then" in contenu
+    assert "sh.Popup" in contenu and ", 2, " in contenu  # « relance en cours », 2 secondes
+    # Le raccourci du dossier Démarrage vise toujours le script de LANCEMENT.
+    (_, _, arguments, _), = faux_raccourci
+    assert arguments.endswith(f'\\{demarrage.NOM_SCRIPT}"')
+    _commande("--retirer", "--dossier-demarrage", str(startup))
+    assert not relance.exists()
+
+
+def test_messages_en_francais_simple_sans_jargon():
+    for fabrique in (demarrage.contenu_script, demarrage.contenu_script_relance):
+        texte = fabrique(python=Path(r"C:\py\python.exe"), manage=Path(r"C:\app\manage.py"),
+                         dossier_travail=Path(r"C:\d"), variables={})
+        messages = [l for l in texte.splitlines() if "MsgBox" in l]
+        assert messages
+        for ligne in messages:
+            # La commande technique n'est plus montrée à l'utilisateur.
+            assert "manage.py" not in ligne and "terminal" not in ligne
+        assert "Redémarrez l'ordinateur" in texte
+
+
+def test_lancement_se_tait_quand_relancer_a_arrete_l_ancien():
+    """L'ancien serveur arrêté de force par « Relancer » sort avec un code dédié : le
+    script qui l'attendait depuis l'ouverture de session n'affiche aucune erreur."""
+    texte = demarrage.contenu_script(python=Path("p"), manage=Path("m"),
+                                     dossier_travail=Path("d"), variables={})
+    assert f"If code = 0 Or code = {demarrage.CODE_ARRETE_POUR_RELANCE} Then" in texte
+    assert 'code & ")."' in texte  # le code est bien cité, pas écrit en toutes lettres
+
+
+def test_scripts_seulement_sans_raccourci(dossiers, faux_raccourci):
+    startup, donnees = dossiers
+    texte = _commande("--scripts-seulement")
+    assert (donnees / "demarrage" / demarrage.NOM_SCRIPT).is_file()
+    assert (donnees / "demarrage" / demarrage.NOM_SCRIPT_RELANCE).is_file()
+    assert faux_raccourci == [] and not list(startup.iterdir())
+    assert "aucun raccourci" in texte
+    with pytest.raises(CommandError):
+        _commande("--scripts-seulement", "--retirer")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="VBScript : Windows seulement")
+def test_scripts_vbs_compiles_par_windows(tmp_path):
+    """Les deux scripts passent l'analyse de Windows Script Host (le code est remplacé
+    par une sortie immédiate : rien n'est lancé, aucun message n'est affiché)."""
+    import subprocess
+
+    for fabrique in (demarrage.contenu_script, demarrage.contenu_script_relance):
+        texte = fabrique(python=Path(r"C:\py fictif\python.exe"),
+                         manage=Path(r"C:\app fictive\manage.py"),
+                         dossier_travail=tmp_path, variables={"ORTHO_PORT": "8766"})
+        # « WScript.Quit » juste après Option Explicit : le reste est compilé, pas exécuté.
+        texte = texte.replace("Option Explicit\r\n", "Option Explicit\r\nWScript.Quit 42\r\n", 1)
+        script = tmp_path / f"essai-{fabrique.__name__}.vbs"
+        script.write_text(texte, encoding="utf-16")
+        resultat = subprocess.run(
+            [str(demarrage.chemin_wscript()).replace("wscript", "cscript"), "//NoLogo", "//B",
+             str(script)], capture_output=True, timeout=60)
+        assert resultat.returncode == 42, resultat.stdout.decode("cp850", "replace")
+
+
 def test_dossier_demarrage_absent(tmp_path, settings, faux_raccourci):
     settings.DATA_DIR = tmp_path
     with pytest.raises(CommandError, match="introuvable"):

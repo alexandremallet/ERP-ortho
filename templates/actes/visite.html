@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load actes_ecrans %}
+{% load actes_ecrans static %}
 {% block titre %}Visite du {{ visite.date|date:"d/m/Y" }}{% endblock %}
 {% block contenu %}
   {% include "actes/_onglets.html" with actif="visites" %}
@@ -13,6 +13,7 @@
       <p class="vide">Aucun acte pour cette visite : ajoutez-en un ci-dessous.</p>
     {% endfor %}
   </div>
+  <script src="{% static 'actes/cases_rapides.js' %}" defer></script>
   {% include "actes/_ajout_acte.html" %}
   {% if fenetre %}
     {% include "referentiels/_zone_fenetre.html" %}

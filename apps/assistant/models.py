@@ -6,16 +6,18 @@ Une proposition n'est appliquée que par l'acceptation de l'utilisateur (voir
 """
 import re
 from datetime import date
+from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.serializers.json import DjangoJSONEncoder
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
 from django.db.models import Q
 
 from apps.socle import horloge
 from connecteurs.ia import AdresseIARefusee, verifier_adresse
+from connecteurs.ia_claude import MODELE_PAYANT_DEFAUT
 
 MESSAGE_SANS_SUPPRESSION = "On archive, on ne supprime jamais."
 
@@ -41,6 +43,18 @@ HEURES_FIN = [(h, _libelle_heure(h)) for h in range(1, 25)]
 class SansSuppressionQuerySet(models.QuerySet):
     def delete(self):
         raise ValidationError(MESSAGE_SANS_SUPPRESSION)
+
+
+class Fournisseur(models.TextChoices):
+    """Qui lit pour l'assistant (décision D108 du 22/11/2026)."""
+
+    MAISON = "maison", "Modèle de la maison"
+    PAYANT = "payant", "Modèle payant (Claude)"
+    REPLI = "maison_puis_payant", ("Maison d'abord, payant si l'ordinateur de la maison ne "
+                                   "répond plus")
+
+
+FOURNISSEURS_PAYANTS = (Fournisseur.PAYANT, Fournisseur.REPLI)
 
 
 class ParametresIA(models.Model):
@@ -88,17 +102,27 @@ class ParametresIA(models.Model):
                   "du journal ; rien n'est effacé.",
     )
 
-    # Heures de travail (décision D76 du 15/11/2026 : « L'ordinateur est allumé entre 18H
-    # et 20H »). Hors de ces heures, l'assistant n'essaie pas de joindre l'ordinateur : les
-    # demandes attendent, sans alerte.
+    # Heures de travail (décision D76 du 15/11/2026, complétée par D121 du 22/11/2026 :
+    # « de 18H a 20H le modele peut tourner à fond sans perturber personne, de 23H a 6H
+    # aussi si besoin »). Deux plages, la seconde facultative et pouvant passer minuit.
+    # Hors de ces heures, l'assistant n'essaie pas de joindre l'ordinateur de la maison :
+    # les demandes attendent, sans alerte (voir apps.assistant.plage).
     heure_debut = models.PositiveSmallIntegerField(
-        "L'assistant travaille à partir de", default=18, choices=HEURES_DEBUT,
-        help_text="Heure où l'ordinateur de la maison est allumé.",
+        "L'assistant travaille de", default=18, choices=HEURES_DEBUT,
+        help_text="Début de la première plage : l'ordinateur de la maison peut travailler.",
     )
     heure_fin = models.PositiveSmallIntegerField(
-        "jusqu'à", default=20, choices=HEURES_FIN,
-        help_text="Heure où l'ordinateur de la maison s'éteint. Même heure de début et de "
-                  "fin : à toute heure.",
+        "à", default=20, choices=HEURES_FIN,
+        help_text="Fin de la première plage. Même heure de début et de fin : à toute heure.",
+    )
+    heure_debut_2 = models.PositiveSmallIntegerField(
+        "et aussi de (facultatif)", default=23, null=True, blank=True, choices=HEURES_DEBUT,
+        help_text="Seconde plage, par exemple la nuit. Choisir « aucune » pour n'en garder "
+                  "qu'une.",
+    )
+    heure_fin_2 = models.PositiveSmallIntegerField(
+        "à", default=6, null=True, blank=True, choices=HEURES_FIN,
+        help_text="Fin de la seconde plage ; elle peut passer minuit (de 23 h à 6 h).",
     )
     a_toute_heure = models.BooleanField(
         "Travailler à toute heure", default=False,
@@ -110,15 +134,16 @@ class ParametresIA(models.Model):
     injoignable_depuis = models.DateTimeField(null=True, blank=True, editable=False)
     reprise_le = models.DateTimeField(null=True, blank=True, editable=False)
 
-    # Décision D74 du 15/11/2026 : « l'assistant ne dois pas etre appelé par le user, il est
-    # masqué ». Les boutons où l'on appelle l'assistant sont cachés tant que ce réglage
-    # est éteint ; ce qu'il fait seul (boîte mail, ordonnance importée) ne change pas.
+    # Décision D74 du 15/11/2026 : les boutons où l'on appelle l'assistant soi-même peuvent
+    # être cachés. Décision D122 du 22/11/2026 (« Montre-les voir ») : affichés par défaut ;
+    # l'interrupteur reste pour les recacher. Ce que l'assistant fait seul (boîte mail,
+    # ordonnance importée, relevé bancaire) n'en dépend pas.
     aides_a_la_demande = models.BooleanField(
         "Afficher aussi les aides à la demande (coller un e-mail, photo de l'agenda, "
-        "reformuler…)", default=False,
-        help_text="Éteint (conseillé) : l'assistant travaille seul sur ce qui arrive et vous "
-                  "n'avez rien à lui demander. Allumé : des boutons « Demander à "
-                  "l'assistant » apparaissent aussi dans certains écrans.",
+        "reformuler…)", default=True,
+        help_text="Coché : des boutons « Demander à l'assistant » apparaissent dans certains "
+                  "écrans. Décoché : ils sont cachés, l'assistant travaille seul sur ce qui "
+                  "arrive.",
     )
 
     # Relève de la boîte de réception (décisions D74 et D75 du 15/11/2026).
@@ -136,6 +161,46 @@ class ParametresIA(models.Model):
                                               editable=False)
     releve_message = models.CharField("état de la dernière relève", max_length=300,
                                       blank=True, editable=False)
+
+    # Modèle payant (décision D108 du 22/11/2026, question 28). Décision D132 du 23/11/2026
+    # (question 40, réponse « b ») : « Modèle payant pour tout » est le réglage par défaut
+    # (migration 0008 pour l'installation existante) ; le modèle de la maison reste au choix
+    # dans Plus → Assistant. Les heures de travail ne valent que pour lui.
+    fournisseur = models.CharField(
+        "Qui lit pour l'assistant", max_length=20, choices=Fournisseur.choices,
+        default=Fournisseur.PAYANT,
+        help_text="Modèle de la maison : rien ne sort du poste. Modèle payant : ce que "
+                  "l'assistant lit est envoyé à Anthropic.",
+    )
+    modele_payant = models.CharField(
+        "Nom du modèle payant", max_length=100, default=MODELE_PAYANT_DEFAUT,
+        validators=[RegexValidator(r"^[a-z0-9][a-z0-9.\-]*$",
+                                   "Lettres minuscules, chiffres, points et tirets seulement "
+                                   f"(exemple : {MODELE_PAYANT_DEFAUT}).")],
+        help_text=f"Par défaut : {MODELE_PAYANT_DEFAUT} (rapide et bon marché).",
+    )
+    delai_payant_secondes = models.PositiveIntegerField(
+        "Temps d'attente maximal du modèle payant (secondes)", default=120,
+        validators=[MinValueValidator(5), MaxValueValidator(1800)],
+        help_text="Le modèle payant répond en général en quelques secondes.",
+    )
+    # Prix publiés par Anthropic pour le modèle par défaut, à mettre à jour s'ils changent
+    # ou si l'on choisit un autre modèle. Ils ne servent qu'à l'estimation affichée.
+    prix_entree_million = models.DecimalField(
+        "Prix pour un million de jetons lus (dollars)", max_digits=8, decimal_places=3,
+        default=Decimal("0.100"), validators=[MinValueValidator(Decimal("0"))],
+        help_text="Sert seulement à estimer le coût affiché.",
+    )
+    prix_sortie_million = models.DecimalField(
+        "Prix pour un million de jetons écrits (dollars)", max_digits=8, decimal_places=3,
+        default=Decimal("0.500"), validators=[MinValueValidator(Decimal("0"))],
+        help_text="Sert seulement à estimer le coût affiché.",
+    )
+    # Décision D120 du 22/11/2026 : la clé du modèle payant se saisit dans le logiciel et
+    # se range dans le coffre de Windows (apps.assistant.cle). La base ne garde que la DATE
+    # de l'enregistrement, jamais la clé.
+    cle_enregistree_le = models.DateTimeField(
+        "clé du modèle payant enregistrée le", null=True, blank=True, editable=False)
 
     class Meta:
         verbose_name = "réglages de l'assistant"
@@ -258,6 +323,34 @@ class DemandeIA(models.Model):
     def objet(self):
         """Objet métier visé, ou None."""
         return objet_depuis(self.objet_type, self.objet_id)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError(MESSAGE_SANS_SUPPRESSION)
+
+
+class ConsommationIA(models.Model):
+    """Un appel au modèle payant : nombre de jetons lus et écrits rendus par le service
+    (suivi du coût, décision D108). Jamais de contenu. Un appel qui échoue après avoir été
+    facturé (réponse coupée, refus…) compte aussi."""
+
+    le = models.DateTimeField(default=horloge.maintenant, db_index=True)
+    demande = models.ForeignKey(DemandeIA, on_delete=models.PROTECT, null=True, blank=True,
+                                related_name="consommations")
+    competence = models.CharField("compétence", max_length=100, blank=True)
+    modele = models.CharField(max_length=100, blank=True)
+    jetons_entree = models.PositiveIntegerField(default=0)
+    jetons_sortie = models.PositiveIntegerField(default=0)
+    aboutie = models.BooleanField(default=True)
+
+    objects = SansSuppressionQuerySet.as_manager()
+
+    class Meta:
+        verbose_name = "appel au modèle payant"
+        verbose_name_plural = "appels au modèle payant"
+        ordering = ["-le", "-id"]
+
+    def __str__(self) -> str:
+        return f"Appel au modèle payant n°{self.pk}"
 
     def delete(self, *args, **kwargs):
         raise ValidationError(MESSAGE_SANS_SUPPRESSION)

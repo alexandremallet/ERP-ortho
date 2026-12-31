@@ -90,8 +90,15 @@ class FaitsOrdonnance:
     visite, contrôlée aussitôt) ; la date relative n'est alors pas contrôlée.
     ``mention_a_domicile_exigee`` : vrai seulement pour l'acte qui porte le déplacement
     quand aucun acte de la visite n'a la mention (§7 règle 4), et jamais dans un lieu en
-    dotation globale (décision D90) ; calculé par l'appelant avec
+    dotation globale (décision D90) ; à domicile, pour chaque acte de la visite dont
+    l'ordonnance ne porte pas la mention, même si une autre l'a (décisions D115 et D126,
+    ``ChoixPorteur.mention_demandee_pour``) ; calculé par l'appelant avec
     ``regles.deplacement.choisir_acte_porteur``.
+    ``ald_exigee`` (décision D102) : faux quand l'établissement paie lui-même (facture par
+    patient ou mensuelle) ; l'appelant le calcule avec
+    ``regles.circuits.ald_et_prescripteur_exiges``. La zone ALD peut alors rester vide
+    (None) et aucune question ALD n'est posée au médecin : elle ne change rien à la
+    facture.
     """
 
     signature_presente: bool
@@ -100,10 +107,11 @@ class FaitsOrdonnance:
     prescripteur_identifie: bool
     patient_identifie: bool
     libelle_conforme: bool
-    zone_ald: ZoneALD
+    zone_ald: ZoneALD | None
     ald_patient: ALDPatient
     mention_a_domicile: bool
     mention_a_domicile_exigee: bool
+    ald_exigee: bool = True
 
     def __post_init__(self) -> None:
         for nom in (
@@ -113,12 +121,16 @@ class FaitsOrdonnance:
             "libelle_conforme",
             "mention_a_domicile",
             "mention_a_domicile_exigee",
+            "ald_exigee",
         ):
             _exiger_booleen(getattr(self, nom), nom)
         _exiger_date_ou_rien(self.date_ordonnance, "date_ordonnance")
         _exiger_date_ou_rien(self.date_acte, "date_acte")
-        if not isinstance(self.zone_ald, ZoneALD):
-            raise TypeError("zone_ald doit être une ZoneALD")
+        if self.zone_ald is None:
+            if self.ald_exigee:
+                raise TypeError("zone_ald doit être une ZoneALD")
+        elif not isinstance(self.zone_ald, ZoneALD):
+            raise TypeError("zone_ald doit être une ZoneALD ou None")
         if not isinstance(self.ald_patient, ALDPatient):
             raise TypeError("ald_patient doit être un ALDPatient")
 
@@ -179,9 +191,12 @@ def controler(faits: FaitsOrdonnance, parametres: ParametresControle) -> Resulta
     if faits.mention_a_domicile_exigee and not faits.mention_a_domicile:
         trouvees.add(NonConformite.MENTION_A_DOMICILE_ABSENTE)
 
-    # Règle 3 : concordance ALD → question au médecin, pas une non-conformité.
+    # Règle 3 : concordance ALD → question au médecin, pas une non-conformité. Décision
+    # D102 : jamais quand l'établissement paie lui-même (l'ALD n'y change rien).
     ald_deduite: ALDPatient | None = None
-    if faits.ald_patient is ALDPatient.INCONNUE and parametres.ald_inconnue_suit_ordonnance:
+    if not faits.ald_exigee or faits.zone_ald is None:
+        question_ald = False
+    elif faits.ald_patient is ALDPatient.INCONNUE and parametres.ald_inconnue_suit_ordonnance:
         ald_deduite = ALDPatient.OUI if faits.zone_ald is ZoneALD.ALD else ALDPatient.NON
         question_ald = False
     else:

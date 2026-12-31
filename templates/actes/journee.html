@@ -51,6 +51,13 @@
                     {% for t in types_bilan %}<option value="{{ t.pk }}">{{ t.libelle }}</option>{% endfor %}
                   </select>
                 </div>
+                {# Décision D136 : demandé à chaque fois, rien n'est coché d'office. #}
+                <fieldset class="champ segments journee-ajout-type">
+                  <legend class="libelle">Premier bilan ou renouvellement ? <span class="discret">(à choisir à chaque fois)</span></legend>
+                  <div>
+                    {% for valeur, libelle in types_bilan_prevus %}<label><input type="radio" name="type_bilan" value="{{ valeur }}" required> {{ libelle }}</label>{% endfor %}
+                  </div>
+                </fieldset>
                 <button type="submit" class="bouton bouton-principal bouton-grand">Ajouter un bilan (patient à identifier)</button>
                 <p class="aide">Le patient se saisit ensuite sur sa carte, ou se lit sur son ordonnance scannée. Pour un patient déjà enregistré, choisissez-le ci-dessous.</p>
               </form>
@@ -58,9 +65,13 @@
               <div class="journee-ajout-recherche">
                 <div class="champ">
                   <label class="libelle" for="journee-recherche-{{ visite.pk }}">Chercher un patient déjà enregistré (ceux de {{ visite.lieu }} d'abord)</label>
+                  {% load ajout_rapide %}{# « + » : patient créé puis ajouté à la visite (D101). #}
+                  {% with pk_visite=visite.pk|stringformat:"s" %}<div class="avec-ajout-rapide">
                   <input type="search" id="journee-recherche-{{ visite.pk }}" name="q" autocomplete="off" placeholder="Nom ou prénom"
                          hx-get="{% url 'actes:journee_patients' visite.pk %}" hx-trigger="input changed delay:250ms, search"
                          hx-target="#journee-patients-{{ visite.pk }}" hx-swap="outerHTML">
+                  {% ajout_rapide "patient" mode="bouton" cible="#journee-patients-"|add:pk_visite champ="patient" formulaire="ajout-bilan-"|add:pk_visite recherche="#journee-recherche-"|add:pk_visite lieu=visite.lieu libelle="Ajouter un patient (fiche nouvelle) à cette visite" si_incomplet="Fiche créée : choisissez le type de bilan et « Premier bilan » ou « Renouvellement » ci-dessus, puis touchez son nom dans la liste." %}
+                  </div>{% endwith %}
                 </div>
                 {% with du_lieu=bloc.du_lieu autres=bloc.autres recherche=bloc.recherche %}
                   {% include "actes/_journee_patients.html" %}

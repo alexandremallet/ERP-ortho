@@ -57,7 +57,9 @@ IMAGE = b"\x89PNG\r\n\x1a\n ordonnance fictive pour les tests "
 # tests en tiennent compte dans leur décompte).
 NOMS_URL_JOURNEE = {"journee", "journee_geste", "journee_vitale", "journee_commencer",
                     "journee_scanner", "journee_saisir", "journee_patients",
-                    "journee_ajouter_bilan"}
+                    "journee_ajouter_bilan",
+                    # Décisions D136 et D137 (23/11/2026).
+                    "journee_attestation", "journee_type_bilan"}
 
 MARQUEURS_CLINIQUES = ("MARQUEUR-NOTE-SEANCE-7Q", "MARQUEUR-MOTIF-7Q", "MARQUEUR-NOTE-DEMANDE-7Q")
 
@@ -131,6 +133,8 @@ def test_toutes_les_urls_exigent_une_session(client, utilisateur, journee):  # n
         ("get", _url_jour()),
         ("post", reverse("actes:journee_geste", args=[acte.pk, "carte-vitale"])),
         ("post", reverse("actes:journee_vitale", args=[demande.pk])),
+        ("post", reverse("actes:journee_attestation", args=[demande.pk])),
+        ("post", reverse("actes:journee_type_bilan", args=[demande.pk])),
         ("post", reverse("actes:journee_commencer", args=[demande.pk])),
         ("get", reverse("actes:journee_scanner", args=[demande.pk])),
         ("post", reverse("actes:journee_saisir", args=[demande.pk])),
@@ -147,6 +151,7 @@ def test_toutes_les_urls_exigent_une_session(client, utilisateur, journee):  # n
     demande.refresh_from_db()
     assert acte.carte_vitale is True
     assert not demande.carte_vitale_lue and demande.acte is None
+    assert not demande.attestation_droits_lue
 
 
 def test_adresse_du_jour(connecte):  # noqa: F811
@@ -640,6 +645,8 @@ def test_ajouter_un_bilan_vide_type_obligatoire(connecte, journee, bilan):  # no
     reponse = connecte.post(url, {})
     assert reponse.status_code == 302 and Demande.objects.count() == avant
     reponse = connecte.post(url, {"nomenclature": bilan.pk})
+    assert Demande.objects.count() == avant  # D136 : premier bilan ou renouvellement aussi
+    reponse = connecte.post(url, {"nomenclature": bilan.pk, "type_bilan": "bilan_initial"})
     demande = Demande.objects.latest("pk")
     assert demande.patient is None and demande.sans_nom and demande.visite == visite
     assert demande.nomenclature_prevue == bilan and demande.canal == CanalDemande.SUR_PLACE
@@ -666,7 +673,8 @@ def test_ajouter_un_patient_du_lieu_puis_d_ailleurs(connecte, journee, creer_lie
     url = reverse("actes:journee_ajouter_bilan", args=[visite.pk])
     assert connecte.post(url, {"patient": lointain.pk}).status_code == 302
     assert not Demande.objects.filter(patient=lointain).exists()  # type obligatoire
-    reponse = connecte.post(url, {"patient": lointain.pk, "nomenclature": bilan.pk})
+    reponse = connecte.post(url, {"patient": lointain.pk, "nomenclature": bilan.pk,
+                                  "type_bilan": "bilan_initial"})
     demande = Demande.objects.get(patient=lointain)
     assert demande.statut == StatutDemande.PLANIFIEE and demande.visite == visite
     assert demande.canal == CanalDemande.SUR_PLACE
@@ -674,7 +682,8 @@ def test_ajouter_un_patient_du_lieu_puis_d_ailleurs(connecte, journee, creer_lie
     page = _page(connecte, _url_jour())
     assert lointain.reference in page and "3 bilans" in page
     # Une seconde fois : pas de doublon.
-    connecte.post(url, {"patient": lointain.pk, "nomenclature": bilan.pk})
+    connecte.post(url, {"patient": lointain.pk, "nomenclature": bilan.pk,
+                        "type_bilan": "bilan_initial"})
     assert Demande.objects.filter(patient=lointain).count() == 1
     assert not Patient.objects.filter(archive_le__isnull=False).exists()
     assert Visite.objects.count() == 1

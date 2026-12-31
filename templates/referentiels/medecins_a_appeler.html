@@ -14,10 +14,9 @@
             <span class="pastille pastille-accent">{{ m.nb_patients }} patient{{ m.nb_patients|pluralize }}</span>
           </div>
           <p class="appels">
-            {% if m.telephone_secretariat %}<a class="bouton bouton-appel" href="tel:{{ m.telephone_secretariat|tel }}">Secrétariat {{ m.telephone_secretariat }}</a>{% endif %}
-            {% if m.telephone_fixe %}<a class="bouton bouton-appel" href="tel:{{ m.telephone_fixe|tel }}">Fixe {{ m.telephone_fixe }}</a>{% endif %}
-            {% if m.telephone_portable %}<a class="bouton bouton-appel" href="tel:{{ m.telephone_portable|tel }}">Portable {{ m.telephone_portable }}</a>{% endif %}
-            {% if not m.telephone_secretariat and not m.telephone_fixe and not m.telephone_portable %}<span class="manque">Aucun numéro connu</span>{% endif %}
+            {# Tous les numéros de la fiche : principaux puis « Autres numéros » (D124). #}
+            {% for t in m.tous_les_numeros %}<a class="bouton bouton-appel" href="tel:{{ t.numero|tel }}">{{ t.libelle }} {{ t.numero }}{% if t.note %} · {{ t.note }}{% endif %}</a>
+            {% empty %}<span class="manque">Aucun numéro connu</span>{% endfor %}
           </p>
           {% if m.annuaire.fiche %}
             <p class="appels annuaire-sites">Annuaire Santé :

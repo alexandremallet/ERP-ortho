@@ -123,6 +123,12 @@ details[open] > .arbre-lieu::before { content: "▾"; }
 .fenetre-choix-boutons .bouton-entite { min-height: calc(var(--cible) * 1.5); font-size: 1.2rem;
   font-weight: 700; width: 100%; }
 .fenetre-annuler { margin: 0; text-align: right; }
+/* Jamais hors de l'écran, en paysage comme en portrait : la fenêtre défile en elle-même et
+   le bouton de sortie reste visible en bas (retours du 22/11/2026). */
+.fenetre-choix { max-height: calc(100dvh - 24px); overflow-y: auto; box-sizing: border-box; }
+.fenetre-choix .fenetre-annuler { position: sticky; bottom: calc(var(--espace) * -1.5);
+  padding: 8px 0; background: var(--surface); }
+.fenetre-choix .fenetre-annuler .bouton { min-height: var(--cible); }
 
 /* Ordre des moyens de contact d'un médecin (décision D22). */
 .ordre-canaux { list-style: none; margin: 0 0 var(--espace); padding: 0; }
@@ -141,3 +147,28 @@ details[open] > .arbre-lieu::before { content: "▾"; }
 .assistant-texte-form .bouton { align-self: flex-start; min-height: var(--cible); }
 .assistant-creation { margin-bottom: var(--espace); }
 .assistant-message-ok { margin: 6px 0; color: var(--ok); }
+
+/* --- Autres numéros d'une fiche (décision D124) ------------------------------------------- */
+.autres-numeros { margin-top: 8px; }
+.autres-numeros h3 { margin: 0 0 6px; font-size: 1rem; }
+.liste-numeros { list-style: none; margin: 0 0 var(--espace); padding: 0; }
+.numero-ligne { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  gap: 8px 12px; padding: 6px 0; border-bottom: 1px solid var(--bord); }
+.numero-texte { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.numero-sorte { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.8rem;
+  border: 1px solid var(--bord); color: var(--texte-doux); }
+.numero-valeur { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.numero-note { color: var(--texte-doux); font-size: 0.9rem; }
+.numero-ligne .bouton, .ajout-numero .bouton { min-height: var(--cible); min-width: var(--cible); }
+.bouton-appel-numero { font-weight: 700; }
+.numero-retirer { margin: 0; }
+.ajout-numero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px var(--espace);
+  align-items: end; margin: 0 0 var(--espace); }
+.ajout-numero-champ { display: flex; flex-direction: column; min-width: 0; }
+.ajout-numero-champ input, .ajout-numero-champ select { width: 100%; min-height: var(--cible);
+  box-sizing: border-box; font: inherit; }
+.ajout-numero-note { grid-column: 1 / -1; }
+.ajout-numero > .bouton { grid-column: 1 / -1; justify-self: start; }
+.numeros-message { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px;
+  color: var(--ok); font-weight: 600; }
+.numeros-erreur { margin: 0 0 8px; color: var(--erreur); font-weight: 600; }

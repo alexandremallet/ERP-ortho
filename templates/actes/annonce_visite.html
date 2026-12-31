@@ -18,7 +18,7 @@
           <div><dt>Objet</dt><dd>{{ apercu.objet }}</dd></div>
           <div><dt>Pièces jointes</dt><dd>aucune</dd></div>
         </dl>
-        <pre class="corps-message">{{ apercu.corps }}</pre>
+        <pre class="corps-message">{{ apercu.corps }}</pre>{% include "documents/_texte_personnalise.html" with texte=apercu.texte_personnalise %}
       </div>
       {% if envoi.statut == "a_confirmer" %}
         <div class="actions-envoi">

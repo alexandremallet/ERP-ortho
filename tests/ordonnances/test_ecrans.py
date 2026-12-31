@@ -124,10 +124,12 @@ def test_toutes_les_pages_exigent_une_session(client, utilisateur, lieu, creer_p
         ("get", reverse("ordonnances:recherche_patients") + "?q=fictif"),
         ("get", reverse("ordonnances:fiche", args=[o])),
         ("get", reverse("ordonnances:scan", args=[o])),
+        ("get", reverse("ordonnances:scan_grand", args=[o])),
         ("get", reverse("ordonnances:image_export", args=[o])),
         ("post", reverse("ordonnances:exporter", args=[o])),
         ("post", reverse("ordonnances:case", args=[o, "signature_presente"])),
         ("post", reverse("ordonnances:controler", args=[o])),
+        ("post", reverse("ordonnances:ald_fiche", args=[o])),
         ("post", reverse("ordonnances:lier_acte", args=[o])),
         ("get", reverse("ordonnances:cases", args=[o])),
         ("get", reverse("ordonnances:actions_assistant", args=[o])),
@@ -553,8 +555,10 @@ def test_facture_totale_non_proposee_avant_le_second_delai(connecte, lieu, creer
 
 def test_reponse_ald_met_a_jour_la_fiche_patient(connecte, lieu, creer_patient, creer_acte,  # noqa: F811
                                                  importer, medecin):
+    # Décision D135 : avec une fiche « ALD inconnue », cocher « Partie ALD » mettrait la
+    # fiche à jour (plus de question). Fiche contraire, sans confirmation : la question part.
     acte, _ = _en_attente(connecte, lieu, creer_patient, creer_acte, importer, medecin,
-                          ald=ALD.INCONNUE, signature_presente="true", zone_ald="ald")
+                          ald=ALD.NON, signature_presente="true", zone_ald="ald")
     demande = _envoyer_par_ecran(connecte, _preparer(connecte))
     point = demande.points.get()
     page = connecte.get(reverse("ordonnances:demande", args=[demande.pk])).content.decode()

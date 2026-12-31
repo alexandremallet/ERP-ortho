@@ -39,7 +39,9 @@ REDIRECTION_SEULE = {"socle:connexion", "socle:verrouille", "socle:premier_compt
 # Pages qu'un jeu de six semaines ne peut pas montrer : une mise en demeure arrive à J+75.
 HORS_JEU = {"relances:mise_en_demeure"}
 # Paramètres de requête nécessaires à un fragment (sinon 404 « sans destination »).
-REQUETES = {"referentiels:chercher_contacts": "?pour=patient&cible={patient}&q=a"}
+REQUETES = {"referentiels:chercher_contacts": "?pour=patient&cible={patient}&q=a",
+            # Recherche d'un établissement pour un texte personnalisé (D100).
+            "documents:message_chercher": "?type=lieu&q=a"}
 MODULES = {"socle", "referentiels", "actes", "bilans", "ordonnances", "facturation",
            "paiements", "relances", "soins2000", "sauvegarde"}
 
@@ -155,7 +157,7 @@ FAMILLE_PK = {
     **{f"ordonnances:{n}": "ordonnance" for n in ("fiche", "scan", "image_export", "exporter",
                                                   "case", "controler", "lier_acte", "cases",
                                                   "actions_assistant",
-                                                  "tout_accepter_et_controler")},
+                                                  "tout_accepter_et_controler", "ald_fiche")},
     **{f"ordonnances:{n}": "demande_medecin" for n in ("demande", "zone_envoi",
                                                        "preparer_envoi", "confirmer_envoi",
                                                        "envoi_manuel")},
@@ -241,6 +243,8 @@ def jeux_de_parametres(nom: str, parametres: list[str], objets: dict):
                 valeurs[p] = "relances.relance_1"  # un modèle de message déclaré
             elif p in ("champ", "code"):
                 valeurs[p] = "nom" if p == "champ" else "texture"
+            elif p == "genre":
+                valeurs[p] = "patient"  # fenêtre d'ajout rapide (D101)
             elif p == "jour":
                 valeurs[p] = "2026-03-02"
             elif p == "patient_pk":

@@ -13,6 +13,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 
 from apps.referentiels.models import Contact, Lieu, Patient
+from regles import circuits as regles_circuits
 from regles import tarifs as regles_tarifs
 
 MESSAGE_SANS_SUPPRESSION = "On archive, on ne supprime jamais."
@@ -309,6 +310,12 @@ class TypeActe(models.TextChoices):
     SEANCE = "seance", "Séance"
 
 
+# Décision D136 : les deux types d'un bilan, dans les mots de l'écran.
+TYPES_BILAN = [
+    (TypeActe.BILAN_INITIAL.value, "Premier bilan"),
+    (TypeActe.BILAN_RENOUVELLEMENT.value, "Renouvellement"),
+]
+
 TYPE_NOMENCLATURE_DU_TYPE_ACTE = {
     TypeActe.BILAN_INITIAL: TypeNomenclature.BILAN,
     TypeActe.BILAN_RENOUVELLEMENT: TypeNomenclature.BILAN,
@@ -516,6 +523,21 @@ class Acte(SansSuppression):
     def total_deplacement(self) -> Decimal:
         return self.indemnite_forfaitaire + self.indemnite_kilometrique
 
+    @property
+    def montant_avec_deplacement(self) -> Decimal:
+        """Tarif de l'acte plus le déplacement qu'il porte (même somme que le total de la
+        visite, ``services.total_visite``)."""
+        return self.montant_acte + self.total_deplacement
+
+    @property
+    def ald_et_prescripteur_exiges(self) -> bool:
+        """Décision D102 : faux dans un établissement en facture par patient ou mensuelle
+        (il paie lui-même) ; vrai ailleurs, et vrai tant que l'acte n'a pas de visite."""
+        if self.visite_id is None:
+            return True
+        return regles_circuits.ald_et_prescripteur_exiges(
+            regles_circuits.ModeFacturationLieu(self.visite.lieu.mode_facturation))
+
     def tarif_applicable(self, grille: GrilleTarifaire) -> TarifActe | None:
         return TarifActe.objects.filter(
             grille=grille,
@@ -535,10 +557,12 @@ class Acte(SansSuppression):
                     f"Un acte de type « {self.get_type_display()} » exige un acte de "
                     f"nomenclature de type « {TypeNomenclature(attendu).label} »."
                 )
+        # Décision D102 : en dotation globale, la zone ALD reste facultative.
         if (
             self.base_prise_en_charge == BasePriseEnCharge.ORDONNANCE
             and self.etat_ordonnance == EtatOrdonnance.CONFORME
             and not self.zone_ald_ordonnance
+            and self.ald_et_prescripteur_exiges
         ):
             erreurs["zone_ald_ordonnance"] = (
                 "Une ordonnance conforme doit dire si l'acte figure en partie ALD ou hors ALD."
@@ -850,6 +874,16 @@ class Demande(SansSuppression):
     # elle est reportée sur l'acte à sa création (``demandes.creer_acte``).
     carte_vitale_lue = models.BooleanField(
         "carte Vitale lue (notée avant le bilan)", default=False, editable=False)
+    # Décision D137 (23/11/2026) : l'attestation de droits se note aux mêmes moments que la
+    # carte Vitale, même avant que l'acte existe ; reportée sur l'acte à sa création.
+    attestation_droits_lue = models.BooleanField(
+        "attestation de droits notée avant le bilan", default=False, editable=False)
+    # Décision D136 (23/11/2026) : « premier bilan » ou « renouvellement », choisi à chaque
+    # ajout d'un bilan ; reporté sur le type de l'acte à sa création. Une demande créée
+    # d'office (boîte de réception, bilans vides du jour J) garde « premier bilan ».
+    type_bilan_prevu = models.CharField(
+        "premier bilan ou renouvellement", max_length=25, choices=TYPES_BILAN,
+        default=TypeActe.BILAN_INITIAL, editable=False)
     # Décision D75 : « bilan vide » (patient à identifier) dont l'ordonnance est scannée le
     # jour J. La photo est rangée telle quelle dans le dossier du lieu ; l'assistant la lit
     # pour proposer la fiche du patient ; une fois le patient identifié, elle devient son

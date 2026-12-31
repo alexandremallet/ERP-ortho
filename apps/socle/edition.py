@@ -176,6 +176,11 @@ def rendre_champ(objet: models.Model, nom_champ: str, *, form=None, etat: str = 
         "hx-swap": "outerHTML",
         "hx-sync": "this:replace",
         "aria-describedby": f"{id_bloc}-etat",
+        # Toujours un attribut « class » : sans lui, quand l'ancien contrôle portait un
+        # style posé par un script, HTMX (remise des attributs après l'échange) laissait
+        # sur le nouveau la classe « htmx-request » de l'ancien, et le champ affichait
+        # « Enregistrement… » sans fin (22/11/2026). static/js/socle.js nettoie aussi.
+        "class": "controle-champ",
     }
     if erreurs:
         attrs["aria-invalid"] = "true"

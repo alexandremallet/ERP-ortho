@@ -59,6 +59,7 @@ from apps.paiements import views as ecrans_paiements
 from apps.paiements.forms import ImportReleveForm, NoteLigneForm, RemiseForm
 from apps.paiements.models import LigneReleve, ReleveBancaire, StatutLigne
 from apps.paiements.soldes import solde_facture
+from apps.referentiels import telephones as numeros_telephone
 from apps.referentiels.models import Contact
 from apps.socle import horloge, taches
 from apps.socle.journal import tracer
@@ -323,7 +324,16 @@ def _contexte_etape_4(etat, *, coches=None) -> dict:
 
 
 def _telephones(*valeurs) -> list[str]:
-    return list(dict.fromkeys(v for v in valeurs if v))
+    """Numéros dans l'ordre, sans doublon (deux écritures du même numéro comptent pour un)."""
+    from apps.referentiels.normalisation import telephone_comparable
+
+    resultat, vus = [], set()
+    for valeur in valeurs:
+        cle = telephone_comparable(valeur) if valeur else ""
+        if cle and cle not in vus:
+            vus.add(cle)
+            resultat.append(valeur)
+    return resultat
 
 
 def appels_ouverts() -> list[dict]:
@@ -340,13 +350,17 @@ def appels_ouverts() -> list[dict]:
             contact = Contact.objects.filter(pk=int(identifiant)).first() \
                 if identifiant.isdigit() else None
             info["contact"] = contact
+            # Numéro de la tâche d'abord, puis tous ceux de la fiche (D124).
             info["telephones"] = _telephones(
-                champs.get("telephone"), contact and contact.telephone_portable,
-                contact and contact.telephone_fixe)
+                champs.get("telephone"), *(champs.get("telephones") or []),
+                *(numeros_telephone.textes(contact) if contact else []))
             if facture is not None:
                 if facture.est_etablissement:
-                    # Facture d'établissement : on appelle l'établissement (téléphone du lieu).
+                    # Facture d'établissement : on appelle l'établissement (numéros du lieu).
                     info["contact"] = facture.nom_affiche
+                    if facture.lieu_id:
+                        info["telephones"] = _telephones(
+                            *info["telephones"], *numeros_telephone.textes(facture.lieu))
                 elif facture.patient_id:
                     info["patients"] = [facture.patient.reference]
                 info["lien"] = _url_ou_vide("facturation:facture", facture.pk)
@@ -357,16 +371,16 @@ def appels_ouverts() -> list[dict]:
             if demande is not None:
                 medecin = demande.medecin
                 info["contact"] = medecin
-                info["telephones"] = _telephones(medecin.telephone_secretariat,
-                                                 medecin.telephone_fixe,
-                                                 medecin.telephone_portable)
+                # Secrétariat, fixe, portable, puis les « Autres numéros » (D124).
+                info["telephones"] = _telephones(*numeros_telephone.textes(medecin))
                 info["patients"] = list(dict.fromkeys(
                     p.patient.reference for p in demande.points.filter(actif=True)
                     .select_related("patient")))
                 info["lien"] = _url_ou_vide("ordonnances:demande", demande.pk)
                 info["lien_libelle"] = "Fiche d'appel (e-mail, Apicrypt, ADELI)"
         else:
-            info["telephones"] = _telephones(champs.get("telephone"))
+            info["telephones"] = _telephones(champs.get("telephone"),
+                                             *(champs.get("telephones") or []))
         resultat.append(info)
     return resultat
 

@@ -231,13 +231,16 @@ def creer_demandeur(*, type: str, nom: str, prenom: str = "", email: str = "",
 def creer_demande(*, date: date, canal: str, motif: str = "", patient: Patient | None = None,
                   nom_patient_libre: str = "", lieu: Lieu | None = None,
                   demandeur: Contact | None = None, nomenclature_prevue: Nomenclature | None = None,
-                  note: str = "", utilisateur=None) -> Demande:
-    """Enregistre une demande « à planifier ». Le lieu se déduit du patient s'il manque."""
+                  note: str = "", type_bilan_prevu: str = TypeActe.BILAN_INITIAL,
+                  utilisateur=None) -> Demande:
+    """Enregistre une demande « à planifier ». Le lieu se déduit du patient s'il manque.
+    ``type_bilan_prevu`` : « premier bilan » d'office, sauf choix fait à l'écran (D136)."""
     demande = Demande(
         date=date, canal=canal, motif=(motif or "").strip(), patient=patient,
         nom_patient_libre="" if patient is not None else (nom_patient_libre or "").strip(),
         lieu=lieu_de(patient, lieu), demandeur=demandeur,
         nomenclature_prevue=nomenclature_prevue, note=(note or "").strip(),
+        type_bilan_prevu=type_bilan_prevu,
     )
     with transaction.atomic():
         demande.full_clean()
@@ -470,10 +473,11 @@ def creer_acte(demande: Demande, utilisateur=None) -> Acte:
             raise DemandeInvalide("Choisissez d'abord l'acte envisagé de cette demande.")
         ordonnance = ordonnance_courante(demande)
         nomenclature = demande.nomenclature_prevue
-        # DÉCISION PROVISOIRE : un bilan est saisi « bilan initial » ; un renouvellement se
-        # corrige ensuite sur l'acte (le brief ne dit pas comment le reconnaître d'avance).
+        # Décision D136 : « premier bilan » ou « renouvellement » choisi à l'ajout du bilan
+        # (« premier bilan » d'office pour une demande créée sans personne pour choisir) ;
+        # il reste modifiable ensuite sur l'acte.
         type_acte = (TypeActe.SEANCE if nomenclature.type == TypeNomenclature.SEANCE
-                     else TypeActe.BILAN_INITIAL)
+                     else demande.type_bilan_prevu or TypeActe.BILAN_INITIAL)
         prescripteur = None
         if ordonnance is not None and ordonnance.prescripteur_id is not None:
             prescripteur = ordonnance.prescripteur
@@ -484,8 +488,10 @@ def creer_acte(demande: Demande, utilisateur=None) -> Acte:
             type=type_acte,
             nomenclature=nomenclature,
             prescripteur=prescripteur or prescripteur_par_defaut(demande.patient),
-            # Décision D88 : la carte Vitale notée avant le bilan est reportée sur l'acte.
+            # Décisions D88 et D137 : la carte Vitale et l'attestation de droits notées
+            # avant le bilan sont reportées sur l'acte.
             carte_vitale=demande.carte_vitale_lue,
+            attestation_droits=demande.attestation_droits_lue,
         ))
         tracer("acte_saisi", acte, utilisateur=utilisateur, visite=demande.visite_id,
                circuit=acte.circuit, demande=demande.pk)
@@ -613,7 +619,19 @@ def texte_creneau(visite: Visite, p: ParametresDemandes | None = None) -> str:
     return f", {texte}" if texte else ""
 
 
-def composer_annonce(visite: Visite) -> tuple[str, str]:
+# Messages déclarés à l'écran « Messages » dont les textes composent l'annonce.
+CODES_ANNONCE = ("actes.annonce_visite", "actes.annonce_pieces")
+
+
+def textes_annonce(visite: Visite, contact=None) -> ParametresDemandes:
+    """Textes de l'annonce, personnalisés pour le destinataire et l'établissement visité
+    (décision D100 : contact, sinon établissement, sinon modèle par défaut)."""
+    from apps.documents.personnalisation import personnaliser
+
+    return personnaliser(parametres(), CODES_ANNONCE, contact=contact, lieu=visite.lieu)
+
+
+def composer_annonce(visite: Visite, contact=None) -> tuple[str, str]:
     """Objet et corps de l'e-mail de proposition de passage (décision D75) : le jour et la
     demi-journée proposés, à confirmer ; un bloc par patient nommé et ses pièces ; les
     bilans demandés sans nom sont comptés (« Et 2 autres patients… ») ; l'invitation à
@@ -629,8 +647,8 @@ def composer_annonce(visite: Visite) -> tuple[str, str]:
     # boîte mail est relevée par le logiciel) ; un vrai lien de dépôt demanderait un
     # service en ligne (question posée à l'utilisateur).
     """
-    p = parametres()
     visite = Visite.objects.select_related("lieu").get(pk=visite.pk)
+    p = textes_annonce(visite, contact)
     lieu = visite.lieu
     dotation = lieu.en_dotation_globale
     date_visite = visite.date.strftime(FORMAT_DATE)
@@ -717,13 +735,16 @@ def preparer_annonce(visite: Visite, cle_destinataire: str, utilisateur=None):
     destinataire = choix.get(cle_destinataire)
     if destinataire is None:
         raise DemandeInvalide("Choisissez un destinataire de l'annonce.")
-    objet, corps = composer_annonce(visite)
+    from apps.documents.personnalisation import mention
+
+    objet, corps = composer_annonce(visite, destinataire.contact)
     with transaction.atomic():
         for ancien in envois_annonce(visite).filter(statut=StatutEnvoi.A_CONFIRMER):
             envois.annuler_automatiquement(ancien, "nouvel_apercu")
         envoi = envois.preparer(
             canal=CanalEnvoi.EMAIL, destinataire=destinataire.contact,
             adresse=destinataire.adresse, objet=objet, corps=corps, objet_lie=visite,
+            texte_personnalise=mention(textes_annonce(visite, destinataire.contact)),
         )
         tracer("annonce_preparee", visite, utilisateur=utilisateur, envoi=envoi.pk)
     return envoi

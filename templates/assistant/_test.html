@@ -1,3 +1,17 @@
+{% if mode_payant or mode_repli %}
+  {% comment %}Modèle payant (décision D108) : le bouton ne l'appelle jamais (chaque appel est facturé) ; il dit seulement si la bibliothèque et la clé sont là.{% endcomment %}
+  <div class="assistant-test-payant" id="assistant-test-payant">
+    <p class="assistant-etat {% if payant.pret %}assistant-etat-allume{% else %}assistant-etat-echec{% endif %}">
+      <strong>Modèle payant :</strong>
+      {% if payant.pret %}prêt (installé sur ce poste, clé enregistrée).{% else %}{{ payant.raison }}{% endif %}</p>
+    <ul class="assistant-etat-liste">
+      <li><strong>Installation :</strong> {% if payant.bibliotheque %}faite.{% else %}Le modèle payant n'est pas encore installé sur ce poste.{% endif %}</li>
+      <li><strong>Clé :</strong> {% if payant.source == "coffre" %}clé enregistrée dans le coffre de Windows{% elif payant.source == "fichier" %}clé lue dans un fichier sur ce poste{% elif payant.cle == "illisible" %}fichier de clé illisible{% elif payant.cle == "indisponible" %}le coffre de Windows ne répond pas{% else %}aucune clé — collez-la plus haut, « Clé du modèle payant »{% endif %}.</li>
+    </ul>
+    <p class="aide">Ce bouton n'appelle pas le modèle payant : chaque appel est facturé. Pour un vrai essai (quelques centimes, sans aucune donnée de patient), la personne qui maintient le logiciel lance la commande <code>{{ commande_essai_payant }}</code>.</p>
+  </div>
+{% endif %}
+{% if not mode_payant %}
 {% if erreur %}
   <p class="assistant-etat assistant-etat-echec">{{ erreur }}</p>
 {% else %}
@@ -17,4 +31,5 @@
     </ul>
   {% endif %}
   {% if demande_html %}{{ demande_html }}{% endif %}
+{% endif %}
 {% endif %}

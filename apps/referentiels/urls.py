@@ -4,7 +4,7 @@ Aucune URL de suppression : on archive, on ne supprime jamais (brief §3).
 """
 from django.urls import path
 
-from . import views, vues_fiches
+from . import ajout_rapide, views, vues_fiches
 
 app_name = "referentiels"
 
@@ -18,6 +18,8 @@ urlpatterns = [
     path("fiches-a-relire/<int:pk>/ignorer/", vues_fiches.ignorer,
          name="fiche_a_relire_ignorer"),
     path("arbre/", views.arbre, name="arbre"),
+    # Fenêtre « + » : créer une fiche sans quitter l'écran (décision D101).
+    path("ajout-rapide/<slug:genre>/", ajout_rapide.vue, name="ajout_rapide"),
     path("lieux/nouveau/", views.creer_lieu, name="creer_lieu"),
     path("lieux/<int:pk>/", views.lieu, name="lieu"),
     path("lieux/<int:pk>/entites/ajouter/", views.ajouter_entite, name="ajouter_entite"),
@@ -48,6 +50,12 @@ urlpatterns = [
     path("contacts/<int:pk>/annuaire/reprendre/", views.annuaire_reprendre,
          name="annuaire_reprendre"),
     path("medecins-a-appeler/", views.medecins_a_appeler, name="medecins_a_appeler"),
+    # Autres numéros de téléphone d'une fiche de contact ou de lieu (décision D124).
+    path("<slug:modele>/<int:pk>/numeros/", views.numeros, name="numeros"),
+    path("<slug:modele>/<int:pk>/numeros/ajouter/", views.numero_ajouter,
+         name="numero_ajouter"),
+    path("numeros/<int:pk>/retirer/", views.numero_retirer, name="numero_retirer"),
+    path("numeros/<int:pk>/remettre/", views.numero_remettre, name="numero_remettre"),
     path("<slug:modele>/<int:pk>/archiver/", views.archiver, name="archiver"),
     path("<slug:modele>/<int:pk>/desarchiver/", views.desarchiver, name="desarchiver"),
     path("edition/<slug:modele>/<int:pk>/<slug:champ>/", views.edition, name="edition"),

@@ -55,6 +55,7 @@
     <h2>Choisir le mot de passe</h2>
     {% if etat_phrase == "definie" %}
       <p>Mot de passe : <strong>défini</strong>, rangé dans le gestionnaire d'identifiants de Windows.</p>
+      {% if phrase_courte %}<p class="aide">Il fait moins de {{ longueur_min }} caractères : il continue de fonctionner, mais un mot de passe généré ci-dessous serait plus sûr.</p>{% endif %}
     {% elif etat_phrase == "a_changer" %}
       <p class="erreurs">Mot de passe : <strong>défini</strong>, mais il contient des lettres accentuées que certains logiciels lisent mal. Choisissez-en un nouveau ci-dessous.</p>
     {% elif etat_phrase == "indisponible" %}
@@ -63,12 +64,22 @@
       <p class="erreurs">Mot de passe : <strong>non défini</strong>. Aucune sauvegarde ne peut se faire.</p>
     {% endif %}
     <p class="champ champ-vide-important"><strong>Sans ce mot de passe, les sauvegardes sont illisibles : notez-le hors du poste.</strong></p>
+    <div id="generer-mot-de-passe">
+      <h3>Le plus sûr : laisser le logiciel le fabriquer</h3>
+      <p>Le logiciel fabrique ici, sur cet ordinateur, un mot de passe très long ({{ longueur_generee }} caractères : lettres, chiffres et signes), impossible à deviner. Il s'affiche une seule fois : vous le copiez dans votre gestionnaire de mots de passe (KeePass), puis vous confirmez.</p>
+      {# Le formulaire est hors de la section (attribut form=) : une seule <form> dans #phrase. #}
+      <button type="submit" class="bouton bouton-principal" form="form-generer-mot-de-passe">Générer un mot de passe fort</button>
+    </div>
+    <h3>Ou le choisir vous-même</h3>
     <form method="post" action="{% url 'sauvegarde:phrase' %}" autocomplete="off">
       {% csrf_token %}
       {% include "socle/_formulaire.html" with form=form_phrase %}
-      <button type="submit" class="bouton bouton-principal">Enregistrer le mot de passe</button>
+      <button type="submit" class="bouton">Enregistrer le mot de passe</button>
     </form>
   </section>
+  <form method="post" action="{% url 'sauvegarde:generer' %}" id="form-generer-mot-de-passe" hidden>
+    {% csrf_token %}
+  </form>
 
   <section class="groupe-champs" id="restauration">
     <h2>Restaurer une sauvegarde</h2>

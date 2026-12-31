@@ -58,6 +58,12 @@ urlpatterns = [
     # Décisions D75 et D88 : bilans prévus, bilans vides, carte Vitale à tout moment.
     path("journee/demandes/<int:pk>/carte-vitale/", journee.vitale_demande,
          name="journee_vitale"),
+    # Décisions du 23/11/2026 : attestation de droits avant le bilan (D137), « premier
+    # bilan » ou « renouvellement » changeable d'un toucher (D136).
+    path("journee/demandes/<int:pk>/attestation/", journee.attestation_demande,
+         name="journee_attestation"),
+    path("journee/demandes/<int:pk>/type-bilan/", journee.type_bilan_demande,
+         name="journee_type_bilan"),
     path("journee/demandes/<int:pk>/commencer/", journee.commencer,
          name="journee_commencer"),
     path("journee/demandes/<int:pk>/scanner/", journee.scanner, name="journee_scanner"),

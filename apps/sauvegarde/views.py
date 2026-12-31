@@ -5,6 +5,13 @@ maintenant » et rappel de la restauration, avec ou sans le logiciel.
 Le mot de passe va directement dans le gestionnaire d'identifiants de Windows : il n'est
 jamais réaffiché, jamais renvoyé dans le HTML, jamais journalisé. Les écrans sont protégés
 par la session (apps.socle.middleware.VerrouillageMiddleware).
+
+Exception voulue (décision D113) : « Générer un mot de passe fort » fabrique sur le poste un
+mot de passe de 64 caractères et l'affiche UNE fois, pour qu'il soit copié dans le
+gestionnaire de mots de passe de l'utilisateur (KeePass). Il n'est rangé dans le coffre
+qu'après la case « Je l'ai enregistré… » cochée et confirmée. Entre les deux étapes, il
+n'est gardé nulle part côté serveur (ni session, ni fichier, ni URL) : il revient dans le
+formulaire de confirmation. Pages en `Cache-Control: no-store`.
 """
 from dataclasses import replace
 from pathlib import Path
@@ -20,8 +27,9 @@ from apps.socle.journal import tracer
 
 from . import automatique, disque, service
 from .coffre import NOM_PHRASE_SAUVEGARDE, ErreurCoffre, coffre_par_defaut
-from .forms import DestinationForm, PhraseForm
-from .management.commands.sauvegarder import alerte_meme_disque
+from .forms import DestinationForm, PhraseForm, PhraseGenereeForm
+from .management.commands.sauvegarder import LONGUEUR_MIN_PHRASE, alerte_meme_disque
+from .mot_de_passe import LONGUEUR_GENERE, est_mot_de_passe_genere, generer_mot_de_passe
 from .zip_aes import mot_de_passe_portable
 
 # DÉCISION PROVISOIRE : nom du sous-dossier créé dans « Mon Drive » quand l'utilisateur
@@ -40,19 +48,25 @@ def _dossiers_google_drive() -> list[Path]:
 
 
 @sensitive_variables("phrase")
+def _lire_etat_phrase(coffre) -> tuple[str, bool]:
+    """(état, plus court que la longueur exigée aujourd'hui) ; jamais le mot de passe."""
+    try:
+        phrase = coffre.lire(NOM_PHRASE_SAUVEGARDE)
+    except ErreurCoffre:
+        return "indisponible", False
+    if not phrase:
+        return "absente", False
+    etat = "definie" if mot_de_passe_portable(phrase) else "a_changer"
+    return etat, len(phrase) < LONGUEUR_MIN_PHRASE
+
+
 def _etat_phrase(coffre) -> str:
     """« definie », « a_changer », « absente » ou « indisponible » ; jamais le mot de passe.
 
     « a_changer » : mot de passe défini avant le format ZIP, avec des lettres accentuées
     que certains logiciels lisent mal.
     """
-    try:
-        phrase = coffre.lire(NOM_PHRASE_SAUVEGARDE)
-    except ErreurCoffre:
-        return "indisponible"
-    if not phrase:
-        return "absente"
-    return "definie" if mot_de_passe_portable(phrase) else "a_changer"
+    return _lire_etat_phrase(coffre)[0]
 
 
 def _suggestions(destination: Path | None) -> list[dict]:
@@ -71,6 +85,7 @@ def _contexte(*, form_destination=None, form_phrase=None) -> dict:
         derniere = timezone.localtime(derniere)
     destination = etat.destination
     presente = bool(destination and destination.is_dir())
+    etat_phrase, phrase_courte = _lire_etat_phrase(_coffre())
     return {
         "derniere": derniere,
         "dernier_fichier": etat.dernier_fichier,
@@ -80,7 +95,12 @@ def _contexte(*, form_destination=None, form_phrase=None) -> dict:
         "destination_drive": bool(destination and disque.est_dans_google_drive(destination)),
         "meme_disque": bool(presente and alerte_meme_disque(destination, settings.DATA_DIR)),
         "suggestions_drive": _suggestions(destination),
-        "etat_phrase": _etat_phrase(_coffre()),
+        "etat_phrase": etat_phrase,
+        # Ancien mot de passe plus court que la règle d'aujourd'hui (D113) : il continue
+        # de fonctionner ; l'écran propose seulement d'en générer un plus fort.
+        "phrase_courte": phrase_courte,
+        "longueur_min": LONGUEUR_MIN_PHRASE,
+        "longueur_generee": LONGUEUR_GENERE,
         "form_destination": form_destination or DestinationForm(
             initial={"chemin": str(destination) if destination else ""}),
         "form_phrase": form_phrase or PhraseForm(),
@@ -142,28 +162,76 @@ def utiliser_google_drive(request):
 
 
 @sensitive_variables("phrase")
-@sensitive_post_parameters("phrase", "confirmation")
-@require_POST
-def definir_phrase(request):
-    form = PhraseForm(request.POST)
-    if not form.is_valid():
-        return render(request, "sauvegarde/ecran.html", _contexte(form_phrase=form))
+def _enregistrer_phrase(request, phrase: str, *, genere: bool = False):
+    """Range `phrase` dans le coffre de Windows, trace l'action (sans le mot de passe) et
+    renvoie vers l'écran."""
     coffre = _coffre()
     remplace = _etat_phrase(coffre) in ("definie", "a_changer")
-    phrase = form.cleaned_data["phrase"]
     try:
         coffre.ecrire(NOM_PHRASE_SAUVEGARDE, phrase)
     except ErreurCoffre:
         messages.error(request, "Le gestionnaire d'identifiants de Windows a refusé "
                                 "l'enregistrement : le mot de passe n'a pas été changé.")
         return redirect("sauvegarde:ecran")
-    tracer("sauvegarde_phrase_definie", utilisateur=request.user, remplacement=remplace)
+    details = {"remplacement": remplace}
+    if genere:
+        details["genere"] = True
+    tracer("sauvegarde_phrase_definie", utilisateur=request.user, **details)
     messages.success(request, "Mot de passe enregistré dans le gestionnaire d'identifiants "
                               "de Windows.")
     if remplace:
         messages.warning(request, "Les sauvegardes déjà faites restent lisibles avec l'ancien "
                                   "mot de passe seulement : gardez-le avec elles.")
     return redirect("sauvegarde:ecran")
+
+
+@sensitive_variables("phrase")
+@sensitive_post_parameters("phrase", "confirmation")
+@require_POST
+def definir_phrase(request):
+    form = PhraseForm(request.POST)
+    if not form.is_valid():
+        return render(request, "sauvegarde/ecran.html", _contexte(form_phrase=form))
+    return _enregistrer_phrase(request, form.cleaned_data["phrase"])
+
+
+@sensitive_variables("phrase")
+def _page_mot_de_passe_genere(request, phrase: str, form: PhraseGenereeForm | None = None):
+    """Page qui montre le mot de passe fabriqué, avec « Copier » et la case « Je l'ai
+    enregistré ». Réponse en `Cache-Control: no-store` (apps.socle.securite), jamais
+    redirigée : le mot de passe ne passe ni par une URL ni par la session."""
+    return render(request, "sauvegarde/mot_de_passe_genere.html", {
+        "mot_de_passe": phrase,
+        "longueur": len(phrase),
+        "form": form or PhraseGenereeForm(),
+        "remplacement": _etat_phrase(_coffre()) in ("definie", "a_changer"),
+    })
+
+
+@sensitive_variables("phrase")
+@require_POST
+def generer_phrase(request):
+    """« Générer un mot de passe fort » (décision D113) : fabriqué sur le poste, affiché
+    une fois, rien n'est enregistré à ce stade."""
+    phrase = generer_mot_de_passe()
+    return _page_mot_de_passe_genere(request, phrase)
+
+
+@sensitive_variables("phrase")
+@sensitive_post_parameters("phrase")
+@require_POST
+def confirmer_phrase_generee(request):
+    """Enregistre le mot de passe fabriqué, seulement une fois la case cochée."""
+    form = PhraseGenereeForm(request.POST)
+    if form.is_valid():
+        return _enregistrer_phrase(request, form.cleaned_data["phrase"], genere=True)
+    phrase = request.POST.get("phrase", "")
+    if "phrase" in form.errors or not est_mot_de_passe_genere(phrase):
+        messages.error(request, "Ce mot de passe n'est pas celui fabriqué par le logiciel : "
+                                "rien n'a été enregistré. Générez-en un nouveau.")
+        return redirect("sauvegarde:ecran")
+    # Case non cochée : même étape, même mot de passe, rien d'enregistré.
+    return _page_mot_de_passe_genere(request, phrase, form)
 
 
 @require_POST

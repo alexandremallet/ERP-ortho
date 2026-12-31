@@ -1,0 +1,19 @@
+{% comment %}Décision D136 (23/11/2026) : « Premier bilan » ou « Renouvellement » montré clairement
+   sur la carte d'un bilan, et changeable d'un toucher (le montant suit). Rien pour une
+   séance. Acte facturé : lecture seule. Une forme par bouton : la valeur voulue est envoyée,
+   un toucher répété ne change rien.{% endcomment %}
+{% if carte.choix_type_bilan %}
+  <div class="journee-type-bilan" role="group" aria-label="Premier bilan ou renouvellement">
+    {% for valeur, libelle, choisi in carte.choix_type_bilan %}
+      {% if carte.url_type_bilan %}
+        <form method="post" action="{{ carte.url_type_bilan }}" hx-post="{{ carte.url_type_bilan }}"
+              hx-target="#carte-{{ carte.cle }}" hx-swap="outerHTML" hx-sync="closest .journee-visite:queue all">
+          {% csrf_token %}<input type="hidden" name="valeur" value="{{ valeur }}">
+          <button type="submit" class="bouton journee-type-choix{% if choisi %} est-choisi{% endif %}" aria-pressed="{% if choisi %}true{% else %}false{% endif %}" data-type-bilan="{{ valeur }}">{{ libelle }}</button>
+        </form>
+      {% else %}
+        <button type="button" class="bouton journee-type-choix{% if choisi %} est-choisi{% endif %}" aria-pressed="{% if choisi %}true{% else %}false{% endif %}" data-type-bilan="{{ valeur }}" disabled>{{ libelle }}</button>
+      {% endif %}
+    {% endfor %}
+  </div>
+{% endif %}

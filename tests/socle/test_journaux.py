@@ -141,8 +141,12 @@ def test_consolidation_regroupe_par_mois_sans_rien_perdre(dossier):
     for jour in ("2026-09-01", "2026-09-30", "2026-10-10", "2026-10-20", "2026-11-15"):
         _journal(dossier, jour)
     assert journaux.consolider_journaux(aujourd_hui=aujourd_hui, jours=30) == 3
-    restants = sorted(f.name for f in dossier.glob("technique-*.log"))
-    assert restants == ["technique-2026-10-20.log", "technique-2026-11-15.log"]
+    # Le gestionnaire branché par la fixture écrit le journal du jour RÉEL (celui de la
+    # machine) dans le même dossier : on le met de côté, pour que le test ne dépende pas de
+    # la date du jour.
+    du_jour = journaux.nom_fichier_du_jour(date.today())
+    restants = {f.name for f in dossier.glob("technique-*.log")} - {du_jour}
+    assert restants == {"technique-2026-10-20.log", "technique-2026-11-15.log"} - {du_jour}
     septembre = _contenu(dossier / "archives" / "technique-2026-09.zip")
     assert septembre == {"technique-2026-09-01.log": "2026 INFO ortho.essai ligne du 2026-09-01\n",
                          "technique-2026-09-30.log": "2026 INFO ortho.essai ligne du 2026-09-30\n"}

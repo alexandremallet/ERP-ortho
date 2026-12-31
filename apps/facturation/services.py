@@ -51,7 +51,8 @@ from .creances import (
     creances_payeur_a_facturer,
     synchroniser_creances,
 )
-from .messages import date_fr, euros, iban_lisible, message_envoi_facture, nombre_fr
+from .messages import (date_fr, euros, iban_lisible, lieu_de_facture, message_envoi_facture,
+                       nombre_fr)
 from .models import (
     Avoir,
     Creance,
@@ -677,10 +678,10 @@ def preparer_envoi(facture: Facture) -> Envoi | None:
         )
         tracer("facture_envoi_impossible", facture, motif="coordonnees_manquantes")
         return None
-    message = message_envoi_facture(facture)
+    message = message_envoi_facture(facture, contact=contact, lieu=lieu_de_facture(facture))
     return service_envois.preparer(
         canal=canal, destinataire=contact, objet=message.objet, corps=message.corps,
-        pieces=[facture.document], objet_lie=facture,
+        pieces=[facture.document], objet_lie=facture, texte_personnalise=message.personnalise,
     )
 
 

@@ -1,7 +1,13 @@
 {% comment %}Zone UNIQUE de la page qui écoute « assistant-change » (et interroge toutes les
 4 s tant qu'une demande est en cours) ; sa réponse remplace hors bande le fragment
-« L'assistant propose » de chaque ligne listée dans `ids`.{% endcomment %}
-<div id="paiements-assistant-zone" hidden
+« L'assistant propose » de chaque ligne listée dans `ids`. Tant que l'assistant regarde des
+virements, elle le dit en clair (décision D123) : `texte_regarde`, `reprise`.{% endcomment %}
+<div id="paiements-assistant-zone"{% if not texte_regarde %} hidden{% endif %}
      hx-get="{% url 'paiements:assistant_zone' %}?lignes={{ ids }}"
      hx-trigger="assistant-change from:body delay:400ms{% if en_cours %}, every 4s{% endif %}"
-     hx-swap="outerHTML"></div>
+     hx-swap="outerHTML" aria-live="polite">
+  {% if texte_regarde %}
+    <p class="assistant-etat assistant-etat-en_attente paiements-assistant-regarde"><span class="assistant-sablier" aria-hidden="true"></span><span>{{ texte_regarde }} « À vérifier ». Rien n'est rapproché sans votre validation.{% if reprise %} {{ reprise }}.{% endif %}</span>
+      <a class="bouton" href="{% url 'assistant:a_verifier' %}">Ouvrir « À vérifier »</a></p>
+  {% endif %}
+</div>

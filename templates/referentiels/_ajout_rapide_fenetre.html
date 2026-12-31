@@ -1,0 +1,56 @@
+{% comment %}Contenu de la fenêtre « + » (décision D101), chargé par HTMX dans la fenêtre
+   créée par static/js/ajout_rapide.js. Toujours un titre et un bouton « Annuler »
+   (data-ajout-rapide-fermer) : on peut toujours la fermer.{% endcomment %}
+<div class="ajout-rapide-contenu">
+  <h2 id="ajout-rapide-titre">{{ titre }}{% if ctx.patient %} <span class="discret">pour {{ ctx.patient.reference }}</span>{% endif %}</h2>
+  {% if erreur %}<p class="rappel rappel-alerte" role="alert">{{ erreur }}</p>{% endif %}
+  {% if form %}
+    <p class="aide">Saisissez l'essentiel : le reste se complète plus tard sur la fiche.{% if lieu_impose %} Lieu de vie : <strong>{{ lieu_impose }}</strong>.{% endif %}</p>
+    <form method="post" action="{{ action }}" class="ajout-rapide-formulaire"
+          hx-post="{{ action }}" hx-target="#fenetre-ajout-rapide" hx-swap="innerHTML">
+      {% csrf_token %}
+      {% for nom, valeur in champs_caches %}<input type="hidden" name="{{ nom }}" value="{{ valeur }}">{% endfor %}
+      {% if doublons %}
+        <section class="bandeau bandeau-attention ajout-rapide-doublons" role="alert">
+          <h3>Existe peut-être déjà :</h3>
+          <ul class="liste-doublons">
+            {% for d in doublons %}
+              <li>
+                <span><strong>{{ d.objet }}</strong>{% if d.objet.lieu_de_vie %} · {{ d.objet.lieu_de_vie }}{% endif %}{% if d.objet.date_naissance %} · né(e) le {{ d.objet.date_naissance|date:"d/m/Y" }}{% endif %}{% if d.objet.get_type_display %} · {{ d.objet.get_type_display }}{% endif %}{% if d.raison %} <span class="discret">({{ d.raison }})</span>{% endif %}</span>
+                {% if d.utilisable %}
+                  <button type="submit" name="utiliser" value="{{ d.objet.pk }}" formnovalidate class="bouton bouton-principal">Utiliser celui-ci</button>
+                {% endif %}
+              </li>
+            {% endfor %}
+          </ul>
+          <p class="aide">Si c'est une autre personne, touchez « Créer quand même ».</p>
+        </section>
+      {% endif %}
+      {% comment %}Même balisage que socle/_formulaire.html, sans libellé pour un champ caché
+         (lieu de vie imposé).{% endcomment %}
+      {% for f in form.hidden_fields %}{{ f }}{% if f.errors %}<ul class="erreurs">{% for e in f.errors %}<li>{{ f.label }} : {{ e }}</li>{% endfor %}</ul>{% endif %}{% endfor %}
+      {% if form.non_field_errors %}<ul class="erreurs">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      {% for f in form.visible_fields %}
+        <div class="champ{% if f.errors %} champ-erreur{% endif %}">
+          <label class="libelle" for="{{ f.id_for_label }}">{{ f.label }}</label>
+          {{ f }}
+          {% if f.errors %}<ul class="erreurs">{% for e in f.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+          {% if f.help_text %}<div class="aide">{{ f.help_text|safe }}</div>{% endif %}
+        </div>
+      {% endfor %}
+      <div id="ajout-rapide-entites">{% include "referentiels/_ajout_rapide_entites.html" %}</div>
+      <div class="ajout-rapide-actions">
+        {% if doublons %}
+          <button type="submit" name="creer_quand_meme" value="1" class="bouton">Créer quand même</button>
+        {% else %}
+          <button type="submit" class="bouton bouton-principal">Créer et choisir</button>
+        {% endif %}
+        <button type="button" class="bouton" data-ajout-rapide-fermer>Annuler</button>
+      </div>
+    </form>
+  {% else %}
+    <div class="ajout-rapide-actions">
+      <button type="button" class="bouton" data-ajout-rapide-fermer>Fermer</button>
+    </div>
+  {% endif %}
+</div>

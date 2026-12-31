@@ -4,18 +4,23 @@ refondue selon les décisions D75 et D88 du 15/11/2026).
 Décisions de l'utilisateur (D88) : « "Bilan fait" n'est pas un bouton : cela découle du
 bilan rempli dans le logiciel. La carte Vitale se note à tout moment. Le type de bilan se
 choisit à chaque ajout. »
+Décisions du 23/11/2026 : « premier bilan » ou « renouvellement » choisi à chaque ajout,
+rien de coché d'office, changeable d'un toucher sur la carte (D136) ; l'attestation de
+droits se note aux mêmes moments que la carte Vitale, même avant le bilan (D137).
 
 - Pour chaque visite du jour (un lieu) : une carte par BILAN PRÉVU — les actes de la visite,
   puis les demandes de bilan planifiées sans acte. Une demande dont le patient n'est pas
   nommé est un « bilan vide » : « Bilan 1 », « Bilan 2 »…
-- Carte d'un patient connu : « Carte Vitale lue » (à tout moment, même avant le bilan :
-  notée sur la demande puis reportée sur l'acte), « Ordonnance » (photographier, ou son
+- Carte d'un patient connu : « Carte Vitale lue » et « Attestation de droits » (à tout
+  moment, même avant le bilan : notées sur la demande puis reportées sur l'acte),
+  « Premier bilan / Renouvellement » (D136), « Ordonnance » (photographier, ou son
   état), « Bilan » (« Commencer le bilan » crée l'acte et le compte rendu et ouvre le
   formulaire ; ensuite l'état DÉCOULE du compte rendu : à rédiger, en cours, terminé).
 - Carte d'un bilan vide : « Scanner l'ordonnance » (gardée sur la demande, lue par
   l'assistant quand il est joignable : fiches à relire du patient et du médecin) et
   « Saisir le patient » (sans attendre l'assistant : homonymes, puis le bilan s'ouvre).
-- « + Ajouter un bilan » : type de bilan obligatoire, patient connu ou bilan vide.
+- « + Ajouter un bilan » : type de bilan et « premier bilan / renouvellement » obligatoires,
+  patient connu ou bilan vide.
 - Annuler un bilan commencé par erreur : acte « annulé » (rien n'est facturé), rétablissable.
 - Un acte facturé (figé) est en lecture seule. Aucune donnée clinique sur les cartes : ni
   motif, ni note, ni intitulé d'acte (les intitulés n'apparaissent que dans la liste des
@@ -58,8 +63,11 @@ from .models import (
     BasePriseEnCharge,
     Demande,
     DemiJournee,
+    TYPES_BILAN,
     Realisation,
     StatutDemande,
+    TypeActe,
+    TypeNomenclature,
     Visite,
 )
 from .services import CODE_ACTE_FIGE, MESSAGE_ACTE_FIGE, enregistrer_acte
@@ -72,7 +80,10 @@ GESTES = {
     "attestation": "attestation_droits",
     # Annuler (0) ou rétablir (1) un bilan commencé par erreur : acte « annulé ».
     "bilan-fait": "realisation",
+    # Décision D136 : « Premier bilan » ou « Renouvellement » (valeur = type de l'acte).
+    "type-bilan": "type",
 }
+TYPES_DE_BILAN = frozenset(valeur for valeur, _ in TYPES_BILAN)
 PATIENTS_PROPOSES = 40
 
 MESSAGE_ENTITE = ("Choisissez d'abord à quelle partie de l'établissement rattacher ce "
@@ -174,15 +185,52 @@ class Carte:
                                                 args=[self.acte.pk, "carte-vitale"])
         return reverse("actes:journee_vitale", args=[self.demande.pk])
 
+    # --- Attestation de droits (D137 : aux mêmes moments que la carte Vitale) ---
+
     @property
     def attestation(self) -> bool:
-        return bool(self.acte is not None and self.acte.attestation_droits)
+        if self.acte is not None:
+            return bool(self.acte.attestation_droits)
+        return bool(self.demande.attestation_droits_lue)
 
     @property
     def url_attestation(self) -> str:
-        if self.acte is None or self.fige:
+        if self.acte is not None:
+            return "" if self.fige else reverse("actes:journee_geste",
+                                                args=[self.acte.pk, "attestation"])
+        return reverse("actes:journee_attestation", args=[self.demande.pk])
+
+    # --- Premier bilan ou renouvellement (D136) ---
+
+    @property
+    def est_bilan(self) -> bool:
+        """Un bilan (pas une séance) : le choix « premier bilan / renouvellement » a un sens."""
+        if self.acte is not None:
+            return self.acte.type in TYPES_DE_BILAN
+        nomenclature = self.demande.nomenclature_prevue
+        return nomenclature is None or nomenclature.type == TypeNomenclature.BILAN
+
+    @property
+    def type_bilan(self) -> str:
+        if self.acte is not None:
+            return self.acte.type
+        return self.demande.type_bilan_prevu or TypeActe.BILAN_INITIAL
+
+    @property
+    def choix_type_bilan(self) -> list[tuple[str, str, bool]]:
+        """(valeur, libellé, choisi) : « Premier bilan », « Renouvellement »."""
+        if not self.est_bilan:
+            return []
+        return [(valeur, libelle, valeur == self.type_bilan) for valeur, libelle in TYPES_BILAN]
+
+    @property
+    def url_type_bilan(self) -> str:
+        if not self.est_bilan:
             return ""
-        return reverse("actes:journee_geste", args=[self.acte.pk, "attestation"])
+        if self.acte is not None:
+            return "" if self.fige else reverse("actes:journee_geste",
+                                                args=[self.acte.pk, "type-bilan"])
+        return reverse("actes:journee_type_bilan", args=[self.demande.pk])
 
     # --- Acte ---
 
@@ -496,6 +544,8 @@ def _contexte_page(jour: date, fenetre=None) -> dict:
         "url_creer_visite": f"{reverse('actes:visites')}?{urlencode({'jour': jour.isoformat()})}",
         "blocs": blocs,
         "types_bilan": types,
+        # Décision D136 : « Premier bilan » ou « Renouvellement », rien de coché d'office.
+        "types_bilan_prevus": TYPES_BILAN,
         "fenetre": fenetre,
         # Bouton « Lire une page de l'agenda » : seulement si l'assistant est allumé (D60).
         "assistant_agenda": _assistant_actif(),
@@ -578,11 +628,14 @@ def _synchroniser_taches_bilan(acte: Acte) -> None:
 def geste_acte(request, pk: int, geste: str):
     """« Carte Vitale lue », « Attestation de droits », « Annuler / rétablir ce bilan » sur
     un acte : la valeur voulue est envoyée (« 1 » ou « 0 »), ce qui rend le geste sans
-    effet s'il est répété."""
+    effet s'il est répété. « Premier bilan / Renouvellement » (D136) : la valeur est le
+    type voulu de l'acte (montant recalculé)."""
     champ = GESTES.get(geste)
     if champ is None:
         raise Http404("Geste inconnu.")
     acte = get_object_or_404(Acte.objects.select_related("patient", "visite__lieu"), pk=pk)
+    if champ == "type":
+        return _changer_type_bilan(request, acte, request.POST.get("valeur"))
     voulu = request.POST.get("valeur") == "1"
     if champ == "realisation":
         if voulu:
@@ -614,22 +667,62 @@ def _demande_close(request, demande: Demande) -> HttpResponse:
     return redirect(cible)
 
 
-@require_POST
-def vitale_demande(request, pk: int):
-    """« Carte Vitale lue » avant que le bilan commence (D88) : notée sur la demande, et
-    reportée sur l'acte à sa création. Bilan déjà commencé : notée sur l'acte."""
+def _changer_type_bilan(request, acte: Acte, voulu) -> HttpResponse:
+    """D136 : « Premier bilan » ou « Renouvellement » sur un acte de bilan (pas une séance)."""
+    if voulu not in TYPES_DE_BILAN or acte.type not in TYPES_DE_BILAN:
+        return _repondre(request, carte_acte(acte, etat="erreur",
+                                             message=jour_j.MESSAGE_TYPE_BILAN), 422)
+    return _modifier_acte(request, acte, "type", voulu)
+
+
+def _piece_demande(request, pk: int, piece: str) -> HttpResponse:
+    """Pièce notée avant que le bilan commence (carte Vitale D88, attestation D137) : sur
+    la demande, reportée sur l'acte à sa création. Bilan déjà commencé : sur l'acte."""
     demande = _demande_de_la_journee(pk)
     voulu = request.POST.get("valeur") == "1"
     if demande.acte_id is not None:
-        return _modifier_acte(request, _relire_acte(demande.acte_id), "carte_vitale", voulu)
+        champ_acte = jour_j.PIECES[piece][1]
+        return _modifier_acte(request, _relire_acte(demande.acte_id), champ_acte, voulu)
     if demande.visite is None or demande.statut != StatutDemande.PLANIFIEE:
         return _demande_close(request, demande)
     try:
-        demande = jour_j.noter_vitale(demande, voulu, request.user)
+        demande = jour_j.noter_piece(demande, piece, voulu, request.user)
     except dem.DemandeInvalide as erreur:
         return _repondre(request, carte_demande(demande, etat="erreur", message=str(erreur)),
                          422)
-    logger.info("journee_vitale demande=%s", demande.pk)
+    logger.info("journee_piece demande=%s piece=%s", demande.pk, piece)
+    return _repondre(request, carte_demande(_demande_de_la_journee(pk), etat="ok"))
+
+
+@require_POST
+def vitale_demande(request, pk: int):
+    """« Carte Vitale lue » avant que le bilan commence (D88)."""
+    return _piece_demande(request, pk, "carte_vitale")
+
+
+@require_POST
+def attestation_demande(request, pk: int):
+    """« Attestation de droits » avant que le bilan commence (D137), comme la carte Vitale."""
+    return _piece_demande(request, pk, "attestation")
+
+
+@require_POST
+def type_bilan_demande(request, pk: int):
+    """« Premier bilan » ou « Renouvellement » d'un bilan pas encore commencé (D136), d'un
+    toucher sur la carte. Bilan déjà commencé : le type de l'acte change (montant
+    recalculé)."""
+    demande = _demande_de_la_journee(pk)
+    voulu = request.POST.get("valeur")
+    if demande.acte_id is not None:
+        return _changer_type_bilan(request, _relire_acte(demande.acte_id), voulu)
+    if demande.visite is None or demande.statut != StatutDemande.PLANIFIEE:
+        return _demande_close(request, demande)
+    try:
+        jour_j.fixer_type_bilan(demande, voulu, request.user)
+    except dem.DemandeInvalide as erreur:
+        return _repondre(request, carte_demande(demande, etat="erreur", message=str(erreur)),
+                         422)
+    logger.info("journee_type_bilan demande=%s", demande.pk)
     return _repondre(request, carte_demande(_demande_de_la_journee(pk), etat="ok"))
 
 
@@ -716,6 +809,7 @@ def scanner(request, pk: int):
     retour = (url_journee(demande.visite.date, f"demande-{demande.pk}")
               if demande.visite_id else reverse("actes:demande", args=[demande.pk]))
     form = f.OrdonnanceDemandeForm(request.POST or None, request.FILES or None)
+    status = 422 if request.method == "POST" else 200
     if request.method == "POST":
         if form.is_valid():
             try:
@@ -723,6 +817,12 @@ def scanner(request, pk: int):
                                     utilisateur=request.user)
             except dem.DemandeInvalide as erreur:
                 form.add_error(None, str(erreur))
+            except Exception as erreur:  # jamais d'écran sans issue (retours du 22/11/2026)
+                from apps.ordonnances.views import MESSAGE_ERREUR_CAPTURE, noter_erreur_capture
+
+                noter_erreur_capture(request, erreur)
+                form.add_error(None, MESSAGE_ERREUR_CAPTURE)
+                status = 500
             else:
                 if demande.patient_id is not None:
                     messages.success(request, "Ordonnance rangée dans le dossier du patient.")
@@ -739,7 +839,7 @@ def scanner(request, pk: int):
         "demande": demande, "form": form, "retour": retour,
         "carte": carte_demande(demande) if demande.acte_id is None and demande.visite_id
         else None,
-    }, status=422 if request.method == "POST" else 200)
+    }, status=status)
 
 
 # --- Bilan vide : saisir le patient ------------------------------------------------------------
@@ -852,12 +952,14 @@ def patients(request, pk: int):
 
 @require_POST
 def ajouter_bilan(request, pk: int):
-    """« + Ajouter un bilan » : le type de bilan est demandé à chaque fois (D88) ; patient
-    connu choisi dans la liste, ou bilan vide (patient à identifier)."""
+    """« + Ajouter un bilan » : le type de bilan (D88) et « premier bilan » ou
+    « renouvellement » (D136) sont demandés à chaque fois, rien n'est choisi d'office ;
+    patient connu choisi dans la liste, ou bilan vide (patient à identifier)."""
     visite = get_object_or_404(Visite.objects.select_related("lieu"), pk=pk)
     retour = url_journee(visite.date)
     try:
         nomenclature = jour_j.type_de_bilan(request.POST.get("nomenclature"))
+        type_bilan = jour_j.type_bilan_choisi(request.POST.get("type_bilan"))
     except dem.DemandeInvalide as erreur:
         messages.error(request, f"{erreur} Le bilan n'est pas ajouté.")
         return redirect(f"{retour}#visite-{visite.pk}")
@@ -875,7 +977,7 @@ def ajouter_bilan(request, pk: int):
                 return redirect(url_journee(visite.date, carte.cle))
     try:
         demande = jour_j.ajouter_bilan(visite, nomenclature, patient=patient,
-                                       utilisateur=request.user)
+                                       type_bilan=type_bilan, utilisateur=request.user)
     except jour_j.ERREURS_METIER as erreur:
         messages.error(request, jour_j.message_erreur(erreur))
         return redirect(retour)

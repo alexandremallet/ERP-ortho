@@ -1,7 +1,8 @@
 """Bilans dans un vrai navigateur : boutons de choix tactiles (unique, multiples),
 commentaire libre à la perte de focus, relecture après rechargement, aperçu du compte
-rendu, finalisation confirmée, fiche-patient, envoi choisi sous le bilan (décision D83 ;
-détails dans test_bilan_envoi.py), dictée des notes quand elle est proposée (D82)."""
+rendu, finalisation confirmée (le trouble est exigé, décision D134), fiche-patient, envoi
+choisi sous le bilan (décision D83 ; détails dans test_bilan_envoi.py), dictée des notes
+quand elle est proposée (D82), compte rendu sur deux pages au plus (D133)."""
 import re
 
 import pytest
@@ -81,20 +82,154 @@ def test_boutons_de_choix_commentaire_et_relecture(page, url):
     expect(cadre.locator("body")).to_contain_text("Assis au fauteuil")
 
 
+def test_d134_trouble_au_doigt_presbyphagie_sans_degre(page, url):
+    """D104 : deux gros boutons (dysphagie OU presbyphagie). D134 : tant que rien n'est
+    coché, le diagnostic le dit ; « Presbyphagie » retire les cinq degrés et efface celui
+    déjà coché ; « Dysphagie » les propose et demande d'en cocher un."""
+    from apps.bilans.models import BilanDeglutition
+
+    bilan = _bilan("brouillon")
+    BilanDeglutition.objects.filter(bilan=bilan).update(donnees={})
+    page.goto(url(f"/bilans/{bilan.pk}/"))
+
+    nature = page.locator("#rubrique-nature_trouble")
+    expect(nature.locator(".diagnostic-a-cocher")).to_contain_text(
+        "« Dysphagie » ou « Presbyphagie »")
+    rubrique = _choisir(page, bilan, "nature_trouble", "dysphagie")
+    expect(rubrique.locator("input[name=choix]:checked")).to_have_value("dysphagie")
+    expect(rubrique.locator("textarea[name=commentaire]")).to_have_count(0)
+    expect(rubrique.locator(".diagnostic-a-cocher")).to_have_count(0)
+    boite = rubrique.locator("label.bouton-choix", has=page.locator(
+        "input[value=presbyphagie]")).bounding_box()
+    assert boite["height"] >= 56 and boite["width"] >= 150
+    severite = page.locator("#rubrique-severite_dysphagie")
+    expect(severite.locator(".diagnostic-a-cocher")).to_contain_text("sévérité de la dysphagie")
+    _choisir(page, bilan, "severite_dysphagie", "legere_a_moderee")
+    expect(page.locator("#rubrique-severite_dysphagie .diagnostic-a-cocher")).to_have_count(0)
+    assert _donnees(bilan)["severite_dysphagie"] == {"choix": "legere_a_moderee"}
+
+    # Presbyphagie : les degrés disparaissent aussitôt, le degré coché est effacé.
+    _choisir(page, bilan, "nature_trouble", "presbyphagie")
+    severite = page.locator("#rubrique-severite_dysphagie")
+    expect(severite.locator("input[name=choix]")).to_have_count(0)
+    expect(severite).to_contain_text("Presbyphagie : pas de degré à choisir.")
+    expect(severite.locator("textarea[name=commentaire]")).to_have_count(1)
+    assert _donnees(bilan) == {"nature_trouble": {"choix": "presbyphagie"}}
+
+    # Retour à la dysphagie : les cinq degrés reviennent, au doigt.
+    _choisir(page, bilan, "nature_trouble", "dysphagie")
+    degres = page.locator("#rubrique-severite_dysphagie label.bouton-choix")
+    expect(degres).to_have_count(6)  # cinq degrés et « Non renseigné »
+    for boite in (d.bounding_box() for d in degres.all()):
+        assert boite["height"] >= 44
+
+
+def test_d133_alerte_deux_pages(page, url):
+    """D133 : le cadre caché met le compte rendu en page après chaque enregistrement ;
+    l'alerte « dépasse deux pages » n'apparaît que lorsque les commentaires sont trop
+    longs, même en petits caractères (texte fictif)."""
+    bilan = _bilan("brouillon")
+    page.goto(url(f"/bilans/{bilan.pk}/"))
+    alerte = page.locator("#alerte-deux-pages")
+    expect(alerte).to_have_attribute("data-mesure", "deux-pages")
+    expect(alerte).to_be_hidden()
+
+    texte = ("Commentaire fictif très long, inventé pour l'essai, sans lien avec un patient "
+             "réel. ") * 54
+    for code in ("posture", "vigilance"):
+        commentaire = page.locator(f"#rubrique-{code} textarea[name=commentaire]")
+        commentaire.fill(texte)
+        with attendre_reponse(page, f"/bilans/{bilan.pk}/rubrique/{code}/"):
+            commentaire.press("Tab")
+    expect(alerte).to_be_visible()
+    expect(alerte).to_have_text("Le compte rendu dépasse deux pages, même en petits "
+                                "caractères : raccourcissez les commentaires les plus longs.")
+    # Raccourcis : l'alerte disparaît.
+    for code in ("posture", "vigilance"):
+        commentaire = page.locator(f"#rubrique-{code} textarea[name=commentaire]")
+        commentaire.fill("Commentaire fictif court.")
+        with attendre_reponse(page, f"/bilans/{bilan.pk}/rubrique/{code}/"):
+            commentaire.press("Tab")
+    expect(alerte).to_be_hidden()
+    expect(alerte).to_have_attribute("data-mesure", "deux-pages")
+
+
+def test_d116_date_du_bilan_changee_sur_le_compte_rendu(page, url):
+    """La date du bilan se change dans l'en-tête, au calendrier : c'est la date de l'acte,
+    qui passe à la visite de ce jour (la page se recharge, comme sur l'écran de l'acte).
+    Décision D127 : une date après aujourd'hui (12/11/2026 dans les tests) est acceptée,
+    le calendrier n'a pas de borne."""
+    from datetime import date
+
+    from apps.actes.models import Acte
+    from apps.bilans.models import Bilan
+
+    from django.contrib.auth import get_user_model
+
+    from apps.bilans import services as services_bilans
+
+    from .conftest import NOM_COMPTE
+
+    bilan = (Bilan.objects.filter(statut="brouillon", acte__fige_le__isnull=True)
+             .order_by("pk").first())
+    if bilan is None:
+        # Jeu fictif : un acte de bilan pas encore facturé reçoit son compte rendu.
+        acte = (Acte.objects.filter(type__in=services_bilans.TYPES_ACTE_BILAN,
+                                    fige_le__isnull=True, bilan__isnull=True,
+                                    date__lt=date(2026, 11, 12))
+                .order_by("pk").first())
+        bilan = services_bilans.creer_pour_acte(
+            acte, get_user_model().objects.get(username=NOM_COMPTE))
+    page.goto(url(f"/bilans/{bilan.pk}/"))
+    champ = page.locator("#bloc-entete").get_by_label("Date du bilan", exact=True)
+    expect(champ).to_have_value(f"{bilan.acte.date:%Y-%m-%d}")
+    expect(champ).to_be_enabled()
+    boite = champ.bounding_box()
+    assert boite["height"] >= 44, boite
+
+    # D127 : aucune borne au calendrier ; une date à venir est enregistrée.
+    expect(champ).not_to_have_attribute("max", re.compile(".*"))
+    with page.expect_navigation():
+        champ.fill("2026-11-20")
+    expect(page.locator("#bloc-entete").get_by_label("Date du bilan", exact=True)
+           ).to_have_value("2026-11-20")
+    expect(page.get_by_text("Date du bilan enregistrée : 20/11/2026")).to_be_visible()
+    assert Acte.objects.get(pk=bilan.acte_id).date == date(2026, 11, 20)
+
+    # Date passée : enregistrée, la page se recharge et dit à quelle visite le bilan passe.
+    nouvelle = date(2026, 11, 10) if bilan.acte.date != date(2026, 11, 10) else date(2026, 11, 9)
+    with page.expect_navigation():
+        page.locator("#bloc-entete").get_by_label("Date du bilan", exact=True).fill(
+            nouvelle.isoformat())
+    expect(page.locator("#bloc-entete").get_by_label("Date du bilan", exact=True)
+           ).to_have_value(nouvelle.isoformat())
+    expect(page.get_by_text(f"Date du bilan enregistrée : {nouvelle:%d/%m/%Y}")).to_be_visible()
+    acte = Acte.objects.select_related("visite").get(pk=bilan.acte_id)
+    assert acte.date == nouvelle and acte.visite.date == nouvelle
+
+
 def test_finaliser_generer_la_fiche_et_choisir_le_canal(page, url):
     bilan = _bilan("brouillon")
     page.goto(url(f"/bilans/{bilan.pk}/"))
     section = page.locator("#finaliser")
     bouton = section.get_by_role("button", name="Finaliser le compte rendu")
-    # Les indications manquent : « Finaliser » est grisé, puis se débloque dès qu'elles
-    # sont saisies en ligne, sans recharger la page.
+    # Les indications et le trouble (décision D134) manquent : « Finaliser » est grisé,
+    # puis se débloque dès qu'ils sont saisis, sans recharger la page.
     expect(section.locator(".rappel")).to_contain_text("Indications")
+    expect(section.locator(".rappel")).to_contain_text("Trouble (dysphagie ou presbyphagie)")
     expect(bouton).to_be_disabled()
-    indications = page.locator("#bloc-entete").get_by_label("Indications")
+    indications = page.locator("#bloc-entete").get_by_label("Indications", exact=True)
     indications.fill("Bilan de déglutition demandé (indication fictive)")
     with page.expect_response(lambda r: r.url.endswith(f"/bilans/{bilan.pk}/")
                               and r.request.method == "GET"):
         indications.press("Tab")
+    expect(page.locator("#finaliser .rappel")).not_to_contain_text("Indications")
+    expect(page.locator("#finaliser .rappel")).to_contain_text("Trouble (dysphagie")
+    expect(page.locator("#finaliser").get_by_role(
+        "button", name="Finaliser le compte rendu")).to_be_disabled()
+    with page.expect_response(lambda r: r.url.endswith(f"/bilans/{bilan.pk}/")
+                              and r.request.method == "GET"):
+        _choisir(page, bilan, "nature_trouble", "presbyphagie")
     expect(page.locator("#finaliser .rappel")).to_have_count(0)
     bouton = page.locator("#finaliser").get_by_role("button", name="Finaliser le compte rendu")
     expect(bouton).to_be_enabled()
@@ -110,6 +245,18 @@ def test_finaliser_generer_la_fiche_et_choisir_le_canal(page, url):
     # Lecture seule : les boutons de choix sont désactivés.
     expect(page.locator("#rubrique-installation input[name=choix]").first).to_be_disabled()
 
+    # Fiche-patient (décision D106) : l'aperçu n'imprime que les consignes cochées, chacune
+    # avec son dessin ; plus rien n'est entouré.
+    from apps.bilans import fiche as fiche_bilan
+    retenues = fiche_bilan.pictogrammes_retenus(bilan)
+    assert retenues
+    bloc_fiche = page.locator("#fiche")
+    expect(bloc_fiche).to_contain_text("seulement")
+    bloc_fiche.locator("summary", has_text="Aperçu de la fiche").tap()
+    apercu = page.frame_locator("#fiche iframe")
+    expect(apercu.locator("[data-picto]")).to_have_count(len(retenues))
+    expect(apercu.locator("[data-picto] >> nth=0")).to_be_visible()
+    expect(apercu.locator(".feuille")).not_to_contain_text("entour")
     with page.expect_navigation():
         page.get_by_role("button", name="Générer la fiche-patient").tap()
     from apps.bilans.models import BilanDeglutition

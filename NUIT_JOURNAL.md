@@ -1,5 +1,50 @@
 # Journal de nuit
 
+<!-- début reponses-2311-soir -->
+## Réponses du 23/11/2026, appliquées le soir même
+
+- **Fait** : tes réponses aux questions 47, 40, 43 à 46, 48, 31 et 38 (décisions D132 à D139 dans `docs/DECISIONS.md`). Modèle payant pour tout ; compte rendu sur deux pages aux tailles de ton modèle ; trouble exigé avant de terminer un compte rendu, presbyphagie sans degré ; ALD synchronisée entre l'ordonnance et la fiche du patient ; « premier bilan » ou « renouvellement » demandé à chaque ajout ; attestation de droits notable avant le bilan ; « ordonnance absente » de nouveau signalée pour un établissement qui paie lui-même, sans rien bloquer.
+- **Essai sur de vraies ordonnances** : lancé par moi sur tout le dossier `Patients`, sans que je voie autre chose que des nombres. 2 162 fichiers, dont 245 photos et 919 PDF ; 343 fichiers impossibles à ouvrir. Dix photos envoyées, dix lues, 10 secondes en moyenne. La date de naissance du patient n'a été trouvée sur aucune. Je ne sais pas si ce qui a été lu est juste : le détail est dans `C:\EssaisAssistant\essai-ordonnances-20261123-205740.html`, que je n'ai pas ouvert (question 50).
+- **Tests** : suite complète, 4 523 réussis, aucun échec.
+- **Preuves** : `sorties\reponses-2311-soir\crbo-typique.pdf` et `crbo-tres-rempli.pdf` (deux pages chacun). Je n'ai pas pu les regarder moi-même sur ce poste : seul le nombre de pages est vérifié.
+- **Rien n'est commité** : 198 fichiers modifiés et 138 nouveaux sur `nuit-2026-11-15`, dont onze migrations. Le paquet d'installation pour la Surface reste à refaire après ton accord.
+- **À faire sur la Surface après la mise à jour** : coller la clé dans Plus → Assistant, sinon l'assistant attend (question 51).
+- **Questions qui t'attendent** : 50 (relire l'essai), 51 (quelle clé), 52 (deux pages, bilan sans trouble), 53 (ordonnance sans bilan), 54 à 56 (choix à confirmer d'un « ok »).
+<!-- fin reponses-2311-soir -->
+
+---
+
+<!-- début reponses-2311 -->
+## Réponses du soir du 22/11, appliquées le 23/11/2026
+
+- **Fait** : tes réponses aux questions 39 à 46 (décisions D120 à D131 dans `docs/DECISIONS.md`). Clé du modèle payant saisie dans le logiciel et rangée dans le coffre de Windows ; deux plages pour le modèle de la maison (18 h – 20 h, 23 h – 6 h) ; boutons de l'assistant affichés ; virements non reconnus confiés d'office à l'assistant, qui propose ; autant de numéros de téléphone que nécessaire par fiche ; à domicile, chaque ordonnance doit porter la mention ; date du bilan libre.
+- **Essai réel du modèle payant** (clé d'essai, données fictives) : question simple en 2,5 s, fausse ordonnance lue en 2,3 s. La bibliothèque `anthropic` 2.12.0 est inscrite dans `requirements.txt` avec ses dépendances.
+- **Vraies ordonnances** : je n'ai pas ouvert le dossier `Patients`. Tu as choisi l'essai « sans que je voie les données » : la commande `assistant_essai_dossier` est prête, vérifiée de bout en bout sur une fausse ordonnance ; c'est toi qui la lances (question 47).
+- **Brief de recherche du meilleur modèle** : `docs/BRIEF_RECHERCHE_MODELE_IA.md`, deux passages à compléter.
+- **Tests** : suite complète, 4 439 réussis, aucun échec.
+- **Rien n'est commité.** Le paquet d'installation pour la Surface reste à refaire après ton accord.
+- **Questions qui t'attendent** : 47 (lancer l'essai), 40 (quel réglage), puis 43 à 46, 48, 31 et 38.
+<!-- fin reponses-2311 -->
+
+---
+
+<!-- début retours-2211 -->
+## Retours des premiers tests — 22/11/2026
+
+- **Fait** : tes 14 retours dictés après les essais sur la Surface, et tes réponses aux questions 26 à 39. Détail dans `QUESTIONS_MATIN.md` (« Traitées — 22/11 ») ; décisions D97 à D119 dans `docs/DECISIONS.md`.
+- **Le plus visible** : icône « Relancer Gestion orthophonique » et icône habituelle qui se répare seule ; fenêtre agrandie ; caméra du dos ; « + » pour créer une fiche sans quitter l'écran ; micro sur chaque champ de texte ; compte rendu sur une page ; fiche-patient refaite avec 38 dessins ; diagnostic dysphagie ou presbyphagie sur cinq degrés ; textes des messages par établissement et par contact ; bouton « Débuter le bilan ».
+- **Tests** : suite complète, 4 292 réussis. Une erreur, le test du minuteur de verrouillage déjà signalé le 15/11 : il échoue parfois dans la suite complète et passe seul (42 sur 42 relancé seul).
+- **L'écran obscurci après un PDF** : je n'ai pas reproduit ton geste exact. Deux façons d'arriver sur un écran gris sans sortie ont été trouvées et corrigées (PDF lâché à côté de la zone, « Ouvrir en grand »), et les pages d'erreur ont maintenant un bouton « Revenir à l'accueil ». À refaire sur la Surface.
+- **La relance ratée** : les deux causes que je soupçonnais (Chrome du logiciel resté figé, serveur qui ne répond plus) empêchent bien la relance quand on les provoque ici. Laquelle a joué chez toi, je ne peux pas le dire sans journal de cette séance.
+- **Pas fait** : l'essai réel du modèle payant (le système m'a refusé l'installation de la bibliothèque `anthropic` : question 40) ; la transcription de qualité (le service de l'application Claude n'est pas ouvert aux autres logiciels : question 41) ; le nouveau paquet d'installation pour la Surface (à refaire après l'installation de la bibliothèque et ton accord pour commiter).
+- **Non vérifiable sur ce poste** : la caméra du dos, la barre des tâches visible, le micro avec une vraie voix (et le français « sur la tablette »). Liste dans `QUESTIONS_MATIN.md`, « À essayer sur la Surface ».
+- **Preuves** : `sorties\retours-2211\` (comptes rendus et fiches en PDF, captures d'écran).
+- **Rien n'est commité** : 157 fichiers modifiés et 110 nouveaux sur `nuit-2026-11-15`, dont six migrations (assistant, bilans, documents, ordonnances, référentiels, socle).
+- **Questions qui t'attendent** : 40 (modèle payant), 41 (dictée), 42 (notaire), puis 43 à 46, 39 reformulée, 31 et 38.
+<!-- fin retours-2211 -->
+
+---
+
 <!-- début reveil-1511 -->
 ## Au réveil — 15/11/2026
 

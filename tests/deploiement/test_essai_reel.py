@@ -18,6 +18,7 @@ import json
 import os
 import shutil
 import sqlite3
+import subprocess
 from contextlib import closing
 from pathlib import Path
 
@@ -27,16 +28,28 @@ from .conftest import RACINE, charger_preparer_paquet, chrome_present, lancer_ps
 from .roues_locales import fabriquer_roues
 
 NOM_LNK = "Gestion orthophonique.lnk"
+NOM_LNK_RELANCE = "Relancer Gestion orthophonique.lnk"
 
 
 def _vrais_raccourcis() -> dict[str, bool]:
-    """Présence du raccourci dans le VRAI bureau et le VRAI dossier « Démarrage »."""
+    """Présence des raccourcis dans le VRAI bureau et le VRAI dossier « Démarrage »."""
     profil = Path(os.environ.get("USERPROFILE", Path.home()))
     appdata = os.environ.get("APPDATA")
-    chemins = [profil / "Desktop" / NOM_LNK, profil / "OneDrive" / "Desktop" / NOM_LNK]
+    chemins = [profil / dossier / nom for dossier in ("Desktop", "OneDrive/Desktop")
+               for nom in (NOM_LNK, NOM_LNK_RELANCE)]
     if appdata:
         chemins.append(Path(appdata) / "Microsoft/Windows/Start Menu/Programs/Startup" / NOM_LNK)
     return {str(c): c.exists() for c in chemins}
+
+
+def _arguments_raccourci(powershell: Path, raccourci: Path) -> str:
+    """Arguments d'un .lnk, lus par WScript.Shell (lecture seule)."""
+    resultat = subprocess.run(
+        [str(powershell), "-NoProfile", "-NonInteractive", "-Command",
+         "[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding $false;"
+         "(New-Object -ComObject WScript.Shell).CreateShortcut($env:ORTHO_LNK_A_LIRE).Arguments"],
+        capture_output=True, timeout=60, env={**os.environ, "ORTHO_LNK_A_LIRE": str(raccourci)})
+    return resultat.stdout.decode("utf-8", "replace").strip()
 
 
 def _requete(base: Path, sql: str, *params):
@@ -98,6 +111,13 @@ def test_installation_mise_a_jour_desinstallation(powershell, tmp_path, environn
     assert (bureau / NOM_LNK).is_file()
     assert (demarrage / NOM_LNK).is_file()
     assert (donnees / "demarrage/lancer-ortho.vbs").is_file()
+    # Icône « Relancer » (D98) : vers le script de relance, sans console.
+    assert (bureau / NOM_LNK_RELANCE).is_file()
+    assert (donnees / "demarrage/relancer-ortho.vbs").is_file()
+    assert "relancer-ortho.vbs" in _arguments_raccourci(powershell, bureau / NOM_LNK_RELANCE)
+    assert _arguments_raccourci(powershell, bureau / NOM_LNK).endswith('\\lancer-ortho.vbs"')
+    assert not (demarrage / NOM_LNK_RELANCE).exists()  # pas de relance à l'ouverture de session
+    assert "Relancer" in texte
     infos = json.loads((installe / "installation.json").read_text(encoding="utf-8"))
     assert infos["version"] == "essai-1" and Path(infos["dossier_donnees"]) == donnees
     assert list((donnees / "journaux").glob("installation-*.txt"))
@@ -121,6 +141,9 @@ def test_installation_mise_a_jour_desinstallation(powershell, tmp_path, environn
     donnees_intactes()
 
     # --- 3. Mise à jour vers une seconde version --------------------------------------
+    # Installation d'avant l'icône « Relancer » : la mise à jour doit la poser.
+    (bureau / NOM_LNK_RELANCE).unlink()
+    (donnees / "demarrage/relancer-ortho.vbs").unlink()
     v2 = _copier_paquet(v1, tmp_path / "paquet-v2", "essai-2")
     (v2 / "application/MARQUEUR-VERSION-2.txt").write_text("v2", encoding="utf-8")
     copies_avant = set((donnees / "avant-mise-a-jour").glob("*.sqlite3"))
@@ -134,6 +157,8 @@ def test_installation_mise_a_jour_desinstallation(powershell, tmp_path, environn
     copie = nouvelles.pop()
     assert _requete(copie, "SELECT valeur FROM essai_temoin") == [("intact",)]
     assert not list(installe.glob("*.ancien*")) and not list(installe.glob("*.nouvel*"))
+    assert (bureau / NOM_LNK_RELANCE).is_file()
+    assert (donnees / "demarrage/relancer-ortho.vbs").is_file()
     donnees_intactes()
 
     # --- 4. Mise à jour cassée : l'ancienne version est remise ------------------------
@@ -167,8 +192,10 @@ def test_installation_mise_a_jour_desinstallation(powershell, tmp_path, environn
     assert not (installe / "environnement").exists()
     assert not (installe / "installation.json").exists()
     assert not (bureau / NOM_LNK).exists()
+    assert not (bureau / NOM_LNK_RELANCE).exists()
     assert not (demarrage / NOM_LNK).exists()
     assert not (donnees / "demarrage/lancer-ortho.vbs").exists()
+    assert not (donnees / "demarrage/relancer-ortho.vbs").exists()
     donnees_intactes()
     assert list((donnees / "avant-mise-a-jour").glob("*.sqlite3"))
     assert list((donnees / "journaux").glob("*.txt"))

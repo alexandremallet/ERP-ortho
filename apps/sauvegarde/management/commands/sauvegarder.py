@@ -30,8 +30,10 @@ from apps.sauvegarde.service import (
 )
 from apps.sauvegarde.zip_aes import mot_de_passe_portable
 
-# DÉCISION PROVISOIRE : longueur minimale du mot de passe de sauvegarde.
-LONGUEUR_MIN_PHRASE = 12
+# Longueur minimale d'un NOUVEAU mot de passe tapé à la main (décision D113 du 22/11/2026 :
+# 16, au lieu de 12). Un mot de passe déjà enregistré plus court continue de fonctionner :
+# la règle n'est vérifiée qu'à la saisie d'un nouveau mot de passe.
+LONGUEUR_MIN_PHRASE = 16
 
 MESSAGE_CARACTERES = (
     "Utilisez seulement des lettres sans accent, des chiffres, des espaces et les signes "

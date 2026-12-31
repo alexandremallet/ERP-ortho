@@ -107,8 +107,9 @@ clé sans risque.
    - **Étape 6** : préparation de la base de données (le fichier où le logiciel range
      tout ce que vous saisissez) et chargement des tarifs (environ trente secondes) ;
    - **Étape 7** : vérification que le logiciel peut démarrer (quelques secondes) ;
-   - **Étape 8** : création de l'icône « Gestion orthophonique » sur le bureau et de
-     l'ouverture automatique au démarrage de Windows.
+   - **Étape 8** : création de deux icônes sur le bureau, « Gestion orthophonique »
+     (pour ouvrir le logiciel) et « Relancer Gestion orthophonique » (s'il est
+     bloqué, voir chapitre 8), et de l'ouverture automatique au démarrage de Windows.
 5. À la fin, un récapitulatif dit où sont vos données et propose d'ouvrir le logiciel :
    tapez `O` puis Entrée.
 
@@ -139,13 +140,20 @@ après quelques secondes. Faites ensuite, dans cet ordre :
      dossier est créé dans votre Drive). Sinon, indiquez le chemin d'un dossier qui
      existe déjà (un dossier de Google Drive, ou une clé USB) puis « Enregistrer ce
      dossier ».
-   - **Le mot de passe** : choisissez-en un long et compliqué (au moins douze
+   - **Le mot de passe** : il sert à chiffrer, c'est-à-dire rendre illisible sans lui,
+     chaque sauvegarde. Le plus sûr : cliquez sur « Générer un mot de passe fort ». Le
+     logiciel fabrique, sur la Surface, un mot de passe de 64 caractères et l'affiche
+     **une seule fois** : cliquez sur « Copier », collez-le tout de suite dans votre
+     gestionnaire de mots de passe (KeePass) et enregistrez KeePass, puis cochez « Je
+     l'ai enregistré dans mon gestionnaire de mots de passe » et « Utiliser ce mot de
+     passe pour les sauvegardes ». Vous pouvez aussi le choisir vous-même (au moins 16
      caractères ; lettres sans accent, chiffres, espaces et signes du clavier comme
-     `! ? - _ # @`), puis « Enregistrer le mot de passe ». Il sert à chiffrer,
-     c'est-à-dire rendre illisible sans lui, chaque sauvegarde. **Notez-le sur papier et
-     rangez-le en lieu sûr** : sans lui, personne (pas même vous) ne peut relire une
-     sauvegarde. Le logiciel le garde dans le coffre de Windows pour la sauvegarde
-     automatique ; il n'est écrit dans aucun fichier.
+     `! ? - _ # @`). **Sans ce mot de passe, personne (pas même vous) ne peut relire une
+     sauvegarde** : gardez-en une copie hors de la Surface (base KeePass copiée sur un
+     autre appareil, ou papier en lieu sûr), sinon une panne de la Surface emporterait
+     aussi le mot de passe. Le
+     logiciel le garde dans le coffre de Windows pour la sauvegarde automatique ; il
+     n'est écrit dans aucun fichier.
    - Cliquez ensuite sur « Sauvegarder maintenant ». Le logiciel fait ensuite une
      sauvegarde chaque jour, tant que le dossier est accessible (Google Drive ouvert, ou
      clé branchée). Aucune ancienne sauvegarde n'est effacée.
@@ -171,10 +179,16 @@ après quelques secondes. Faites ensuite, dans cet ordre :
 ## 6. Tous les jours
 
 - Le logiciel s'ouvre tout seul quand vous allumez la Surface. Sinon, double-cliquez
-  sur l'icône du bureau.
+  sur l'icône **Gestion orthophonique** du bureau.
+- La fenêtre s'ouvre agrandie : elle occupe l'écran, mais la barre des tâches de
+  Windows reste visible en bas.
 - Fermer la fenêtre ne l'arrête pas complètement : il continue de tourner discrètement
   pour finir les envois en attente. C'est voulu. Il s'arrête quand vous éteignez la
   Surface.
+- **Le logiciel est bloqué, s'assombrit, ou ne s'ouvre plus ?** Double-cliquez sur
+  l'icône **Relancer Gestion orthophonique** du bureau. Attendez quelques secondes. Le
+  logiciel se ferme, redémarre et rouvre sa fenêtre. Un message dit « Le logiciel a été
+  relancé. ». Vos données ne risquent rien. Il ne faut jamais réinstaller pour cela.
 - La sauvegarde se fait d'elle-même chaque jour si Google Drive est ouvert (ou si la
   clé de sauvegarde est branchée). L'écran Sauvegarde indique la date de la dernière.
 
@@ -223,10 +237,34 @@ Le paquet n'a pas les bibliothèques et la Surface n'a pas Internet. Connectez l
 (Wi-Fi ou 5G) et relancez, ou préparez un paquet avec `--avec-roues`. À m'envoyer : le
 fichier journal.
 
-**Double-clic sur l'icône : rien ne s'ouvre, ou un message parle de « port occupé ».**
-Un autre programme utilise la même « porte » (le port, numéro par lequel le logiciel
-communique avec sa fenêtre). Redémarrez la Surface et réessayez. Si le message revient,
-envoyez-moi une photo du message.
+**Le logiciel est bloqué, l'écran s'assombrit, ou il ne s'ouvre plus.**
+1. Double-cliquez sur l'icône **Relancer Gestion orthophonique** du bureau.
+2. Un petit message dit « Relance en cours ». Attendez : cela prend de quelques
+   secondes à une demi-minute.
+3. La fenêtre se rouvre, agrandie. Un message dit « Le logiciel a été relancé. ».
+   Cliquez sur OK.
+
+La relance arrête l'ancien logiciel bloqué et ferme ses fenêtres. Elle ne touche pas à
+vos autres fenêtres Chrome. Vos données ne risquent rien : la saisie déjà enregistrée
+reste là. Seul un champ en cours de frappe au moment du blocage peut être à refaire.
+Ne réinstallez pas le logiciel pour cela : ce n'est jamais nécessaire.
+
+Le double-clic sur l'icône normale **Gestion orthophonique** répare aussi tout seul un
+logiciel bloqué : il le relance au lieu d'afficher une erreur. L'icône « Relancer »
+fait la même chose, en plus sûr, et dit à la fin si cela a marché.
+
+**Le message de la relance dit autre chose.**
+- « un autre programme occupe sa place » : redémarrez la Surface, puis double-cliquez
+  sur **Gestion orthophonique**. Si le message revient, envoyez-moi une photo du
+  message.
+- « ne s'arrête pas » ou « sa fenêtre ne s'ouvre pas » : redémarrez la Surface. Le
+  logiciel se rouvre tout seul au démarrage.
+- Un autre message, avec un code : redémarrez la Surface. Si le problème revient,
+  envoyez-moi une photo du message.
+
+**L'icône « Relancer » n'est pas sur le bureau.**
+Elle arrive avec la version du 22/11/2026. Faites la mise à jour (chapitre 7) : elle
+pose l'icône. En attendant, redémarrez la Surface.
 
 **La mise à jour dit « J'ai remis l'ancienne version ».**
 Rien n'est perdu : le logiciel fonctionne comme avant. Envoyez-moi le fichier journal
@@ -304,8 +342,8 @@ on indique au logiciel d'utiliser ce dossier.
 Double-cliquez sur **Desinstaller.cmd** (dans le paquet, ou dans
 `%LOCALAPPDATA%\OrthoGestion\application\deploiement`). Confirmez avec `O`.
 
-Le logiciel, son environnement, l'icône du bureau et l'ouverture automatique sont
-retirés. **Vos données ne sont jamais supprimées** : la base, les documents, les copies
+Le logiciel, son environnement, les deux icônes du bureau et l'ouverture automatique
+sont retirés. **Vos données ne sont jamais supprimées** : la base, les documents, les copies
 et les sauvegardes restent où elles sont, et la fenêtre rappelle où. Si vous réinstallez
 plus tard, le logiciel les reprend telles quelles.
 
@@ -316,6 +354,16 @@ plus tard, le logiciel les reprend telles quelles.
 Les scripts PowerShell (`application\deploiement\*.ps1`) acceptent, pour les essais :
 `-Destination`, `-DossierDonnees`, `-DossierBureau`, `-DossierDemarrage`, `-Port`,
 `-Paquet`, `-SansRaccourcis`, `-Simulation` (dit ce qu'il ferait sans rien écrire),
-`-SansQuestion` (répond tout seul), `-SansLancement`. Les tests
+`-SansQuestion` (répond tout seul), `-SansLancement`.
+
+L'icône « Relancer » lance `manage.py relancer` (script
+`<données>\demarrage\relancer-ortho.vbs`) : arrêt de l'ancien serveur reconnu par son
+fichier témoin `<données>\demarrage\serveur.json` (numéro, date de création et ligne de
+commande vérifiés), propre puis forcé après `--delai-arret` secondes ; fermeture des
+seules fenêtres Chrome du profil `<données>\navigateur` ; redémarrage en arrière-plan ;
+fenêtre rouverte agrandie (`--start-maximized`). Codes de sortie : 3 port pris par un
+autre programme, 4 fenêtre impossible, 5 arrêt impossible, 6 redémarrage impossible.
+
+Les tests
 (`.venv/Scripts/python.exe -m pytest tests/deploiement`) font une installation réelle
 complète dans un dossier temporaire, sans réseau ni droits d'administrateur.
