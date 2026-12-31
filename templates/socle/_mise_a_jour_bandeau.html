@@ -1,0 +1,8 @@
+{# Bandeau « nouvelle version prête » (D140) ; rien tant qu'il n'y a rien à installer. #}{% with maj=mise_a_jour %}{% if maj.prete %}{% url 'socle:mise_a_jour' as u_maj %}{% if request.path != u_maj %}
+<div class="message{% if maj.echec %} message-warning{% endif %} bandeau-mise-a-jour" id="bandeau-mise-a-jour">
+  {% if maj.echec %}<span>La dernière mise à jour n'a pas pu s'installer. Le logiciel fonctionne dans son ancienne version, vos données sont intactes.</span>
+  <a class="bouton" href="{{ u_maj }}">Voir</a>
+  {% else %}<span>Une nouvelle version est prête. Elle s'installera à la prochaine ouverture du logiciel.</span>
+  <form method="post" action="{% url 'socle:mise_a_jour_installer' %}">{% csrf_token %}<button type="submit" class="bouton bouton-principal">Installer maintenant</button></form>
+  <a href="{{ u_maj }}">Ce qui change</a>{% endif %}
+</div>{% endif %}{% endif %}{% endwith %}

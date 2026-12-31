@@ -19,7 +19,9 @@ En cas d'échec en cours de route : l'ancienne version du code (et de la base, s
 jamais supprimée.
 
 Paramètres : -Paquet, -Destination, -DossierDonnees, -DossierBureau, -DossierDemarrage,
--Port, -SansRaccourcis, -Simulation, -SansQuestion, -SansLancement (voir installer.ps1).
+-Port, -SansRaccourcis, -Simulation, -SansQuestion, -SansLancement (voir installer.ps1) ;
+-Automatique (D140) : lancé par le logiciel lui-même ; attend sa fermeture, et le rouvre
+même en cas d'échec (dans son ancienne version).
 #>
 [CmdletBinding()]
 param(
@@ -32,7 +34,8 @@ param(
     [switch]$SansRaccourcis,
     [switch]$Simulation,
     [switch]$SansQuestion,
-    [switch]$SansLancement
+    [switch]$SansLancement,
+    [switch]$Automatique
 )
 
 $ErrorActionPreference = 'Stop'
@@ -40,6 +43,7 @@ $ErrorActionPreference = 'Stop'
 Initialiser-Console
 $script:OrthoSansQuestion = [bool]$SansQuestion
 $script:OrthoSimulation = [bool]$Simulation
+$script:OrthoAutomatique = [bool]$Automatique
 $TOTAL = 7
 
 $etat = [pscustomobject]@{
@@ -90,6 +94,9 @@ try {
     $ch = Resoudre-Chemins -Paquet $Paquet -Destination $Destination -DossierDonnees $DossierDonnees `
         -DossierBureau $DossierBureau -DossierDemarrage $DossierDemarrage -Port $Port -Ici $PSScriptRoot
     Titre "Mise à jour de $($script:NomLogiciel)"
+    if ($Automatique) {
+        Dire "  Ne fermez pas cette fenêtre : le logiciel se rouvrira tout seul." 'Yellow'
+    }
 
     # --- 1. Vérifications -------------------------------------------------------------
     Etape 1 $TOTAL 'Vérification du paquet et du logiciel installé'
@@ -294,6 +301,14 @@ try {
             Dire "ATTENTION : je n'ai pas pu remettre l'ancienne version entièrement. N'ouvrez pas le logiciel ; envoyez-moi le fichier ci-dessus." 'Red'
             if ($etat.CopieBase) { Dire ("Vos données sont intactes ; la copie de sécurité est ici : " + $etat.CopieBase) 'Red' }
         }
+    }
+    if ($Automatique -and -not $SansLancement -and $ch -and ($annule -or -not $modifie)) {
+        # L'ancienne version est en place : on la rouvre. Elle ne retentera pas d'elle-même
+        # cette mise à jour (voir apps/socle/mise_a_jour.py).
+        try {
+            if (-not (Application-Tourne $ch)) { Lancer-Logiciel $ch }
+        } catch { Noter ([string]$_) }
+        Start-Sleep -Seconds 8
     }
     Terminer 1
 }

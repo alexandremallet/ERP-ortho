@@ -30,7 +30,7 @@ from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 
-from apps.socle import demarrage
+from apps.socle import demarrage, mise_a_jour
 
 from . import _processus
 
@@ -153,6 +153,35 @@ def fermer_navigateur() -> int:
         return _processus.fermer_navigateur_du_profil(profil_navigateur())
     except _processus.ProcessusIllisibles:
         return 0
+
+
+def fenetre_ouverte() -> bool:
+    """Vrai si une fenêtre du logiciel est ouverte ; vrai aussi dans le doute (une saisie est
+    peut-être en cours)."""
+    if os.name != "nt":
+        return True
+    try:
+        return bool(_processus.processus_du_profil(profil_navigateur()))
+    except _processus.ProcessusIllisibles:
+        return True
+
+
+def arreter_pour_mise_a_jour(delai_s: float = 1.5) -> threading.Thread:
+    """Depuis le serveur : laisse partir la page en cours, ferme les fenêtres du logiciel
+    puis s'arrête proprement. Le script de mise à jour attend cette fermeture."""
+    def _arreter():
+        time.sleep(delai_s)
+        try:
+            fermer_navigateur()
+        except Exception as erreur:  # noqa: BLE001 - l'arrêt doit suivre
+            logger.warning("fenêtres non fermées (%s)", type(erreur).__name__)
+        temoin = _processus.lire_temoin(dossier_donnees())
+        if temoin is not None:
+            _processus.demander_arret(dossier_donnees(), temoin)
+
+    fil = threading.Thread(target=_arreter, name="ortho-mise-a-jour", daemon=True)
+    fil.start()
+    return fil
 
 
 def deja_en_service(arguments: dict) -> bool:
@@ -355,6 +384,8 @@ class Command(BaseCommand):
         url = url_application(arguments)
         if deja_en_service(arguments):
             if repond(arguments) == "oui":
+                if not sans_navigateur and self.mettre_a_jour_en_service(arguments, delai_arret):
+                    return
                 self.stdout.write(f"L'application tourne déjà sur {url}")
                 if not sans_navigateur:
                     self.ouvrir(url)
@@ -391,8 +422,26 @@ class Command(BaseCommand):
                 if serveur_toujours_vivant(diagnostic):
                     self.stdout.write("Le démarrage précédent est resté bloqué : je l'arrête.")
                     self.arreter(diagnostic, delai_arret)
+        if not sans_navigateur and mise_a_jour.installer_a_l_ouverture():
+            self.stdout.write("Nouvelle version : installation, puis réouverture.")
+            return
         self.servir(arguments, url, sans_navigateur=sans_navigateur,
                     sans_entretien=sans_entretien)
+
+    def mettre_a_jour_en_service(self, arguments: dict, delai_arret_s: float) -> bool:
+        """Icône double-cliquée alors que le logiciel tourne en arrière-plan, fenêtre fermée :
+        bon moment pour installer une version déjà téléchargée (D140). Jamais si une fenêtre
+        est ouverte ni si notre serveur n'est pas reconnu."""
+        if not mise_a_jour.active() or fenetre_ouverte():
+            return False
+        diagnostic = identifier(arguments)
+        if diagnostic is None or diagnostic.serveur is None:
+            return False
+        if not mise_a_jour.lancer_installation():
+            return False
+        self.stdout.write("Nouvelle version : installation, puis réouverture.")
+        self.arreter(diagnostic, delai_arret_s)
+        return True
 
     def ouvrir(self, url: str) -> None:
         if ouvrir_fenetre(url) is False:

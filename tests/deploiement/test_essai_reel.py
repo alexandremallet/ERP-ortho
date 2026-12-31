@@ -169,7 +169,7 @@ def test_installation_mise_a_jour_desinstallation(powershell, tmp_path, environn
     # Liste des bibliothèques modifiée : l'environnement est refait, puis doit être remis.
     with open(v3 / "application/requirements.txt", "a", encoding="utf-8") as f:
         f.write("# liste modifiée pour le test\n")
-    texte = lancer(v3, "mettre-a-jour.ps1", "-SansLancement")
+    texte = lancer(v3, "mettre-a-jour.ps1", "-SansLancement", "-Automatique")  # D140
     assert lancer.code == 1, texte
     assert "J'ai remis l'ancienne version" in texte
     assert (installe / "application/MARQUEUR-VERSION-2.txt").is_file()
@@ -179,8 +179,10 @@ def test_installation_mise_a_jour_desinstallation(powershell, tmp_path, environn
     assert not list(installe.glob("*.ancien*")) and not list(installe.glob("*.nouvel*"))
     donnees_intactes()
 
-    # L'ancienne version remise fonctionne : une nouvelle mise à jour normale passe.
-    texte = lancer(v2, "mettre-a-jour.ps1", "-SansLancement")
+    # L'ancienne version remise fonctionne : une nouvelle mise à jour passe, lancée comme le
+    # fait le logiciel lui-même (D140).
+    texte = lancer(v2, "mettre-a-jour.ps1", "-SansLancement", "-Automatique")
+    assert "Ne fermez pas cette fenêtre" in texte
     assert lancer.code == 0, texte
     donnees_intactes()
 

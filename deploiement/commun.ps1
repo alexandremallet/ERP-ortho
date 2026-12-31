@@ -26,6 +26,7 @@ $script:MessageEchec = $null
 $script:Journal = $null
 $script:OrthoSansQuestion = $false
 $script:OrthoSimulation = $false
+$script:OrthoAutomatique = $false
 
 # --- Console et environnement de CE lancement seulement ------------------------------
 
@@ -454,6 +455,17 @@ function Exiger-ApplicationFermee($Ch) {
     if ($script:OrthoSimulation) {
         Simule "demander de fermer le logiciel, qui est ouvert en ce moment"
         return
+    }
+    if ($script:OrthoAutomatique) {
+        # Le logiciel vient de se fermer lui-même : on lui laisse le temps de finir.
+        Info 'Le logiciel se ferme...'
+        for ($attente = 1; $attente -le 30; $attente++) {
+            Start-Sleep -Seconds 1
+            if (-not (Application-Tourne $Ch)) {
+                Reussi 'Le logiciel est fermé.'
+                return
+            }
+        }
     }
     for ($tour = 1; $tour -le 5; $tour++) {
         Attention ("Le logiciel est encore ouvert. Il continue de tourner en arrière-plan même " +

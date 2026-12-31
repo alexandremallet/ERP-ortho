@@ -489,3 +489,8 @@ fieldset.choix { border: 0; padding: 0; margin: 0; }
   .recherche-unique.recherche-ouverte > .recherche-loupe { display: none; }
 }
 @media print { .recherche-unique { display: none; } }
+
+/* --- Mise à jour du logiciel (D140) ----------------------------------------------------- */
+.bandeau-mise-a-jour { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 var(--espace); }
+.bandeau-mise-a-jour form { margin: 0; }
+#version form + form { margin-top: 10px; }

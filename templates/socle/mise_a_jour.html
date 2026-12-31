@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block titre %}Mise à jour du logiciel{% endblock %}
+{% block contenu %}
+  <h1>Mise à jour du logiciel</h1>
+  {% if not situation.active %}
+    <p class="aide">Les mises à jour automatiques ne concernent que le logiciel installé. Cette copie sert au développement, ou les mises à jour y sont coupées.</p>
+  {% else %}
+  <p class="aide">Le logiciel cherche tout seul les nouvelles versions et les installe à l'ouverture. La base est copiée avant chaque installation ; en cas de problème, l'ancienne version est remise.</p>
+  <section class="groupe-champs" id="version">
+    <h2>Version</h2>
+    <p>Version installée : <strong>{{ situation.installee }}</strong>{% if verifie_le %} · dernière vérification le {{ verifie_le|date:"d/m/Y à H:i" }}{% endif %}</p>
+    {% if situation.erreur %}<p class="erreurs">{{ situation.erreur }}</p>{% endif %}
+    {% if situation.prete %}
+      {% if situation.echec %}<p class="erreurs">La version {{ situation.prete }} n'a pas pu s'installer. L'ancienne version est en place et vos données sont intactes. Une version corrigée s'installera d'elle-même ; vous pouvez aussi réessayer.</p>
+      {% else %}<p>Nouvelle version prête : <strong>{{ situation.prete }}</strong></p>{% endif %}
+      {% if situation.nouveautes %}<h3>Ce qui change</h3><div class="nouveautes">{{ situation.nouveautes|linebreaks }}</div>{% endif %}
+      <p class="aide">Terminez d'abord la saisie en cours. Le logiciel se ferme, s'installe, puis se rouvre tout seul.</p>
+      <form method="post" action="{% url 'socle:mise_a_jour_installer' %}">{% csrf_token %}
+        <button type="submit" class="bouton bouton-principal">{% if situation.echec %}Réessayer{% else %}Installer maintenant{% endif %}</button></form>
+    {% endif %}
+    <form method="post" action="{% url 'socle:mise_a_jour_verifier' %}">{% csrf_token %}
+      <button type="submit" class="bouton">Vérifier maintenant</button></form>
+  </section>
+  <section class="groupe-champs" id="cle">
+    <h2>Clé d'accès (dépôt privé)</h2>
+    <p>{% if cle_presente is None %}<span class="erreurs">Le coffre de Windows ne répond pas.</span>{% elif cle_presente %}Clé <strong>enregistrée</strong> dans le coffre de Windows.{% else %}Aucune clé. Elle n'est utile que si le dépôt GitHub est privé.{% endif %}</p>
+    <form method="post" action="{% url 'socle:mise_a_jour_cle' %}" autocomplete="off">{% csrf_token %}
+      <p class="champ"><label for="id_cle">Clé GitHub en lecture seule</label>
+        <input type="password" id="id_cle" name="cle" autocomplete="off" maxlength="300"></p>
+      <button type="submit" class="bouton">Enregistrer la clé</button>
+      {% if cle_presente %}<button type="submit" class="bouton" name="retirer" value="1">Retirer la clé</button>{% endif %}
+    </form>
+  </section>
+  {% endif %}
+{% endblock %}

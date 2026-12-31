@@ -292,3 +292,9 @@ Fichier d'origine gardé dans `docs/archives/QUESTIONS_MATIN-2026-11-23-avec-rep
 Sans changement, confirmé : la fiche-patient convient (44 : a) ; une visite facture toujours un déplacement (45 : a).
 
 Renvoyé à l'utilisateur, reformulé avec un exemple : 38.2 (ordonnance scannée d'un bilan vide) et 48 (quatre choix du 22/11 au soir).
+
+## 31/12/2026 — mise à jour automatique
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D140 | Le logiciel installé se met à jour « simplement et automatiquement le plus possible ». Un changement sur `main` est testé sous Windows par GitHub puis publié ; le logiciel télécharge la version, contrôle son empreinte et l'installe à l'ouverture ou par le bouton du bandeau. Jamais pendant une saisie, jamais deux essais d'office de la même version, jamais de retour en arrière. Le logiciel lit GitHub et n'y envoie aucune donnée. | `apps/socle/mise_a_jour.py`, `.github/workflows/publier.yml` |

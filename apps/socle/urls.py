@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import edition, views, vues_journaux, vues_recherche
+from . import edition, views, vues_journaux, vues_mise_a_jour, vues_recherche
 from .middleware import CHEMIN_SANTE
 
 app_name = "socle"
@@ -23,6 +23,11 @@ urlpatterns = [
     path("journal/", vues_journaux.ecran, name="journal"),
     path("journal/incidents/vu/", vues_journaux.incident_vu, name="journal_incident_vu"),
     path("journal/rapport/", vues_journaux.rapport, name="journal_rapport"),
+    # Mise à jour du logiciel (décision D140).
+    path("mise-a-jour/", vues_mise_a_jour.ecran, name="mise_a_jour"),
+    path("mise-a-jour/verifier/", vues_mise_a_jour.verifier, name="mise_a_jour_verifier"),
+    path("mise-a-jour/installer/", vues_mise_a_jour.installer, name="mise_a_jour_installer"),
+    path("mise-a-jour/cle/", vues_mise_a_jour.cle, name="mise_a_jour_cle"),
     path("comptes/", views.liste_comptes, name="comptes"),
     path("comptes/creer/", views.creer_compte, name="creer_compte"),
     path("comptes/<int:pk>/role/", views.role_compte, name="role_compte"),

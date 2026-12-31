@@ -9,6 +9,7 @@ from .settings import *  # noqa: E402,F401,F403
 
 DEBUG = False
 CONNECTEURS_MODE_SIMULATION = True
+MISE_A_JOUR_ACTIVE = False  # aucune lecture de GitHub pendant les tests
 CONTROLE_DISQUE_ACTIF = False  # pas de PowerShell pendant les tests
 # Les tests gardent la connexion par mot de passe, même si le réglage du cabinet la désactive.
 FORCER_MOT_DE_PASSE = True

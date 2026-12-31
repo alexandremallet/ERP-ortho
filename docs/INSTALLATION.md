@@ -196,6 +196,27 @@ après quelques secondes. Faites ensuite, dans cet ordre :
 
 ## 7. Mettre à jour
 
+**Le logiciel se met à jour tout seul** (versions du 31/12/2026 et suivantes). Il cherche les
+nouvelles versions à l'ouverture, puis tous les quarts d'heure tant qu'il tourne. Quand une
+version est prête, un bandeau le dit :
+
+- « Installer maintenant » : le logiciel se ferme, une fenêtre montre l'avancement, puis il
+  se rouvre. Comptez une minute environ, un peu plus si les bibliothèques changent ;
+- sans rien faire : la version s'installe à la prochaine ouverture du logiciel.
+
+La base est copiée avant chaque installation. Si quelque chose échoue, l'ancienne version
+est remise et rouverte, et un bandeau le signale ; cette version n'est pas retentée d'office.
+Sans Internet, le logiciel s'ouvre normalement.
+
+**Dépôt GitHub privé.** Il faut une clé d'accès en lecture seule, à enregistrer une fois dans
+**Plus → Mise à jour du logiciel**. Sur github.com, avec le compte propriétaire du dépôt :
+Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new
+token ; « Only select repositories » : `ERP-ortho` ; permission « Contents : Read-only ».
+La clé est rangée dans le coffre de Windows. Quand elle expire, l'écran le dit : il faut en
+créer une nouvelle.
+
+### À la main (première fois, ou sans Internet)
+
 Quand une nouvelle version est prête :
 
 1. Préparez un nouveau paquet sur ce poste (chapitre 2) et apportez-le sur la Surface
@@ -348,6 +369,14 @@ et les sauvegardes restent où elles sont, et la fenêtre rappelle où. Si vous 
 plus tard, le logiciel les reprend telles quelles.
 
 ---
+
+## Pour l'informaticien : publier une version
+
+Tout changement poussé sur la branche `main` lance `.github/workflows/publier.yml` : tests
+sous Windows, puis release GitHub avec le paquet. Tests en échec : rien n'est publié. Écrire
+d'abord dans `docs/NOUVEAUTES.md` ce qui change pour l'utilisatrice. Pour annuler une version
+défectueuse, pousser une correction : une release supprimée ne fait pas revenir en arrière
+les postes déjà à jour. `ORTHO_SANS_MISE_A_JOUR=1` coupe la recherche sur un poste.
 
 ## Pour l'informaticien : options des scripts
 

@@ -16,6 +16,11 @@ https://claude.ai/artifact/KvqqPBw7Cg9HifYihEifta
 - Ne modifie jamais `docs/BRIEF.md` à la main : il est réécrit uniquement par la procédure ci-dessous. Les questions ou désaccords sur le besoin vont dans `docs/QUESTIONS.md`.
 - Aucune donnée patient réelle dans le code, les tests, les fixtures ou les commits. Le code CPS n'est jamais demandé, stocké ni journalisé.
 
+## Publier une version (D140)
+- `main` est la branche publiée : ce qui y est poussé s'installe tout seul sur le poste du cabinet dès que les tests passent. Travaille sur une branche, lance la suite complète, puis fusionne.
+- À chaque changement visible, ajoute un chapitre daté en haut de `docs/NOUVEAUTES.md`, en phrases simples, pour l'utilisatrice.
+- Règles de facturation, suppression de données ou migration irréversible : demande un accord explicite avant de fusionner dans `main`.
+
 ## Synchroniser le brief
 À appliquer au démarrage (voir plus haut) ou quand je dis « synchronise le brief ».
 

@@ -85,6 +85,7 @@
     </aside>
     <main class="detail" id="detail">
       {% include "socle/_recherche.html" %}
+      {% include "socle/_mise_a_jour_bandeau.html" %}
       {% if messages %}<ul class="messages">{% for m in messages %}<li class="message message-{{ m.tags }}">{{ m }}</li>{% endfor %}</ul>{% endif %}
       {% block contenu %}{% endblock %}
     </main>

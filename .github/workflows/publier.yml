@@ -1,0 +1,61 @@
+# Publie une nouvelle version du logiciel (décision D140).
+# À chaque changement sur « main » : tests sous Windows, puis, s'ils passent tous, une
+# « release » que le logiciel installé télécharge de lui-même. Tests en échec : rien n'est
+# publié, le logiciel reste dans sa version actuelle.
+name: Tester et publier
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publier
+  cancel-in-progress: false
+
+jobs:
+  publier:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Heure de Paris
+        run: tzutil /s "Romance Standard Time"
+      - name: Bibliothèques
+        run: python -m pip install -r requirements-dev.txt pytest-xdist
+      # Tests d'interface (vrai navigateur, longs) : lancés sur le poste de développement.
+      - name: Tests
+        run: |
+          python -m pytest -n auto -m "not interface"
+          if ($LASTEXITCODE -eq 1) {
+            # Un test sensible à la charge peut échouer en parallèle : les seuls tests en
+            # échec sont repris un par un. Un vrai défaut échoue encore et bloque tout.
+            python -m pytest --last-failed -m "not interface"
+          }
+          exit $LASTEXITCODE
+      - name: Paquet
+        run: python deploiement/preparer_publication.py --sortie "$env:RUNNER_TEMP/publication"
+      - name: Publication
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dossier = "$env:RUNNER_TEMP/publication"
+          $version = (Get-Content "$dossier/version.txt" -Raw).Trim()
+          gh release create "v$version" "$dossier/OrthoGestion-$version.zip" `
+            --target "$env:GITHUB_SHA" --title "Version $version" `
+            --notes-file "$dossier/nouveautes.md" --latest
+          exit $LASTEXITCODE

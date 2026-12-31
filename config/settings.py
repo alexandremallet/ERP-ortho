@@ -171,9 +171,17 @@ ENTRETIEN_FONCTIONS = [
     # Relève de la boîte de réception (D74, D75), si activée et due ; hors transaction.
     "apps.assistant.boite.relever_si_du",
     "apps.socle.journaux.consolider_journaux",
+    # Nouvelle version publiée sur GitHub : téléchargée ici, installée à l'ouverture (D140).
+    "apps.socle.mise_a_jour.verifier_periodiquement",
     # La sauvegarde reste la dernière (longue, hors transaction).
     "apps.sauvegarde.automatique.sauvegarder_si_due",
 ]
+
+# --- Mise à jour automatique (décision D140) ---------------------------------------------
+# Lit la dernière version publiée du dépôt GitHub. Sans effet sur un poste de développement
+# (le logiciel n'y est pas installé). ORTHO_SANS_MISE_A_JOUR=1 la coupe.
+MISE_A_JOUR_ACTIVE = os.environ.get("ORTHO_SANS_MISE_A_JOUR") != "1"
+MISE_A_JOUR_DEPOT = "alexandremallet/ERP-ortho"
 
 # --- Assistant (modèle de langage sur le réseau privé ; décision du 14/11/2026) --------
 # Réglages de l'utilisateur dans l'écran « Assistant » (ParametresIA, éteint par défaut).
