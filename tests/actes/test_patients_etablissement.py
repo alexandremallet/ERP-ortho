@@ -246,3 +246,29 @@ def test_patient_archive_pas_de_programmation(connecte, patient):  # noqa: F811
                             {"date": JOUR.isoformat(), "canal": CanalDemande.EMAIL})
     assert reponse.url == reverse("referentiels:patient", args=[patient.pk])
     assert not Demande.objects.exists()
+
+
+# --- Prévenir l'établissement (D149) ----------------------------------------------------------
+
+
+def test_annonce_proposee_aux_infirmieres_et_a_la_direction(connecte, patient):  # noqa: F811
+    from apps.referentiels.models import ContactLieu
+
+    lieu = patient.lieu_de_vie
+    type(lieu).objects.filter(pk=lieu.pk).update(email="")
+    for nom, genre in (("Direction", TypeContact.DIRECTEUR), ("Ideb", TypeContact.INFIRMIERE),
+                       ("Idea", TypeContact.INFIRMIERE), ("Docteur", TypeContact.MEDECIN),
+                       ("Famille", TypeContact.AIDANT)):
+        contact = Contact.objects.create(nom=nom, prenom="Fictif", type=genre,
+                                         email=f"{nom.lower()}@exemple.invalid")
+        ContactLieu.objects.create(contact=contact, lieu=lieu)
+    connecte.post(reverse("actes:programmer", args=[patient.pk]),
+                  {"date": (JOUR + timedelta(days=3)).isoformat(), "canal": CanalDemande.EMAIL})
+    visite = Visite.objects.get()
+    destinataires = dem.destinataires_annonce(visite)
+    assert [d.adresse.split("@")[0] for d in destinataires] == ["idea", "ideb", "direction"]
+    url = reverse("actes:annonce_visite", args=[visite.pk])
+    assert "ideb@exemple.invalid" in _page(connecte, url)
+    reponse = connecte.post(reverse("actes:preparer_annonce", args=[visite.pk]),
+                            {"destinataire": destinataires[1].cle})
+    assert "?envoi=" in reponse.url and "Confirmer et envoyer" in _page(connecte, reponse.url)

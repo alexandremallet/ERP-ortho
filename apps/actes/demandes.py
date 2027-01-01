@@ -539,10 +539,19 @@ class Destinataire:
     contact: Contact | None = None
 
 
+# Contacts d'un établissement à qui proposer un passage, dans l'ordre proposé (D149). Le mail
+# nomme les patients : ni famille, ni tuteur, ni notaire, ni médecin prescripteur.
+TYPES_ANNONCE = (
+    TypeContact.IDEC, TypeContact.INFIRMIERE, TypeContact.SECRETARIAT,
+    TypeContact.MEDECIN_COORD, TypeContact.DIRECTEUR, TypeContact.DIRECTEUR_ADJOINT,
+    TypeContact.DIETETICIENNE, TypeContact.HOTESSE_REPAS, TypeContact.AUTRE,
+)
+
+
 def destinataires_annonce(visite: Visite) -> list[Destinataire]:
     """Adresses possibles de l'annonce, la première étant proposée par défaut.
 
-    Établissement : son e-mail, puis ses IDEC et son secrétariat, puis les demandeurs.
+    Établissement : son e-mail, puis ses contacts (``TYPES_ANNONCE``), puis les demandeurs.
     Domicile : pas d'annonce à un établissement ; seulement les demandeurs (l'aidant).
     # DÉCISION PROVISOIRE : un médecin demandeur ne reçoit pas l'annonce.
     """
@@ -561,9 +570,9 @@ def destinataires_annonce(visite: Visite) -> list[Destinataire]:
         ajouter("lieu", f"{lieu} — e-mail de l'établissement", lieu.email)
         rattaches = (ContactLieu.objects.filter(
             lieu=lieu, archive_le__isnull=True, contact__archive_le__isnull=True,
-            contact__type__in=(TypeContact.IDEC, TypeContact.SECRETARIAT),
-        ).select_related("contact").order_by("contact__type", "contact__nom", "contact__pk"))
-        for lien in rattaches:
+            contact__type__in=TYPES_ANNONCE,
+        ).select_related("contact").order_by("contact__nom", "contact__pk"))
+        for lien in sorted(rattaches, key=lambda r: TYPES_ANNONCE.index(r.contact.type)):
             c = lien.contact
             ajouter(f"contact:{c.pk}", f"{c} — {c.get_type_display()}", c.email, c)
     for demande in demandes_de_visite(visite):

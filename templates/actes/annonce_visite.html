@@ -81,7 +81,7 @@
       {% elif domicile %}
         <p class="rappel">Visite à domicile : pas d'annonce à un établissement, et aucun demandeur de ces bilans n'a d'e-mail. Rien à envoyer.</p>
       {% else %}
-        <p class="rappel rappel-attention">Aucune adresse e-mail connue : ni pour l'établissement, ni pour ses IDEC ou son secrétariat, ni pour les demandeurs. Renseignez-en une sur la <a href="{% url 'referentiels:lieu' visite.lieu_id %}">fiche du lieu</a>.</p>
+        <p class="rappel rappel-attention">Aucune adresse e-mail connue : ni pour l'établissement, ni pour ses contacts (hors médecins et familles), ni pour les demandeurs. Renseignez-en une dans les <a href="{% url 'referentiels:lieu' visite.lieu_id %}?onglet=contacts">contacts de l'établissement</a>.</p>
       {% endif %}
     </section>
   {% endif %}

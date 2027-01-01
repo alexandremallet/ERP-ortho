@@ -335,3 +335,7 @@ deux pages de notes manuscrites de l'utilisatrice.
 Décision provisoire : un patient qui a déjà un acte ou une facture, même de test, ne se
 supprime pas. Pour repartir d'une base vide après les essais, il faudra une remise à zéro
 de la base, pas cette fonction.
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D149 | L'annonce d'une visite peut partir à tout contact de l'établissement ayant un e-mail : IDEC, infirmière, secrétariat, médecin coordonnateur, direction, diététicienne, hôtesse repas, autre. Restent exclus les médecins, aidants, tuteurs et notaires : l'e-mail nomme les patients. | `apps/actes/demandes.py` (`TYPES_ANNONCE`) |

@@ -3,8 +3,9 @@
 Écrites pour l'utilisatrice, en phrases courtes, la plus récente en haut. Le premier chapitre
 s'affiche dans le logiciel (Plus → Mise à jour du logiciel) quand la version est prête.
 
-## 01/01/2027 — correction
+## 01/01/2027 — corrections
 
+- « Prévenir l'établissement » propose maintenant tous les contacts de l'établissement qui ont une adresse e-mail (infirmières, direction, médecin coordonnateur…), plus seulement l'IDEC et le secrétariat.
 - « Programmer la visite » n'affiche plus « Le logiciel a rencontré un problème ».
 
 ## 01/01/2027 — patients d'un établissement
