@@ -82,7 +82,8 @@ def test_sauvegarde_puis_restauration_par_les_commandes(environnement, destinati
 
     # Deuxième lancement sans --destination : la destination mémorisée est reprise.
     monkeypatch.setattr(f"{MODULE}.timezone.localtime",
-                        lambda *a: etat.derniere_reussie.replace(year=2027))
+                        lambda *a: etat.derniere_reussie.replace(
+                            year=etat.derniere_reussie.year + 1))  # « 2027 » en dur échouait en 2027
     _lancer("sauvegarder")
     assert len(list(destination.iterdir())) == 2
 

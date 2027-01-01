@@ -2,11 +2,11 @@
 {% load actes_ecrans static %}
 {% block titre %}Acte n°{{ acte.pk }}{% endblock %}
 {% block contenu %}
-  {% include "actes/_onglets.html" with actif="visites" %}
+  <link rel="stylesheet" href="{% static 'css/actes.css' %}">
+  {% include "socle/_fil.html" with fil_lieu=acte.patient.lieu_de_vie fil_patient=acte.patient fil_acte=acte %}
   <h1>Acte n°{{ acte.pk }} — {{ acte.patient.reference }}</h1>
   <p class="contexte-acte">
     <a class="bouton" href="{% url 'actes:visite' visite.pk %}#acte-{{ acte.pk }}">Visite du {{ visite.date|date:"d/m/Y" }} — {{ visite.lieu }}</a>
-    {% if url_patient %}<a class="bouton" href="{{ url_patient }}">Fiche du patient</a>{% endif %}
   </p>
 
   <div class="zone-actes">

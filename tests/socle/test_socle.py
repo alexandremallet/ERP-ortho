@@ -60,9 +60,11 @@ def test_accueil_affiche_les_avertissements(connecte):
 @pytest.mark.django_db
 def test_gabarit_maitre_detail(connecte):
     page = connecte.get("/").content.decode()
-    assert 'id="arbre"' in page and 'id="detail"' in page
-    assert 'id="bouton-arbre"' in page
-    for lien in ('href="/"', 'href="/taches/"', 'href="/parametres/"', 'href="/journal/"'):
+    # Refonte D141 : plus de volet « Dossiers » ; la barre commence par « Établissements ».
+    assert 'id="arbre"' not in page and 'id="detail"' in page
+    assert 'id="bouton-arbre"' not in page
+    for lien in ('href="/dossiers/"', 'href="/"', 'href="/taches/"', 'href="/parametres/"',
+                 'href="/journal/"'):
         assert lien in page
     assert 'action="/verrouiller/"' in page
     assert 'data-verrouillage-minutes="15"' in page

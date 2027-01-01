@@ -215,7 +215,8 @@ def test_contact_rattache_au_lieu(connecte, maison):
     connecte.post(_url("contact"), {"nom": "Essai", "type": TypeContact.IDEC,
                                     "fonction": "IDEC de jour", "ctx_rattacher": maison.pk}, **HX)
     lien = ContactLieu.objects.get()
-    assert lien.lieu == maison and lien.fonction == "IDEC de jour"
+    # Refonte D141 : plus de « Fonction sur place » ; la fonction se lit dans le type.
+    assert lien.lieu == maison and lien.fonction == "" and lien.contact.type == TypeContact.IDEC
 
 
 def test_patient_archive_refuse(connecte, maison):

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% load static %}
+{% block titre %}Démarrer l'acte — {{ patient.reference }}{% endblock %}
+{% block contenu %}
+  <link rel="stylesheet" href="{% static 'css/actes.css' %}">
+  {% include "socle/_fil.html" with fil_lieu=lieu fil_patient=patient fil_courant="Démarrer l'acte" %}
+  <h1>Démarrer l'acte — {{ patient.reference }}</h1>
+  <p class="sous-titre">{{ lieu }}. Vérifiez ces informations, puis « OK » ouvre la trame à remplir.</p>
+  <form method="post" action="{% url 'actes:demarrer' patient.pk %}" class="demarrer-acte" id="demarrer-acte">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<ul class="erreurs" role="alert">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    <div class="grille-groupes">
+      {% for titre, champs in form.groupes %}
+        <section class="groupe-champs">
+          <h2>{{ titre }}</h2>
+          {% for c in champs %}
+            <div class="champ{% if c.errors %} champ-erreur{% endif %}" id="demarrer-{{ c.name }}">
+              {% if c.widget_type == "radioselect" %}
+                <fieldset class="choix segments"><legend class="libelle">{{ c.label }}</legend>
+                  <div>{% for r in c %}<label>{{ r.tag }}<span>{{ r.choice_label }}</span></label>{% endfor %}</div>
+                </fieldset>
+              {% elif c.widget_type == "checkbox" %}
+                <label class="libelle-case">{{ c }}<span>{{ c.label }}</span></label>
+              {% else %}
+                <label class="libelle" for="{{ c.id_for_label }}">{{ c.label }}</label>
+                {{ c }}
+              {% endif %}
+              {% if c.errors %}<ul class="erreurs">{% for e in c.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+              {% if c.help_text %}<div class="aide">{{ c.help_text }}</div>{% endif %}
+            </div>
+          {% endfor %}
+        </section>
+      {% endfor %}
+    </div>
+    <div class="actions-ligne actions-demarrer">
+      <button type="submit" class="bouton bouton-principal bouton-grand">OK, ouvrir la trame</button>
+      <a class="bouton bouton-grand" href="{% url 'referentiels:patient' patient.pk %}">Annuler</a>
+    </div>
+  </form>
+  {% if fenetre %}
+    {% include "referentiels/_zone_fenetre.html" %}
+    {% include "referentiels/_script_fenetre.html" %}
+  {% endif %}
+{% endblock %}

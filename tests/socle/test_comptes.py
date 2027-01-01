@@ -95,7 +95,7 @@ def test_connexion_refuse_un_next_externe(client, utilisateur):
     reponse = client.post("/connexion/", {"username": utilisateur.username,
                                           "password": MOT_DE_PASSE,
                                           "next": "https://exemple.invalid/piege"})
-    assert reponse["Location"] == "/"
+    assert reponse["Location"] == "/dossiers/"  # refonte D141 : entrée du logiciel
 
 
 def test_fichiers_statiques_libres(client, utilisateur):
@@ -172,7 +172,7 @@ def test_deverrouillage_refuse_un_next_externe(connecte, horloge):
     for piege in ("https://exemple.invalid/", "//exemple.invalid/", "javascript:alert(1)"):
         connecte.post("/verrouiller/")
         reponse = connecte.post("/verrouille/", {"mot_de_passe": MOT_DE_PASSE, "next": piege})
-        assert reponse["Location"] == "/", piege
+        assert reponse["Location"] == "/dossiers/", piege
 
 
 def test_verrouillage_manuel(connecte):

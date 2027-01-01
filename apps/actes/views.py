@@ -491,6 +491,7 @@ def acte(request, pk):
         "journal": journal,
         "notes": list(acte.notes_seance.all()),
         "page_actes": "acte",
+        "dossier_patient": acte.patient,
         "url_patient": _url_ou_vide("referentiels:patient", acte.patient_id),
     })
 

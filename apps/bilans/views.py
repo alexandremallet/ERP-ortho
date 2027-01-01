@@ -402,6 +402,7 @@ def bilan(request, pk):
         "bilan": bilan,
         "acte": acte,
         "patient": acte.patient,
+        "dossier_patient": acte.patient,
         "blocs": _blocs_formulaire(bilan),
         "cotation": contexte_cotation(bilan),
         # Décision D116 : la date du bilan se change sur le compte rendu.

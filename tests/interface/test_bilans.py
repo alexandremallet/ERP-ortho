@@ -212,7 +212,7 @@ def test_finaliser_generer_la_fiche_et_choisir_le_canal(page, url):
     bilan = _bilan("brouillon")
     page.goto(url(f"/bilans/{bilan.pk}/"))
     section = page.locator("#finaliser")
-    bouton = section.get_by_role("button", name="Finaliser le compte rendu")
+    bouton = section.get_by_role("button", name="Terminer le compte rendu")
     # Les indications et le trouble (décision D134) manquent : « Finaliser » est grisé,
     # puis se débloque dès qu'ils sont saisis, sans recharger la page.
     expect(section.locator(".rappel")).to_contain_text("Indications")
@@ -226,19 +226,19 @@ def test_finaliser_generer_la_fiche_et_choisir_le_canal(page, url):
     expect(page.locator("#finaliser .rappel")).not_to_contain_text("Indications")
     expect(page.locator("#finaliser .rappel")).to_contain_text("Trouble (dysphagie")
     expect(page.locator("#finaliser").get_by_role(
-        "button", name="Finaliser le compte rendu")).to_be_disabled()
+        "button", name="Terminer le compte rendu")).to_be_disabled()
     with page.expect_response(lambda r: r.url.endswith(f"/bilans/{bilan.pk}/")
                               and r.request.method == "GET"):
         _choisir(page, bilan, "nature_trouble", "presbyphagie")
     expect(page.locator("#finaliser .rappel")).to_have_count(0)
-    bouton = page.locator("#finaliser").get_by_role("button", name="Finaliser le compte rendu")
+    bouton = page.locator("#finaliser").get_by_role("button", name="Terminer le compte rendu")
     expect(bouton).to_be_enabled()
     bouton.tap()  # sans la case : rien ne se passe
     bilan.refresh_from_db()
     assert bilan.statut == "brouillon"
     section.locator("label.libelle-case").tap()
     with page.expect_navigation():
-        section.get_by_role("button", name="Finaliser le compte rendu").tap()
+        section.get_by_role("button", name="Terminer le compte rendu").tap()
     bilan.refresh_from_db()
     assert bilan.statut == "finalise"
     expect(page.locator(".bandeau-fige")).to_be_visible()

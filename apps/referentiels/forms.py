@@ -126,10 +126,8 @@ class AjoutRapideContactForm(CreationContactForm):
         if roles:
             self.fields["role"] = forms.ChoiceField(label="Rôle auprès du patient",
                                                     choices=roles)
-        if fonction:
-            self.fields["fonction"] = forms.CharField(
-                label="Fonction sur place (facultatif)", max_length=120, required=False)
-            self.fields["fonction"].widget.attrs["autocomplete"] = "off"
+        # Refonte D141 : plus de « Fonction sur place » ; la fonction se choisit dans « Type »
+        # (``fonction`` reste accepté pour les appels existants, sans effet).
         self.fields["telephone"].widget.attrs.update({"autocomplete": "off", "inputmode": "tel"})
         self.order_fields(["nom", "prenom", "type", "role", "fonction", "telephone", "email"])
 
@@ -155,10 +153,25 @@ class CreationContactLieForm(CreationContactForm):
     role = forms.ChoiceField(label="Rôle auprès du patient", choices=RoleContact.choices)
 
 
-class CreationContactRattacheForm(CreationContactForm):
-    """Nouveau contact créé depuis une fiche lieu, avec sa fonction sur place."""
+class CreationContactRattacheForm(AjoutRapideContactForm):
+    """Nouveau contact créé depuis la fiche d'un établissement : nom, prénom, type (où se
+    choisit sa fonction : IDEC, directeur, médecin coordonnateur…), téléphone et e-mail
+    saisis tout de suite (refonte D141)."""
 
-    fonction = forms.CharField(label="Fonction sur place", max_length=120, required=False)
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["type"].label = "Type"
+
+
+class CreationPatientIciForm(_Tactile, forms.ModelForm):
+    """Nouveau patient créé depuis la fiche d'un établissement : le lieu de vie est imposé."""
+
+    class Meta:
+        model = Patient
+        fields = ["nom", "prenom", "date_naissance", "lieu_de_vie"]
+        labels = {"date_naissance": "Date de naissance (facultatif)"}
+        widgets = {"date_naissance": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+                   "lieu_de_vie": forms.HiddenInput()}
 
 
 class LienPatientForm(forms.Form):
@@ -169,6 +182,23 @@ class LienPatientForm(forms.Form):
 class RattachementForm(forms.Form):
     contact = forms.ModelChoiceField(queryset=Contact.objects.actifs())
     fonction = forms.CharField(max_length=120, required=False)
+    # Refonte D141 : l'e-mail se saisit au moment de rattacher, sans rouvrir la fiche.
+    email = forms.EmailField(required=False)
+
+
+def medecins_du_lieu(patient):
+    """Médecins proposés comme médecin traitant (refonte D141) : ceux qui sont rattachés à
+    l'établissement où vit le patient, plus le médecin déjà choisi. Patient à domicile
+    (aucun médecin ne se rattache à un domicile) : tous les médecins actifs."""
+    from .models import TypeLieu
+
+    medecins = Contact.objects.filter(type=TypeContact.MEDECIN)
+    actifs = Q(archive_le__isnull=True)
+    lieu = patient.lieu_de_vie if patient.lieu_de_vie_id else None
+    if lieu is not None and lieu.type != TypeLieu.DOMICILE:
+        actifs &= Q(rattachements__lieu=lieu, rattachements__archive_le__isnull=True)
+    return medecins.filter(actifs | Q(pk=patient.medecin_traitant_id)).distinct().order_by(
+        "nom", "prenom", "pk")
 
 
 class EntiteForm(_Tactile, forms.ModelForm):

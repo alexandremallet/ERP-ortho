@@ -1,0 +1,31 @@
+{% if etablissements %}
+  <ul class="cartes-etablissements">
+    {% for n in etablissements %}
+      <li class="carte-etablissement{% if n.lieu.est_archive %} carte-archivee{% endif %}">
+        <a class="carte-lien" href="{% url 'referentiels:lieu' n.lieu.pk %}">
+          <span class="carte-nom">{{ n.lieu.nom_affichage }}</span>
+          <span class="carte-meta"><span class="pastille-type">{{ n.lieu.get_type_display }}</span>
+            {{ n.patients|length }} patient{{ n.patients|length|pluralize }}{% if n.lieu.est_archive %} · archivé{% endif %}</span>
+        </a>
+        {% if recherche_en_cours and n.patients %}
+          <ul class="carte-patients">
+            {% for p in n.patients %}<li><a href="{% url 'referentiels:patient' p.pk %}">{{ p.reference }}</a></li>{% endfor %}
+          </ul>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+{% elif not domiciles %}
+  <p class="vide">{% if recherche_en_cours %}Aucun établissement ni patient pour « {{ q }} ».{% else %}Aucun établissement pour l'instant : commencez par « + Établissement ».{% endif %}</p>
+{% endif %}
+{% if domiciles %}
+  <h2 class="titre-groupe">Patients à domicile</h2>
+  <ul class="liste-domiciles">
+    {% for n in domiciles %}
+      <li>
+        {% for p in n.patients %}<a class="domicile-patient" href="{% url 'referentiels:patient' p.pk %}">{{ p.reference }}</a>{% endfor %}
+        <a class="domicile-lieu" href="{% url 'referentiels:lieu' n.lieu.pk %}">{{ n.lieu.nom_affichage }}{% if not n.patients %} (aucun patient){% endif %}</a>
+      </li>
+    {% endfor %}
+  </ul>
+{% endif %}

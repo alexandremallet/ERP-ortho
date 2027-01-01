@@ -15,8 +15,9 @@
               <select name="role" id="role-{{ c.pk }}">{% for v, n in roles %}<option value="{{ v }}">{{ n }}</option>{% endfor %}</select>
               <button type="submit" class="bouton bouton-principal">Lier</button>
             {% else %}
-              <label class="visuellement-cache" for="fonction-{{ c.pk }}">Fonction</label>
-              <input type="text" name="fonction" id="fonction-{{ c.pk }}" placeholder="Fonction (facultatif)" autocomplete="off">
+              {# Refonte D141 : l'e-mail se saisit ici, sans rouvrir la fiche du contact. #}
+              <label class="visuellement-cache" for="email-{{ c.pk }}">E-mail de {{ c }}</label>
+              <input type="email" name="email" id="email-{{ c.pk }}" value="{{ c.email }}" placeholder="E-mail (facultatif)" autocomplete="off">
               <button type="submit" class="bouton bouton-principal">Rattacher</button>
             {% endif %}
           </form>

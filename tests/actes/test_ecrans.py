@@ -89,6 +89,7 @@ def test_toutes_les_pages_exigent_une_session(client, utilisateur, creer_acte,  
         ("get", reverse("actes:tarifs")),
         ("get", reverse("actes:grille", args=[grille.pk])),
         ("post", reverse("actes:valider_grille", args=[grille.pk])),
+        ("get", reverse("actes:demarrer", args=[acte.patient_id])),  # refonte D141
     ]
     # Toute URL de l'application est vérifiée ici ou, pour le module « Demandes », dans
     # test_ecrans_demandes.py : une URL ajoutée sans son contrôle de session fait échouer ce test.

@@ -115,7 +115,8 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 LOGIN_URL = "socle:connexion"
-LOGIN_REDIRECT_URL = "socle:accueil"
+# Refonte D141 : on arrive sur la hiérarchie Établissements › Patient › Acte.
+LOGIN_REDIRECT_URL = "referentiels:etablissements"
 LOGOUT_REDIRECT_URL = "socle:connexion"
 
 # Connexion par mot de passe : décidée dans les paramètres du cabinet (désactivée par défaut,

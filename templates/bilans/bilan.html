@@ -2,12 +2,12 @@
 {% load edition assistant %}
 {% block titre %}Bilan n°{{ bilan.pk }}{% endblock %}
 {% block contenu %}
-  {% include "bilans/_onglets.html" %}
+  {% load static %}<link rel="stylesheet" href="{% static 'css/actes.css' %}"><link rel="stylesheet" href="{% static 'css/bilans.css' %}"><link rel="stylesheet" href="{% static 'bilans/bilan.css' %}">
+  {% include "socle/_fil.html" with fil_lieu=patient.lieu_de_vie fil_patient=patient fil_acte=acte fil_courant="Compte rendu" %}
   <h1>Bilan de {{ bilan.get_type_bilan_display|lower }} — {{ patient.reference }}
     <span class="statut statut-{{ bilan.statut }}">{{ bilan.get_statut_display }}</span></h1>
   <p class="contexte-acte">
-    {% if url_acte %}<a class="bouton" href="{{ url_acte }}">Acte du {{ acte.date|date:"d/m/Y" }} — {{ acte.visite.lieu }}</a>{% endif %}
-    {% if url_patient %}<a class="bouton" href="{{ url_patient }}">Fiche du patient</a>{% endif %}
+    {# Refonte D141 : l'acte et le patient sont dans le fil d'Ariane, juste au-dessus. #}
     {% if bilan.document_id %}<a class="bouton" href="{% url 'bilans:pdf' bilan.pk %}" target="_blank" rel="noopener">PDF du compte rendu</a>{% endif %}
     {% if bilan.revision > 1 %}<span class="discret">Révision {{ bilan.revision }}</span>{% endif %}
   </p>
@@ -123,13 +123,14 @@
        « Finaliser » restait grisé jusqu'au rechargement de la page.{% endcomment %}
     <section class="groupe-champs" id="finaliser" hx-get="{{ request.path }}" hx-select="#finaliser"
              hx-target="this" hx-swap="outerHTML" hx-trigger="htmx:afterRequest from:#bloc-entete, htmx:afterRequest from:#bloc-diagnostic">
-      <h2>Finaliser</h2>
+      <h2>Terminer</h2>
+      <p class="aide">« Terminer » fige le compte rendu et fabrique son PDF. Vous choisissez ensuite à qui l'envoyer, et vous pouvez le télécharger.</p>
       {% if manquants %}
         <p class="rappel rappel-alerte">À renseigner avant de finaliser : {% for code, libelle in manquants %}{{ libelle }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>
       {% endif %}
       <form method="post" action="{% url 'bilans:finaliser' bilan.pk %}">{% csrf_token %}
         <label class="libelle-case"><input type="checkbox" name="confirmation" value="oui" required><span>{{ libelle_finaliser }}</span></label>
-        <button type="submit" class="bouton bouton-principal bouton-grand" {% if manquants %}disabled{% endif %}>Finaliser le compte rendu</button>
+        <button type="submit" class="bouton bouton-principal bouton-grand" {% if manquants %}disabled{% endif %}>Terminer le compte rendu</button>
       </form>
     </section>
   {% endif %}

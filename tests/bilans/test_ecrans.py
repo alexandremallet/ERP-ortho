@@ -494,7 +494,7 @@ def test_d134_trouble_exige_pour_finaliser_et_envoyer(connecte, acte, utilisateu
     assert "diagnostic-a-cocher" in nature and "« Dysphagie » ou « Presbyphagie »" in nature
     finaliser = page[page.index('id="finaliser"'):]
     assert "Trouble (dysphagie ou presbyphagie)" in finaliser
-    assert re.search(r'<button type="submit"[^>]*disabled>Finaliser', finaliser)
+    assert re.search(r'<button type="submit"[^>]*disabled>Terminer', finaliser)
     # La section « Finaliser » se met à jour après un choix dans le diagnostic.
     assert "htmx:afterRequest from:#bloc-diagnostic" in page
     # Saisie libre : un degré seul s'enregistre, sans rien déduire.

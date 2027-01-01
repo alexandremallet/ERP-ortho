@@ -2,16 +2,108 @@
 {% load dossiers glossaire %}
 {% block titre %}{{ lieu.nom_affichage }}{% endblock %}
 {% block contenu %}
+  {% include "socle/_fil.html" with fil_lieu=lieu %}
   <div class="entete-fiche">
     <div>
       <h1>{{ lieu.nom_affichage }}</h1>
-      <p class="sous-titre">Lieu · {{ lieu.get_type_display }} · {{ lieu.get_mode_facturation_display }}</p>
+      <p class="sous-titre">{{ lieu.get_type_display }} · {{ lieu.get_mode_facturation_display }}</p>
     </div>
     {% include "referentiels/_bouton_archive.html" with objet=lieu modele="lieu" %}
   </div>
   {% if lieu.est_archive %}<p class="bandeau">Lieu archivé le {{ lieu.archive_le|date:"d/m/Y" }} : la fiche n'est plus modifiable.</p>{% endif %}
-  <p class="aide">Chaque champ s'enregistre dès que vous le quittez. Les champs en gris sont à renseigner.</p>
 
+  <nav class="onglets onglets-fiche" data-onglets aria-label="Parties de la fiche">
+    <a class="onglet" href="?onglet=patients" data-onglet="patients" {% if onglet == "patients" %}aria-current="page"{% endif %}>Patients <span class="compte">{{ patients|length }}</span></a>
+    <a class="onglet" href="?onglet=contacts" data-onglet="contacts" {% if onglet == "contacts" %}aria-current="page"{% endif %}>Contacts <span class="compte">{{ rattachements|length }}</span></a>
+    <a class="onglet" href="?onglet=fiche" data-onglet="fiche" {% if onglet == "fiche" %}aria-current="page"{% endif %}>Fiche et facturation</a>
+  </nav>
+
+  <div class="panneau" data-panneau="patients" {% if onglet != "patients" %}hidden{% endif %}>
+  <section class="groupe-champs" id="patients">
+    <h2>Patients</h2>
+    {% if patients %}
+      <ul class="liste-patients">
+        {% for p in patients %}
+          <li class="ligne-patient{% if p.est_archive %} ligne-archivee{% endif %}">
+            <a class="ligne-principale" href="{% url 'referentiels:patient' p.pk %}">
+              <span class="ligne-nom">{{ p.reference }}</span>
+              <span class="ligne-meta">{% if p.date_naissance %}né(e) le {{ p.date_naissance|date:"d/m/Y" }}{% endif %}{% if p.est_archive %} <span class="pastille">archivé</span>{% endif %}{% if p.est_decede %} <span class="pastille">décédé(e)</span>{% endif %}
+                {% if p.dernier_acte %} · dernier acte le {{ p.dernier_acte|date:"d/m/Y" }}{% else %} · aucun acte{% endif %}</span>
+            </a>
+            {% if not p.est_archive and not p.est_decede and not lieu.est_archive %}<a class="bouton" href="{% url 'actes:demarrer' p.pk %}">Démarrer l'acte</a>{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vide">Aucun patient.</p>
+    {% endif %}
+    {% if not lieu.est_archive %}
+      <form method="post" action="{% url 'referentiels:creer_patient' %}" class="ajout-ligne ajout-patient" id="nouveau-patient">
+        <h3>Nouveau patient dans cet établissement</h3>
+        {% csrf_token %}
+        {% for f in form_patient.hidden_fields %}{{ f }}{% endfor %}
+        <div class="champs-en-ligne">
+          {% for f in form_patient.visible_fields %}
+            <div class="champ"><label class="libelle" for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}</div>
+          {% endfor %}
+        </div>
+        <button type="submit" class="bouton bouton-principal">Créer le patient</button>
+        {# Ancien lien, gardé : même création, sur un écran à part. #}
+        <a class="visuellement-cache" href="{% url 'referentiels:creer_patient' %}?lieu={{ lieu.pk }}">+ Patient ici</a>
+      </form>
+    {% endif %}
+  </section>
+  </div>
+
+  <div class="panneau" data-panneau="contacts" {% if onglet != "contacts" %}hidden{% endif %}>
+  <section class="groupe-champs" id="contacts">
+    <h2>Contacts de l'établissement</h2>
+    {% if rattachements %}
+      <ul class="liste-liens">
+        {% for r in rattachements %}
+          <li class="lien-contact lien-contact-etablissement">
+            <div class="lien-texte">
+              <a href="{% url 'referentiels:contact' r.contact_id %}" class="lien-nom">{{ r.contact }}</a>
+              {% if r.contact.est_archive %}<span class="pastille">archivé</span>{% endif %}
+              {% if r.fonction %}<span class="discret">{{ r.fonction }}</span>{% endif %}
+              <span class="lien-coordonnees">
+                {% if r.contact.telephone_portable %}<a href="tel:{{ r.contact.telephone_portable|tel }}">{{ r.contact.telephone_portable }}</a>{% endif %}
+                {% if r.contact.telephone_fixe %}<a href="tel:{{ r.contact.telephone_fixe|tel }}">{{ r.contact.telephone_fixe }}</a>{% endif %}
+                {% for autre in r.contact.autres_numeros.actifs %}<a href="tel:{{ autre.numero|tel }}">{{ autre.numero }}{% if autre.note %} ({{ autre.note }}){% endif %}</a>{% endfor %}
+              </span>
+            </div>
+            {# Refonte D141 : type et e-mail se corrigent ici, sans ouvrir la fiche du contact. #}
+            <div class="lien-champ">{% champ_ref r.contact "type" %}</div>
+            <div class="lien-champ">{% champ_ref r.contact "email" %}</div>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="vide">Aucun contact rattaché (IDEC, secrétariat, direction, médecins…).</p>
+    {% endif %}
+    {% if not lieu.est_archive %}
+    <div class="ajout-contacts">
+      <div class="ajout-colonne">
+        <h3>Rattacher un contact existant</h3>
+        <label class="libelle" for="chercher-contact">Rechercher par nom</label>
+        <input type="search" id="chercher-contact" name="q" autocomplete="off" placeholder="Nom, prénom…"
+               hx-get="{% url 'referentiels:chercher_contacts' %}?pour=lieu&amp;cible={{ lieu.pk }}"
+               hx-trigger="input changed delay:250ms, search" hx-target="#resultats-contacts">
+        <div id="resultats-contacts"></div>
+      </div>
+      <form method="post" action="{% url 'referentiels:creer_contact_rattache' lieu.pk %}" class="ajout-colonne">
+        <h3>Nouveau contact</h3>
+        {% csrf_token %}
+        {% include "socle/_formulaire.html" with form=form_rattache %}
+        <button type="submit" class="bouton bouton-principal">Créer et rattacher</button>
+      </form>
+    </div>
+    {% endif %}
+  </section>
+  </div>
+
+  <div class="panneau" data-panneau="fiche" {% if onglet != "fiche" %}hidden{% endif %}>
+  <p class="aide">Chaque champ s'enregistre dès que vous le quittez. Les champs en gris sont à renseigner.</p>
   <div class="grille-groupes">
     <section class="groupe-champs">
       <h2>Identité</h2>
@@ -74,68 +166,5 @@
       </form>
     {% endif %}
   </section>
-
-  <section class="groupe-champs" id="contacts">
-    <h2>Contacts rattachés</h2>
-    {% if rattachements %}
-      <ul class="liste-liens">
-        {% for r in rattachements %}
-          <li class="lien-contact">
-            <div class="lien-texte">
-              <a href="{% url 'referentiels:contact' r.contact_id %}" class="lien-nom">{{ r.contact }}</a>
-              <span class="pastille">{{ r.contact.get_type_display }}</span>
-              {% if r.contact.est_archive %}<span class="pastille">archivé</span>{% endif %}
-              <span class="lien-coordonnees">
-                {% if r.contact.email %}<a href="mailto:{{ r.contact.email }}">{{ r.contact.email }}</a>{% endif %}
-                {% if r.contact.telephone_portable %}<a href="tel:{{ r.contact.telephone_portable|tel }}">{{ r.contact.telephone_portable }}</a>{% endif %}
-                {% if r.contact.telephone_fixe %}<a href="tel:{{ r.contact.telephone_fixe|tel }}">{{ r.contact.telephone_fixe }}</a>{% endif %}
-                {% for autre in r.contact.autres_numeros.actifs %}<a href="tel:{{ autre.numero|tel }}">{{ autre.numero }}{% if autre.note %} ({{ autre.note }}){% endif %}</a>{% endfor %}
-              </span>
-            </div>
-            <div class="lien-champ">{% champ_ref r "fonction" %}</div>
-          </li>
-        {% endfor %}
-      </ul>
-    {% else %}
-      <p class="vide">Aucun contact rattaché (IDEC, secrétariat, médecins…).</p>
-    {% endif %}
-    {% if not lieu.est_archive %}
-    <div class="ajout-contacts">
-      <div class="ajout-colonne">
-        <h3>Rattacher un contact existant</h3>
-        <label class="libelle" for="chercher-contact">Rechercher par nom</label>
-        {% load ajout_rapide %}{# « + » : contact créé et rattaché au lieu sans quitter la fiche (D101). #}
-        <div class="avec-ajout-rapide">
-        <input type="search" id="chercher-contact" name="q" autocomplete="off" placeholder="Nom, prénom…"
-               hx-get="{% url 'referentiels:chercher_contacts' %}?pour=lieu&amp;cible={{ lieu.pk }}"
-               hx-trigger="input changed delay:250ms, search" hx-target="#resultats-contacts">
-        {% ajout_rapide "contact" mode="rafraichir" cible="#contacts" recherche="#chercher-contact" rattacher=lieu libelle="Ajouter un contact de ce lieu (fiche nouvelle)" %}
-        </div>
-        <div id="resultats-contacts"></div>
-      </div>
-      <form method="post" action="{% url 'referentiels:creer_contact_rattache' lieu.pk %}" class="ajout-colonne">
-        <h3>Nouveau contact</h3>
-        {% csrf_token %}
-        {% include "socle/_formulaire.html" with form=form_rattache %}
-        <button type="submit" class="bouton bouton-principal">Créer et rattacher</button>
-      </form>
-    </div>
-    {% endif %}
-  </section>
-
-  <section class="groupe-champs" id="patients">
-    <div class="entete-fiche">
-      <h2>Patients</h2>
-      {% if not lieu.est_archive %}<a class="bouton" href="{% url 'referentiels:creer_patient' %}?lieu={{ lieu.pk }}">+ Patient ici</a>{% endif %}
-    </div>
-    {% if patients %}
-      <ul class="liste-simple">
-        {% for p in patients %}
-          <li><a href="{% url 'referentiels:patient' p.pk %}">{{ p.reference }}</a>{% if p.date_naissance %} · né(e) le {{ p.date_naissance|date:"d/m/Y" }}{% endif %}{% if p.est_archive %} <span class="pastille">archivé</span>{% endif %}</li>
-        {% endfor %}
-      </ul>
-    {% else %}
-      <p class="vide">Aucun patient.</p>
-    {% endif %}
-  </section>
+  </div>
 {% endblock %}

@@ -1,0 +1,9 @@
+{% comment %}Fil d'Ariane de la hiérarchie Établissement › Patient › Acte (refonte D141).
+   Contexte : fil_lieu, fil_patient, fil_acte (facultatifs), fil_courant (texte du dernier niveau).{% endcomment %}
+<nav class="fil" aria-label="Où suis-je">
+  <a href="{% url 'referentiels:etablissements' %}">Établissements</a>
+  {% if fil_lieu %}<span class="fil-sep" aria-hidden="true">›</span>{% if fil_patient or fil_courant %}<a href="{% url 'referentiels:lieu' fil_lieu.pk %}">{{ fil_lieu }}</a>{% else %}<span aria-current="page">{{ fil_lieu }}</span>{% endif %}{% endif %}
+  {% if fil_patient %}<span class="fil-sep" aria-hidden="true">›</span>{% if fil_acte or fil_courant %}<a href="{% url 'referentiels:patient' fil_patient.pk %}">{{ fil_patient.reference }}</a>{% else %}<span aria-current="page">{{ fil_patient.reference }}</span>{% endif %}{% endif %}
+  {% if fil_acte %}<span class="fil-sep" aria-hidden="true">›</span>{% if fil_courant %}<a href="{% url 'actes:acte' fil_acte.pk %}">Acte du {{ fil_acte.date|date:"d/m/Y" }}</a>{% else %}<span aria-current="page">Acte du {{ fil_acte.date|date:"d/m/Y" }}</span>{% endif %}{% endif %}
+  {% if fil_courant %}<span class="fil-sep" aria-hidden="true">›</span><span aria-current="page">{{ fil_courant }}</span>{% endif %}
+</nav>

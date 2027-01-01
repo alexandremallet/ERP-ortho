@@ -45,12 +45,15 @@ def test_ald_inconnue_et_medecin_manquant_signales_selon_le_lieu(connecte, mode,
         assert (champ in importants(patient)) is signale
     page = connecte.get(reverse("referentiels:patient", args=[patient.pk])).content.decode()
     for champ in CHAMPS:
-        assert ("champ-vide-important" in _classe_du_bloc(page, patient, champ)) is signale, champ
+        if signale:
+            assert "champ-vide-important" in _classe_du_bloc(page, patient, champ), champ
+        else:
+            # Refonte D141 : l'établissement paie lui-même, l'ALD n'est plus proposée du tout.
+            assert f"-{patient.pk}-{champ}\"" not in page, champ
     # Les autres champs importants restent signalés (ici, aucun n'est vide sauf ceux-là).
     assert "nom" in importants(patient) and "lieu_de_vie" in importants(patient)
     # Le médecin traitant reçoit le compte rendu : il reste signalé partout.
     assert "medecin_traitant" in importants(patient)
-    assert ("Facultatif ici" in page) is not signale
 
 
 def test_le_signalement_revient_si_le_lieu_repasse_a_l_assurance_maladie(connecte):

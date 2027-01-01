@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block titre %}Établissements{% endblock %}
+{% block contenu %}
+  <div class="entete-fiche">
+    <div>
+      <h1>Établissements</h1>
+      <p class="sous-titre">Choisissez un établissement, puis un patient, puis démarrez l'acte.</p>
+    </div>
+    <div class="entete-actions">
+      <a class="bouton bouton-principal" href="{% url 'referentiels:creer_lieu' %}">+ Établissement</a>
+      <a class="bouton" href="{% url 'referentiels:creer_patient' %}">+ Patient</a>
+    </div>
+  </div>
+  <form class="filtre-etablissements" id="filtre-etablissements" method="get" action="{% url 'referentiels:etablissements' %}" role="search">
+    <label class="visuellement-cache" for="etablissements-q">Rechercher un établissement ou un patient</label>
+    <input type="search" name="q" id="etablissements-q" value="{{ q }}" autocomplete="off"
+           placeholder="Rechercher un établissement ou un patient"
+           hx-get="{% url 'referentiels:etablissements' %}" hx-trigger="input changed delay:250ms, search"
+           hx-target="#liste-etablissements" hx-include="#filtre-etablissements">
+    <label class="libelle-case">
+      <input type="checkbox" name="archives" value="1" {% if archives %}checked{% endif %}
+             hx-get="{% url 'referentiels:etablissements' %}" hx-trigger="change"
+             hx-target="#liste-etablissements" hx-include="#filtre-etablissements">
+      <span>Voir les archivés</span>
+    </label>
+  </form>
+  <div id="liste-etablissements">{% include "referentiels/_etablissements_liste.html" %}</div>
+{% endblock %}

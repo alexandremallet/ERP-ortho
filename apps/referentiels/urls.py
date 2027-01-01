@@ -17,6 +17,7 @@ urlpatterns = [
          name="fiche_a_relire_reprendre"),
     path("fiches-a-relire/<int:pk>/ignorer/", vues_fiches.ignorer,
          name="fiche_a_relire_ignorer"),
+    path("", views.etablissements, name="etablissements"),
     path("arbre/", views.arbre, name="arbre"),
     # Fenêtre « + » : créer une fiche sans quitter l'écran (décision D101).
     path("ajout-rapide/<slug:genre>/", ajout_rapide.vue, name="ajout_rapide"),
@@ -28,6 +29,7 @@ urlpatterns = [
          name="creer_contact_rattache"),
     path("patients/nouveau/", views.creer_patient, name="creer_patient"),
     path("patients/<int:pk>/", views.patient, name="patient"),
+    path("patients/<int:pk>/deces/", views.deces, name="deces"),
     path("patients/<int:pk>/exporter/", views.exporter_patient, name="exporter_patient"),
     path("patients/<int:pk>/contacts/lier/", views.lier_contact, name="lier_contact"),
     path("patients/<int:pk>/contacts/creer/", views.creer_contact_lie, name="creer_contact_lie"),

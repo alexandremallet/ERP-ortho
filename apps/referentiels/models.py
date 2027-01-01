@@ -174,6 +174,12 @@ class TypeContact(models.TextChoices):
     SECRETARIAT = "secretariat", "Secrétariat"
     DIETETICIENNE = "dieteticienne", "Diététicienne"
     NOTAIRE = "notaire", "Notaire"
+    # Refonte du 01/01/2027 (D141) : fonctions dans un établissement, choisies dans la liste
+    # « Type » ; elles remplacent le champ libre « Fonction sur place ».
+    DIRECTEUR = "directeur", "Directeur / directrice"
+    DIRECTEUR_ADJOINT = "directeur_adjoint", "Directeur adjoint / directrice adjointe"
+    MEDECIN_COORD = "medecin_coord", "Médecin coordonnateur"
+    HOTESSE_REPAS = "hotesse_repas", "Hôtesse repas (CHU)"
     AUTRE = "autre", "Autre"
 
 

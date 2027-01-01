@@ -30,6 +30,7 @@ JOUR = date(2026, 3, 12)
 URL_ANTERIEURES = {
     "visites", "nouvelle_visite", "visite", "ajouter_acte", "patients_visite", "acte",
     "champ_acte", "nouvelle_note", "note", "tarifs", "grille", "valider_grille",
+    "demarrer",  # refonte D141 : vérifiée dans test_ecrans.py
 }
 
 

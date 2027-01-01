@@ -21,6 +21,7 @@
   <script src="{% static 'vendor/htmx.min.js' %}" defer></script>
   <script src="{% static 'js/socle.js' %}" defer></script>
   <script src="{% static 'js/referentiels.js' %}" defer></script>
+  <script src="{% static 'js/onglets.js' %}" defer></script>
   <script src="{% static 'js/assistant.js' %}" defer></script>
   <script src="{% static 'js/dictee.js' %}" defer></script>
   <script src="{% static 'js/ajout_rapide.js' %}" defer></script>
@@ -29,46 +30,55 @@
 <body hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}' data-dictee="{{ mode_dictee }}"
       {% block attributs_body %}{% if user.is_authenticated and verrouillage_minutes %}data-verrouillage-minutes="{{ verrouillage_minutes }}" data-url-activite="{% url 'socle:activite' %}"{% endif %}{% endblock %}>
 {% block page %}
+  {% comment %}Refonte du 01/01/2027 (D141) : une seule barre, courte. L'entrée est la
+     hiérarchie Établissements › Patient › Acte ; le reste est rangé par thème dans « Plus ».
+     L'ancien volet « Dossiers » (arborescence) a disparu : la liste des établissements et
+     le fil d'Ariane de chaque écran le remplacent.{% endcomment %}
   <header class="barre">
-    <button type="button" class="bouton bouton-arbre" id="bouton-arbre"
-            aria-controls="arbre" aria-expanded="true">☰ <span>Dossiers</span></button>
     <nav class="navigation" aria-label="Navigation principale">
+      {% url 'referentiels:etablissements' as u_etablissements %}
       {% url 'socle:accueil' as u_accueil %}{% url 'socle:taches' as u_taches %}
       {% url 'socle:parametres' as u_parametres %}{% url 'socle:journal' as u_journal %}
       {% url 'actes:visites' as u_visites %}{% url 'bilans:liste' as u_bilans %}
       {% url 'ordonnances:liste' as u_ordonnances %}{% url 'facturation:tableau' as u_facturation %}
       {% url 'relances:revue' as u_revue %}{% url 'soins2000:liste' as u_soins2000 %}
       {% url 'referentiels:contacts' as u_contacts %}{% url 'referentiels:medecins_a_appeler' as u_medecins %}
-      <a href="{{ u_accueil }}" {% if request.path == u_accueil %}aria-current="page"{% endif %}>Accueil</a>
-      <a href="{{ u_taches }}" {% if request.path == u_taches %}aria-current="page"{% endif %}>Tâches</a>
+      {% url 'actes:journee' as u_journee %}
+      <a href="{{ u_etablissements }}" {% if request.path == u_etablissements or dossier_lieu or dossier_patient %}aria-current="page"{% endif %}>Établissements</a>
+      <a href="{{ u_journee }}" {% if u_journee in request.path %}aria-current="page"{% endif %}>Ma journée</a>
+      <a href="{{ u_taches }}" {% if request.path == u_taches %}aria-current="page"{% endif %}>À faire</a>
       {% load assistant %}{% pastille_assistant %}
-      {% url 'actes:journee' as u_journee %}<a href="{{ u_journee }}" {% if u_journee in request.path %}aria-current="page"{% endif %}>Ma journée</a>
-      <a href="{{ u_visites }}" {% if u_visites in request.path and u_journee not in request.path %}aria-current="page"{% endif %}>Visites</a>
-      {% if u_bilans %}<a href="{{ u_bilans }}" {% if u_bilans in request.path %}aria-current="page"{% endif %}>Bilans</a>{% endif %}
-      <a href="{{ u_ordonnances }}" {% if u_ordonnances in request.path %}aria-current="page"{% endif %}>Ordonnances</a>
       <a href="{{ u_facturation }}" {% if u_facturation in request.path %}aria-current="page"{% endif %}>Facturation</a>
-      {% if u_revue %}<a href="{{ u_revue }}" {% if u_revue in request.path %}aria-current="page"{% endif %}>Revue</a>{% endif %}
-      <a href="{{ u_soins2000 }}" {% if u_soins2000 in request.path %}aria-current="page"{% endif %}>Soins 2000</a>
+      <a href="{{ u_accueil }}" {% if request.path == u_accueil %}aria-current="page"{% endif %}>Tableau de bord</a>
       <details class="menu-plus">
         <summary>Plus</summary>
         <div class="menu-plus-liens">
+          <span class="menu-titre">Suivi</span>
+          <a href="{{ u_visites }}" {% if u_visites in request.path and u_journee not in request.path %}aria-current="page"{% endif %}>Visites et demandes</a>
+          {% if u_bilans %}<a href="{{ u_bilans }}" {% if u_bilans in request.path %}aria-current="page"{% endif %}>Bilans</a>{% endif %}
+          <a href="{{ u_ordonnances }}" {% if u_ordonnances in request.path %}aria-current="page"{% endif %}>Ordonnances</a>
           <a href="{{ u_contacts }}" {% if request.path == u_contacts %}aria-current="page"{% endif %}>Contacts</a>
           <a href="{{ u_medecins }}" {% if request.path == u_medecins %}aria-current="page"{% endif %}>Médecins à appeler</a>
+          <span class="menu-titre">Paiements</span>
+          {% if u_revue %}<a href="{{ u_revue }}" {% if u_revue in request.path %}aria-current="page"{% endif %}>Revue de la semaine</a>{% endif %}
+          {% url 'paiements:creances' as u_creances %}
+          {% if u_creances %}<a href="{{ u_creances }}" {% if u_creances in request.path %}aria-current="page"{% endif %}>Créances et encaissements</a>{% endif %}
+          <a href="{{ u_soins2000 }}" {% if u_soins2000 in request.path %}aria-current="page"{% endif %}>Soins 2000</a>
+          <span class="menu-titre">Courriers et e-mails</span>
+          {% url 'documents:envois' as u_envois %}{% url 'documents:messagerie' as u_messagerie %}
+          {% if u_envois %}<a href="{{ u_envois }}" {% if request.path == u_envois %}aria-current="page"{% endif %}>Envois (e-mails et courriers)</a>{% endif %}
+          {% url 'documents:messages' as u_messages %}{% if u_messages %}<a href="{{ u_messages }}" {% if u_messages in request.path %}aria-current="page"{% endif %}>Messages (textes des e-mails et courriers)</a>{% endif %}
+          {% if u_messagerie %}<a href="{{ u_messagerie }}" {% if u_messagerie in request.path %}aria-current="page"{% endif %}>Messagerie (réglage des e-mails)</a>{% endif %}
+          {% url 'assistant:ecran' as u_assistant %}
+          {% if u_assistant %}<a href="{{ u_assistant }}" {% if request.path == u_assistant %}aria-current="page"{% endif %}>Assistant</a>{% endif %}
+          <span class="menu-titre">Réglages</span>
           <a href="{{ u_parametres }}" {% if request.path == u_parametres %}aria-current="page"{% endif %}>Paramètres</a>
           {% include "socle/_liens_plus.html" %}
+          {% url 'sauvegarde:ecran' as u_sauvegarde %}
+          {% if u_sauvegarde %}<a href="{{ u_sauvegarde }}" {% if request.path == u_sauvegarde %}aria-current="page"{% endif %}>Sauvegarde</a>{% endif %}
           <a href="{{ u_journal }}" {% if request.path == u_journal %}aria-current="page"{% endif %}>Journal</a>
           {% if user.is_superuser %}{% url 'socle:comptes' as u_comptes %}<a href="{{ u_comptes }}" {% if request.path == u_comptes %}aria-current="page"{% endif %}>Comptes</a>{% endif %}
           {% url 'socle:mot_de_passe' as u_mdp %}<a href="{{ u_mdp }}" {% if request.path == u_mdp %}aria-current="page"{% endif %}>Mon mot de passe</a>
-          {% url 'paiements:creances' as u_creances %}
-          {% if u_creances %}<a href="{{ u_creances }}" {% if u_creances in request.path %}aria-current="page"{% endif %}>Créances et encaissements</a>{% endif %}
-          {% url 'sauvegarde:ecran' as u_sauvegarde %}
-          {% if u_sauvegarde %}<a href="{{ u_sauvegarde }}" {% if request.path == u_sauvegarde %}aria-current="page"{% endif %}>Sauvegarde</a>{% endif %}
-          {% url 'documents:envois' as u_envois %}{% url 'documents:messagerie' as u_messagerie %}
-          {% if u_envois %}<a href="{{ u_envois }}" {% if request.path == u_envois %}aria-current="page"{% endif %}>Envois (e-mails et courriers)</a>{% endif %}
-          {% if u_messagerie %}<a href="{{ u_messagerie }}" {% if u_messagerie in request.path %}aria-current="page"{% endif %}>Messagerie (réglage des e-mails)</a>{% endif %}
-          {% url 'documents:messages' as u_messages %}{% if u_messages %}<a href="{{ u_messages }}" {% if u_messages in request.path %}aria-current="page"{% endif %}>Messages (textes des e-mails et courriers)</a>{% endif %}
-          {% url 'assistant:ecran' as u_assistant %}
-          {% if u_assistant %}<a href="{{ u_assistant }}" {% if request.path == u_assistant %}aria-current="page"{% endif %}>Assistant</a>{% endif %}
         </div>
       </details>
     </nav>
@@ -79,10 +89,7 @@
       <button type="submit" class="bouton">Verrouiller</button>
     </form>
   </header>
-  <div class="maitre-detail" id="maitre-detail">
-    <aside class="arbre" id="arbre" aria-label="Établissements et patients">
-      {% block arbre %}{% load dossiers %}{% arbre_dossiers %}{% endblock %}
-    </aside>
+  <div class="maitre-detail sans-arbre" id="maitre-detail">
     <main class="detail" id="detail">
       {% include "socle/_recherche.html" %}
       {% include "socle/_mise_a_jour_bandeau.html" %}

@@ -42,9 +42,13 @@ CHAMPS_PARAMETRES = (
 )
 
 
-def _suivant(request, defaut="socle:accueil"):
+def _suivant(request, defaut=None):
+    """Après la connexion ou le déverrouillage : la page demandée, sinon l'entrée du logiciel
+    (refonte D141 : la liste des établissements, ``settings.LOGIN_REDIRECT_URL``)."""
+    from django.conf import settings
+
     cible = url_sure(request, request.POST.get("next") or request.GET.get("next"))
-    return cible or redirect(defaut).url
+    return cible or redirect(defaut or settings.LOGIN_REDIRECT_URL).url
 
 
 # --- Comptes et session --------------------------------------------------------------

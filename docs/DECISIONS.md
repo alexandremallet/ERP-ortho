@@ -298,3 +298,28 @@ Renvoyé à l'utilisateur, reformulé avec un exemple : 38.2 (ordonnance scanné
 | N° | Décision | Où |
 | --- | --- | --- |
 | D140 | Le logiciel installé se met à jour « simplement et automatiquement le plus possible ». Un changement sur `main` est testé sous Windows par GitHub puis publié ; le logiciel télécharge la version, contrôle son empreinte et l'installe à l'ouverture ou par le bouton du bandeau. Jamais pendant une saisie, jamais deux essais d'office de la même version, jamais de retour en arrière. Le logiciel lit GitHub et n'y envoie aucune donnée. | `apps/socle/mise_a_jour.py`, `.github/workflows/publier.yml` |
+
+## 01/01/2027 — refonte de l'interface (branche `refonte-interface`)
+
+Demande de l'utilisateur : « il faut tout recoder l'interface, elle est trop confuse et mal
+organisée » ; « l'utilisatrice veut toujours une hiérarchie établissement / patient / acte » ;
+deux pages de notes manuscrites de l'utilisatrice.
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D141 | L'interface suit la hiérarchie Établissement › Patient › Acte. Entrée : la liste des établissements (`/dossiers/`), aussi après la connexion. Fil d'Ariane sur les fiches, l'acte et le compte rendu. Le volet « Dossiers » (arborescence) n'est plus affiché ; la barre de gauche passe de onze entrées à cinq, le reste est rangé par thème dans « Plus ». | `templates/base.html`, `templates/socle/_fil.html`, `apps/referentiels/views.py` |
+| D142 | Fiches en onglets : établissement (Patients, Contacts, Fiche et facturation), patient (Actes, Fiche, Contacts). Un patient se crée depuis son établissement. | `templates/referentiels/lieu.html`, `patient.html`, `static/js/onglets.js` |
+| D143 | « Démarrer l'acte » depuis la fiche du patient : une page (carte Vitale, type de consultation, prescripteur, ALD, ordonnance, déplacement), puis « OK » crée l'acte par `enregistrer_acte` et ouvre la trame du compte rendu. « Finaliser » s'appelle « Terminer » ; le PDF se télécharge depuis le bloc d'envoi. | `apps/actes/demarrer.py`, `templates/bilans/` |
+| D144 | Contacts d'un établissement : type et e-mail modifiables sur place ; l'e-mail se saisit en rattachant un contact existant ; « Fonction sur place » n'est plus demandée (la colonne reste en base, les valeurs existantes s'affichent). Types ajoutés : directeur, directeur adjoint, médecin coordonnateur, hôtesse repas (CHU). | `apps/referentiels/models.py`, migration `0005` |
+| D145 | Fiche du patient : médecin traitant limité aux médecins rattachés à son établissement (tous les médecins pour un patient à domicile) ; ALD non proposée quand l'établissement paie lui-même ; « date de l'ALD » et « mesure de protection » retirées de l'écran (colonnes et valeurs gardées) ; décès par Oui / Non. | `apps/referentiels/forms.py`, `views.py` |
+
+### Décisions provisoires de la refonte
+
+- Décès « Oui » : la date du jour est notée et reste corrigeable, parce que le courrier au
+  notaire cite la date du décès (`OBJET_DECLARATION`).
+- « Mesure de protection » retirée de l'écran : une mesure déjà saisie continue d'orienter
+  factures et relances vers le représentant légal, mais on ne peut plus en saisir de nouvelle.
+- Le type « médecin coordonnateur » n'entre pas dans les listes de médecins (prescripteur,
+  médecin traitant), réservées au type « médecin ».
+- Les écrans Ma journée, Visites, Demandes, Facturation, Revue, Ordonnances et Soins 2000 ne
+  sont pas réécrits : seuls leur accès et la barre ont changé.

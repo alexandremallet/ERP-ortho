@@ -112,7 +112,7 @@
 
 /* Mesures (communes aux deux thèmes) */
 :root {
-  --rail: 92px;
+  --rail: 118px;
   --barre-basse: 70px;
   --cible: 48px;
   --rayon: 12px;
@@ -780,3 +780,84 @@ body .cadre-apercu, body .cadre-lettre, body .apercu-document iframe { backgroun
   body > .barre, .arbre, .terme-bouton, .bulle { display: none; }
   .detail { height: auto; overflow: visible; padding: 0; }
 }
+
+/* ============================================================================
+   Refonte du 01/01/2027 (D141) : Établissement › Patient › Acte
+   Une seule barre à gauche, pas de volet « Dossiers » ; fil d'Ariane, onglets de fiche,
+   listes d'établissements, de patients et d'actes.
+   ========================================================================== */
+
+body > .maitre-detail.sans-arbre { grid-template-columns: minmax(0, 1fr); }
+.maitre-detail.sans-arbre > .detail { max-width: 1240px; width: 100%; margin: 0 auto; }
+
+.barre .navigation > a[href^="/dossiers"] { --icone: url("../icones/dossiers.svg"); }
+.barre .menu-plus-liens { max-height: calc(100dvh - 28px); overflow-y: auto; min-width: 340px; }
+.barre .menu-plus-liens .menu-titre {
+  display: block; padding: 12px 14px 4px; color: var(--texte-doux);
+  font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.barre .menu-plus-liens .menu-titre:first-child { padding-top: 4px; }
+
+.fil { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 0.95rem; }
+.fil a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 10px; border-radius: 10px;
+  background: var(--surface); border: 1px solid var(--bord); color: var(--texte); text-decoration: none; font-weight: 550; }
+.fil a:active { background: var(--surface-3); }
+.fil [aria-current="page"] { padding: 0 4px; color: var(--texte-doux); font-weight: 600; }
+.fil-sep { color: var(--texte-doux); }
+
+.entete-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
+.bouton-demarrer { min-height: 60px; padding: 0 28px; font-size: 1.1rem; font-weight: 700; }
+
+.onglets-fiche { gap: 6px; margin: 6px 0 var(--espace); padding-bottom: 10px; border-bottom: 1px solid var(--bord); }
+.onglets-fiche .onglet { gap: 8px; font-weight: 600; }
+.onglet .compte { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px;
+  padding: 0 7px; border-radius: 12px; background: var(--surface-3); color: var(--texte); font-size: 0.8rem; font-weight: 700; }
+.onglet[aria-current="page"] .compte { background: var(--surface); color: var(--texte); }
+.panneau[hidden] { display: none; }
+
+.filtre-etablissements { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin: 0 0 var(--espace); }
+.filtre-etablissements input[type="search"] { flex: 1 1 320px; max-width: 520px; }
+.cartes-etablissements { list-style: none; margin: 0 0 var(--espace); padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.carte-etablissement { background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); overflow: hidden; }
+.carte-etablissement .carte-lien { display: flex; flex-direction: column; gap: 8px; min-height: 96px; padding: 16px 18px;
+  color: var(--texte); text-decoration: none; }
+.carte-etablissement .carte-lien:active { background: var(--surface-3); }
+.carte-nom { font-size: 1.12rem; font-weight: 700; line-height: 1.25; }
+.carte-meta { display: flex; align-items: center; gap: 10px; color: var(--texte-doux); font-size: 0.92rem; }
+.pastille-type { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 12px;
+  background: var(--accent-pale); color: var(--accent-fonce); font-size: 0.78rem; font-weight: 700; }
+.carte-archivee { opacity: 0.65; }
+.carte-patients { list-style: none; margin: 0; padding: 4px 10px 10px; border-top: 1px solid var(--bord); }
+.carte-patients a { display: flex; align-items: center; min-height: var(--cible); padding: 0 8px; border-radius: 10px;
+  color: var(--texte); text-decoration: none; }
+.titre-groupe { margin: calc(var(--espace) * 1.5) 0 10px; font-size: 1.05rem; }
+.liste-domiciles { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.liste-domiciles li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: var(--cible); padding: 4px 14px;
+  background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon); }
+.domicile-patient { font-weight: 650; color: var(--texte); text-decoration: none; }
+.domicile-lieu { color: var(--texte-doux); font-size: 0.92rem; }
+
+.liste-patients, .liste-actes { list-style: none; margin: 0 0 var(--espace); padding: 0; display: grid; gap: 6px; }
+.ligne-patient, .ligne-acte { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 8px 6px 14px;
+  background: var(--surface-2, var(--surface)); border: 1px solid var(--bord); border-radius: var(--rayon); }
+.ligne-principale { flex: 1 1 260px; display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  min-height: var(--cible); color: var(--texte); text-decoration: none; }
+.ligne-nom { font-weight: 650; }
+.ligne-meta { color: var(--texte-doux); font-size: 0.9rem; }
+.ligne-archivee { opacity: 0.65; }
+.ajout-patient { margin-top: var(--espace); padding-top: var(--espace); border-top: 1px solid var(--bord); }
+.ajout-patient h3 { margin: 0 0 8px; }
+.champs-en-ligne { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 14px; }
+.lien-contact-etablissement { align-items: flex-start; }
+.lien-contact-etablissement .lien-champ { flex: 1 1 220px; min-width: 200px; }
+.lien-contact-etablissement .lien-champ .champ { margin: 0; }
+
+.segments-oui-non { display: inline-flex; gap: 6px; }
+.segments-oui-non .bouton { min-width: 84px; }
+.segments-oui-non .bouton[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-texte); }
+.actions-secondaires { margin-top: var(--espace); }
+.demarrer-acte .actions-demarrer { margin-top: var(--espace); }
+.ajout-patient { display: block; }
+.ajout-patient .champ { margin: 0 0 10px; }
+.barre .navigation > a { white-space: normal; }

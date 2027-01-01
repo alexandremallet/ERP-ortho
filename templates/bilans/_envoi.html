@@ -8,6 +8,8 @@
 <section class="groupe-champs envoi-crbo" id="envoi" aria-labelledby="titre-envoi">
   <h2 id="titre-envoi">Envoyer le compte rendu</h2>
   <p class="aide">{{ e.aide }} Apicrypt {% terme "apicrypt" %} et MSSanté {% terme "mssante" %} : messageries sécurisées des médecins.</p>
+  {% if e.bilan.document_id %}<p class="actions-ligne"><a class="bouton bouton-principal" href="{% url 'bilans:pdf' e.bilan.pk %}" download="compte-rendu-{{ e.bilan.acte.date|date:'Y-m-d' }}.pdf">Télécharger le compte rendu (PDF)</a>
+    <a class="bouton" href="{% url 'bilans:pdf' e.bilan.pk %}" target="_blank" rel="noopener">Ouvrir le PDF</a></p>{% endif %}
   {% if e.message %}<p class="envoi-message" role="status">{{ e.message }}</p>{% endif %}
   {% if e.erreur %}<p class="rappel rappel-alerte" role="alert">{{ e.erreur }}</p>{% endif %}
 

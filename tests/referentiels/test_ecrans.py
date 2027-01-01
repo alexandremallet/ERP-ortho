@@ -200,7 +200,9 @@ def test_arbre_lieux_et_patients_actifs(connecte, lieu, patient):
     archive.archiver()
     lieu_archive = Lieu.objects.create(nom_affichage="Lieu fermé fictif")
     lieu_archive.archiver()
-    page = _page(connecte, "/")  # l'arbre figure sur toutes les pages
+    # Refonte D141 : la liste des établissements remplace le volet « Dossiers ».
+    assert 'id="arbre"' not in _page(connecte, "/")
+    page = _page(connecte, reverse("referentiels:etablissements") + "?q=testard")
     assert "Résidence Les Tilleuls (fictive)" in page
     assert "TESTARD Hélène" in page
     assert "ARCHIVÉ Fictif" not in page and "Lieu fermé fictif" not in page
@@ -229,9 +231,10 @@ def test_arbre_ouvre_le_lieu_du_patient_courant_et_son_historique(connecte, lieu
         page = _page(connecte, reverse("referentiels:patient", args=[patient.pk]))
     finally:
         FOURNISSEURS_HISTORIQUE.remove(fournisseur)
-    assert f'data-lieu="{lieu.pk}" open' in page
+    # Refonte D141 : fil d'Ariane Établissements › lieu › patient ; plus d'arbre.
+    assert f'<a href="{reverse("referentiels:lieu", args=[lieu.pk])}">{lieu}</a>' in page
     assert 'aria-current="page">TESTARD Hélène' in page
-    assert page.count("Bilan fictif") == 2  # arbre et section Historique de la fiche
+    assert page.count("Bilan fictif") == 1  # section Historique de la fiche
 
 
 def test_arbre_requetes_bornees(connecte, django_assert_num_queries, django_assert_max_num_queries):
@@ -436,16 +439,28 @@ def test_bandeau_deces(connecte, patient):
 
 def test_rattacher_un_contact_a_un_lieu(connecte, lieu):
     idec = _contact("Idec", "Fictive", type=TypeContact.IDEC)
+    # Refonte D141 : l'e-mail se saisit en rattachant ; plus de « Fonction sur place ».
     connecte.post(reverse("referentiels:rattacher_contact", args=[lieu.pk]),
-                  {"contact": idec.pk, "fonction": "IDEC"})
-    lien = ContactLieu.objects.get(lieu=lieu, contact=idec)
+                  {"contact": idec.pk, "email": "idec.fictive@exemple.invalid"})
+    assert ContactLieu.objects.filter(lieu=lieu, contact=idec).exists()
+    idec.refresh_from_db()
+    assert idec.email == "idec.fictive@exemple.invalid"
     connecte.post(reverse("referentiels:creer_contact_rattache", args=[lieu.pk]),
-                  {"nom": "Secretariat", "prenom": "", "type": TypeContact.SECRETARIAT, "fonction": ""})
+                  {"nom": "Secretariat", "prenom": "", "type": TypeContact.DIRECTEUR,
+                   "telephone": "01 00 00 00 12", "email": "direction@exemple.invalid"})
     assert lieu.contacts.count() == 2
-    reponse = connecte.post(_url_edition(lien, "fonction"), {"fonction": "IDEC de nuit"}, **HX)
+    directeur = Contact.objects.get(nom="Secretariat")
+    assert directeur.type == TypeContact.DIRECTEUR and directeur.telephone_fixe
+    reponse = connecte.post(_url_edition(idec, "email"), {"email": "nuit@exemple.invalid"}, **HX)
     assert reponse.status_code == 200
-    page = _page(connecte, reverse("referentiels:lieu", args=[lieu.pk]))
-    assert 'value="IDEC de nuit"' in page and "SECRETARIAT" in page
+    page = _page(connecte, reverse("referentiels:lieu", args=[lieu.pk]) + "?onglet=contacts")
+    assert 'value="nuit@exemple.invalid"' in page and "SECRETARIAT" in page
+    assert "Fonction sur place" not in page and "Médecin coordonnateur" in page
+    # E-mail invalide : rien n'est rattaché.
+    autre = _contact("Autre", "Fictif")
+    connecte.post(reverse("referentiels:rattacher_contact", args=[lieu.pk]),
+                  {"contact": autre.pk, "email": "pas-une-adresse"})
+    assert not ContactLieu.objects.filter(contact=autre).exists()
 
 
 # --- Liste des contacts ---------------------------------------------------------------------

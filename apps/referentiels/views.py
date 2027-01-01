@@ -30,11 +30,12 @@ from apps.socle.models import Tache
 from . import annuaire, coordonnees, creation, telephones
 from . import ia as ia_contact
 from .forms import (CreationContactForm, CreationContactLieForm, CreationContactRattacheForm,
-                    CreationLieuForm, CreationNotaireForm, CreationPatientForm, EntiteForm,
-                    LienPatientForm, RattachementForm, champs_a_reposter, entite_postee,
-                    entites_a_choisir, formulaire_creation_assiste, question_entite)
+                    CreationLieuForm, CreationNotaireForm, CreationPatientForm,
+                    CreationPatientIciForm, EntiteForm, LienPatientForm, RattachementForm,
+                    champs_a_reposter, entite_postee, entites_a_choisir,
+                    formulaire_creation_assiste, medecins_du_lieu, question_entite)
 from .models import (ALD, Canal, Contact, ContactPatient, EntiteFacturation, Lieu,
-                     NumeroTelephone, Patient, RoleContact, SorteNumero, TypeContact)
+                     NumeroTelephone, Patient, RoleContact, SorteNumero, TypeContact, TypeLieu)
 from .normalisation import cle
 
 logger = logging.getLogger("ortho.referentiels")
@@ -233,7 +234,9 @@ def _formulaire(objet, champ: str, data=None):
             f.queryset = _actif_ou(EntiteFacturation.objects.filter(lieu_id=objet.lieu_de_vie_id),
                                    objet.entite_facturation_id)
             f.empty_label = "Aucune (lieu sans entité distincte)"
-        elif champ in ("medecin_traitant", "prescripteur_habituel"):
+        elif champ == "medecin_traitant":
+            f.queryset = medecins_du_lieu(objet)
+        elif champ == "prescripteur_habituel":
             f.queryset = _actif_ou(f.queryset, getattr(objet, f"{champ}_id"))
     return form
 
@@ -497,6 +500,30 @@ def arbre(request):
     contexte = contexte_arbre(request.GET.get("q", "").strip()[:100],
                               request.GET.get("archives") == "1", lieu, patient)
     return render(request, "referentiels/_arbre_liste.html", contexte)
+
+
+# =====================================================================================
+# Établissements : entrée de la hiérarchie Établissement › Patient › Acte (refonte D141)
+# =====================================================================================
+
+def _contexte_etablissements(q: str, archives: bool) -> dict:
+    noeuds = donnees_arbre(q, archives)
+    return {
+        "q": q, "archives": archives,
+        "etablissements": [n for n in noeuds if n["lieu"].type != TypeLieu.DOMICILE],
+        "domiciles": [n for n in noeuds if n["lieu"].type == TypeLieu.DOMICILE],
+        "recherche_en_cours": bool(_jetons(q)),
+    }
+
+
+@require_GET
+def etablissements(request):
+    """Liste des établissements (et des domiciles), avec recherche d'un lieu ou d'un patient."""
+    contexte = _contexte_etablissements(request.GET.get("q", "").strip()[:100],
+                                        request.GET.get("archives") == "1")
+    if request.headers.get("HX-Request"):
+        return render(request, "referentiels/_etablissements_liste.html", contexte)
+    return render(request, "referentiels/etablissements.html", contexte)
 
 
 # =====================================================================================
@@ -833,13 +860,24 @@ def _refuser_si_archive(request, *objets) -> bool:
 # Fiche lieu
 # =====================================================================================
 
+def _patients_du_lieu(lieu: Lieu) -> list[Patient]:
+    """Patients du lieu, avec la date de leur dernier acte et leur nombre d'actes."""
+    from django.db.models import Count, Max
+
+    return list(lieu.patients.annotate(dernier_acte=Max("actes__date"), nb_actes=Count("actes"))
+                .order_by("archive_le", "nom", "prenom"))
+
+
 def _contexte_lieu(lieu: Lieu, **extra) -> dict:
     return {
         "lieu": lieu,
+        "onglet": extra.pop("onglet", "patients"),
+        "form_patient": extra.pop("form_patient", None) or CreationPatientIciForm(
+            initial={"lieu_de_vie": lieu.pk}, auto_id="nouveau-patient-%s"),
         "entites": lieu.entites.select_related("lieu").order_by("archive_le", "nom"),
         "rattachements": (lieu.rattachements.select_related("contact", "lieu")
                           .order_by("contact__nom", "contact__prenom")),
-        "patients": lieu.patients.order_by("archive_le", "nom", "prenom"),
+        "patients": _patients_du_lieu(lieu),
         "form_entite": extra.pop("form_entite", None) or EntiteForm(lieu=lieu),
         "form_rattache": extra.pop("form_rattache", None) or CreationContactRattacheForm(
             auto_id="nouveau-contact-%s"),
@@ -849,9 +887,19 @@ def _contexte_lieu(lieu: Lieu, **extra) -> dict:
     }
 
 
+ONGLETS_LIEU = ("patients", "contacts", "fiche")
+ONGLETS_PATIENT = ("actes", "fiche", "contacts")
+
+
+def _onglet(request, permis: tuple[str, ...]) -> str:
+    voulu = request.GET.get("onglet", "")
+    return voulu if voulu in permis else permis[0]
+
+
 def lieu(request, pk: int):
     objet = get_object_or_404(Lieu, pk=pk)
-    return render(request, "referentiels/lieu.html", _contexte_lieu(objet))
+    return render(request, "referentiels/lieu.html",
+                  _contexte_lieu(objet, onglet=_onglet(request, ONGLETS_LIEU)))
 
 
 @require_POST
@@ -862,7 +910,7 @@ def ajouter_entite(request, pk: int):
     form = EntiteForm(request.POST, lieu=objet)
     if not form.is_valid():
         return render(request, "referentiels/lieu.html",
-                      _contexte_lieu(objet, form_entite=form), status=422)
+                      _contexte_lieu(objet, form_entite=form, onglet="fiche"), status=422)
     with transaction.atomic():
         entite = form.save(commit=False)
         entite.lieu = objet
@@ -885,10 +933,20 @@ def rattacher_contact(request, pk: int):
     objet = get_object_or_404(Lieu, pk=pk)
     form = RattachementForm(request.POST)
     if not _refuser_si_archive(request, objet) and form.is_valid():
-        _rattacher(request, objet, form.cleaned_data["contact"], form.cleaned_data["fonction"])
+        contact = form.cleaned_data["contact"]
+        _rattacher(request, objet, contact, form.cleaned_data["fonction"])
+        email = form.cleaned_data["email"]
+        if email and email != contact.email:
+            # Refonte D141 : l'e-mail saisi en rattachant va sur la fiche du contact.
+            contact.email = email
+            contact.save(update_fields=["email", "modifie_le"])
+            tracer("modification", contact, utilisateur=request.user, champ="email")
+    elif form.errors.get("email"):
+        messages.error(request, "Cette adresse e-mail n'est pas valide : le contact n'a pas "
+                                "été rattaché.")
     elif form.errors:
         messages.error(request, "Choisissez un contact actif.")
-    return redirect(url_fiche(objet) + "#contacts")
+    return redirect(url_fiche(objet) + "?onglet=contacts#contacts")
 
 
 @require_POST
@@ -899,20 +957,20 @@ def creer_contact_rattache(request, pk: int):
     form = CreationContactRattacheForm(request.POST, auto_id="nouveau-contact-%s")
     resultat = creation.creer_fiche(
         form, request.POST, request.user,
-        apres=lambda contact: _rattacher(request, objet, contact, form.cleaned_data["fonction"]))
+        apres=lambda contact: _rattacher(request, objet, contact, ""))
     if resultat.cree:
-        return redirect(url_fiche(objet) + "#contacts")
+        return redirect(url_fiche(objet) + "?onglet=contacts#contacts")
     if form.is_valid():
         doublons = resultat.doublons
         return render(request, "referentiels/creation.html", {
             "titre": f"Nouveau contact pour {objet}", "form": form, "doublons": doublons,
             "action": reverse("referentiels:creer_contact_rattache", args=[objet.pk]),
             "lier_action": reverse("referentiels:rattacher_contact", args=[objet.pk]),
-            "lier_valeurs": {"fonction": form.cleaned_data["fonction"]},
+            "lier_valeurs": {"fonction": ""},
             "dossier_lieu": objet,
         })
-    return render(request, "referentiels/lieu.html", _contexte_lieu(objet, form_rattache=form),
-                  status=422)
+    return render(request, "referentiels/lieu.html",
+                  _contexte_lieu(objet, form_rattache=form, onglet="contacts"), status=422)
 
 
 # =====================================================================================
@@ -926,11 +984,45 @@ def _bandeaux(patient: Patient) -> dict:
     return {"patient": patient, "representants": representants}
 
 
+def actes_du_patient(patient: Patient) -> list[dict]:
+    """Actes du patient, du plus récent au plus ancien, avec leur compte rendu (refonte
+    D141 : troisième niveau de la hiérarchie Établissement › Patient › Acte)."""
+    from django.apps import apps as registre
+
+    Acte = registre.get_model("actes", "Acte")
+    Bilan = registre.get_model("bilans", "Bilan")
+    actes = list(Acte.objects.filter(patient=patient).select_related("nomenclature",
+                                                                      "visite__lieu")
+                 .order_by("-date", "-pk"))
+    bilans = {b.acte_id: b for b in Bilan.objects.filter(acte__in=actes)}
+    lignes = []
+    for acte in actes:
+        bilan = bilans.get(acte.pk)
+        if bilan is not None:
+            url, suite = reverse("bilans:bilan", args=[bilan.pk]), (
+                "Continuer le compte rendu" if bilan.statut == "brouillon"
+                else "Ouvrir le compte rendu")
+        elif acte.type in ("bilan_initial", "bilan_renouvellement"):
+            url, suite = reverse("bilans:acte", args=[acte.pk]), "Commencer le compte rendu"
+        else:
+            url, suite = reverse("actes:acte", args=[acte.pk]), "Ouvrir l'acte"
+        lignes.append({"acte": acte, "bilan": bilan, "url": url, "suite": suite,
+                       "url_acte": reverse("actes:acte", args=[acte.pk])})
+    return lignes
+
+
 def _contexte_patient(patient: Patient, **extra) -> dict:
     liens = list(patient.liens_contacts.select_related("contact")
                  .order_by("-payeur_par_defaut", "role", "contact__nom", "pk"))
     return {
         **_bandeaux(patient),
+        "onglet": extra.pop("onglet", "actes"),
+        "actes": actes_du_patient(patient),
+        "url_demarrer": reverse("actes:demarrer", args=[patient.pk]),
+        "medecins_de_l_etablissement": (patient.lieu_de_vie_id is not None
+                                        and patient.lieu_de_vie.type != TypeLieu.DOMICILE),
+        "aide_medecin_traitant": (f"Médecins rattachés à {patient.lieu_de_vie}. Le « + » en "
+                                  "ajoute un." if patient.lieu_de_vie_id else ""),
         "liens": [lien for lien in liens if lien.archive_le is None],
         "liens_retires": [lien for lien in liens if lien.archive_le is not None],
         "roles": RoleContact.choices,
@@ -950,7 +1042,38 @@ def _contexte_patient(patient: Patient, **extra) -> dict:
 def patient(request, pk: int):
     objet = get_object_or_404(Patient.objects.select_related(
         "lieu_de_vie", "medecin_traitant", "prescripteur_habituel", "entite_facturation"), pk=pk)
-    return render(request, "referentiels/patient.html", _contexte_patient(objet))
+    return render(request, "referentiels/patient.html",
+                  _contexte_patient(objet, onglet=_onglet(request, ONGLETS_PATIENT)))
+
+
+@require_POST
+def deces(request, pk: int):
+    """Bouton « Décès : oui / non » de la fiche (refonte D141). « Oui » note le décès à la
+    date du jour (corrigeable ensuite : elle est reprise dans le courrier au notaire) ;
+    « Non » l'efface. Même enregistrement que le champ « date de décès » d'avant."""
+    from apps.socle import horloge
+
+    objet = get_object_or_404(Patient, pk=pk)
+    retour = url_fiche(objet) + "?onglet=fiche#situation"
+    if _refuser_si_archive(request, objet):
+        return redirect(retour)
+    voulu = request.POST.get("deces")
+    if voulu not in ("oui", "non") or (voulu == "oui") == objet.est_decede:
+        return redirect(retour)
+    valeur = horloge.aujourdhui().isoformat() if voulu == "oui" else ""
+    form = _formulaire(objet, "date_deces", data={"date_deces": valeur})
+    if not form.is_valid():
+        messages.error(request, "Le décès n'a pas pu être enregistré.")
+        return redirect(retour)
+    with transaction.atomic():
+        form.save()
+        tracer("modification", objet, utilisateur=request.user, champ="date_deces")
+    if voulu == "oui":
+        messages.success(request, "Décès noté à la date d'aujourd'hui. Corrigez la date juste "
+                                  "en dessous si besoin.")
+    else:
+        messages.success(request, "Le décès n'est plus noté.")
+    return redirect(retour)
 
 
 # --- Succession : notaire d'un patient décédé (décision D45) --------------------------------

@@ -202,7 +202,7 @@ def test_un_terme_au_plus_deux_fois_par_ecran(demo, connecte):
     attendus = {"ticket_moderateur", "part_obligatoire", "payeur", "deplacement", "amo", "ifd",
                 "ik", "bilan_renouvellement", "a_domicile", "ald", "ordonnance_conforme",
                 "soins2000", "apicrypt", "adeli", "cotation", "dotation_globale",
-                "entite_facturation", "mesure_protection", "rpps", "circuit", "creance",
+                "entite_facturation", "rpps", "circuit", "creance",
                 "anciennete", "cpam", "trop_percu", "rapprochement", "relance",
                 "mise_en_demeure", "revue_hebdomadaire", "attestation_droits",
                 "carte_vitale"}
