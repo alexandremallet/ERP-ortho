@@ -12,7 +12,7 @@ from datetime import date
 from django.contrib import messages
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.paginator import Paginator
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, models, transaction
 from django.db.models import Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -21,7 +21,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.safestring import mark_safe
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from apps.socle import edition as ed
 from apps.socle.journal import tracer
@@ -542,6 +542,11 @@ def _creation(request, form, *, titre: str, gabarit_aide: str = "", fenetre=None
     if request.method == "POST":
         resultat = creation.creer_fiche(form, request.POST, request.user)
         if resultat.cree:
+            if request.POST.get("suite") == "programmer" and isinstance(resultat.objet, Patient):
+                # « Créer et programmer la visite » : on enchaîne sur le jour de la visite.
+                messages.success(request, "Patient créé. Choisissez maintenant le jour de la "
+                                          "visite.")
+                return redirect("actes:programmer", pk=resultat.objet.pk)
             messages.success(request, "Créé : complétez la fiche, chaque champ s'enregistre seul.")
             return redirect(url_fiche(resultat.objet))
         doublons = resultat.doublons
@@ -549,7 +554,8 @@ def _creation(request, form, *, titre: str, gabarit_aide: str = "", fenetre=None
             contexte_fenetre = fenetre(form, resultat.entites)
     return render(request, "referentiels/creation.html", {
         "titre": titre, "form": form, "doublons": doublons, "aide": gabarit_aide,
-        "fenetre": contexte_fenetre, **(extra or {}),
+        "fenetre": contexte_fenetre, "suite": request.POST.get("suite", ""),
+        "creation_patient": isinstance(form.instance, Patient), **(extra or {}),
     })
 
 
@@ -819,6 +825,13 @@ def _objet_archivable(modele: str, pk: int):
     return get_object_or_404(classe, pk=pk)
 
 
+def _retour_archive(request, objet) -> str:
+    """Après un archivage lancé depuis la liste des patients d'un établissement, on y revient."""
+    if request.POST.get("retour") == "lieu" and isinstance(objet, Patient):
+        return reverse("referentiels:lieu", args=[objet.lieu_de_vie_id])
+    return url_fiche(objet)
+
+
 @require_POST
 def archiver(request, modele: str, pk: int):
     objet = _objet_archivable(modele, pk)
@@ -835,7 +848,7 @@ def archiver(request, modele: str, pk: int):
             objet.archiver()
             tracer("archivage", objet, utilisateur=request.user)
         messages.success(request, "Archivé. L'historique est conservé ; « Désarchiver » le rétablit.")
-    return redirect(url_fiche(objet))
+    return redirect(_retour_archive(request, objet))
 
 
 @require_POST
@@ -846,7 +859,7 @@ def desarchiver(request, modele: str, pk: int):
             objet.desarchiver()
             tracer("desarchivage", objet, utilisateur=request.user)
         messages.success(request, "Désarchivé.")
-    return redirect(url_fiche(objet))
+    return redirect(_retour_archive(request, objet))
 
 
 def _refuser_si_archive(request, *objets) -> bool:
@@ -860,12 +873,101 @@ def _refuser_si_archive(request, *objets) -> bool:
 # Fiche lieu
 # =====================================================================================
 
+# États d'un patient dans la liste de son établissement (demande du 01/01/2027) : ceux qui
+# restent à voir, ceux dont le bilan est en cours, ceux dont le bilan est fait et envoyé.
+GROUPES_PATIENTS = (
+    ("a_voir", "À voir", "Pas encore vus, ou une nouvelle visite est demandée."),
+    ("en_cours", "Bilan à terminer ou à envoyer", ""),
+    ("envoye", "Bilan réalisé et envoyé", ""),
+    ("autres", "Autres patients suivis", "Des actes, mais pas de bilan."),
+    ("archives", "Archivés", ""),
+)
+
+
+def _etat_du_patient(patient: Patient, bilan, demande, nb_actes: int,
+                     acte_sans_compte_rendu: bool) -> tuple[str, str]:
+    """(groupe, précision affichée) ; voir ``GROUPES_PATIENTS``."""
+    if patient.est_archive:
+        return "archives", ""
+    if demande is not None:
+        if demande.visite_id:
+            return "a_voir", f"visite programmée le {demande.visite.date:%d/%m/%Y}"
+        return "a_voir", "visite à programmer"
+    if nb_actes == 0:
+        return "a_voir", "pas de visite programmée"
+    if bilan is None:
+        if acte_sans_compte_rendu:
+            return "en_cours", "compte rendu à commencer"
+        return "autres", ""
+    if bilan.statut == "envoye":
+        return "envoye", f"bilan du {bilan.acte.date:%d/%m/%Y}"
+    if bilan.statut == "finalise":
+        return "en_cours", "compte rendu terminé, à envoyer"
+    return "en_cours", "compte rendu à terminer"
+
+
 def _patients_du_lieu(lieu: Lieu) -> list[Patient]:
-    """Patients du lieu, avec la date de leur dernier acte et leur nombre d'actes."""
+    """Patients du lieu, avec leur dernier acte et leur état (``etat_groupe``,
+    ``etat_detail``, ``url_suite``)."""
+    from django.apps import apps as registre
     from django.db.models import Count, Max
 
-    return list(lieu.patients.annotate(dernier_acte=Max("actes__date"), nb_actes=Count("actes"))
-                .order_by("archive_le", "nom", "prenom"))
+    Acte = registre.get_model("actes", "Acte")
+    Bilan = registre.get_model("bilans", "Bilan")
+    Demande = registre.get_model("actes", "Demande")
+    patients = list(lieu.patients.annotate(dernier_acte=Max("actes__date"),
+                                           nb_actes=Count("actes"))
+                    .order_by("archive_le", "nom", "prenom"))
+    bilans, demandes, sans_compte_rendu = {}, {}, {}
+    for bilan in (Bilan.objects.filter(acte__patient__in=patients).select_related("acte")
+                  .order_by("acte__date", "acte__pk")):
+        bilans[bilan.acte.patient_id] = bilan  # le plus récent l'emporte
+    for demande in (Demande.objects.filter(patient__in=patients,
+                                           statut__in=("a_planifier", "planifiee"))
+                    .select_related("visite").order_by("date", "pk")):
+        demandes[demande.patient_id] = demande
+    for patient_id, acte_id in (Acte.objects.filter(
+            patient__in=patients, bilan__isnull=True,
+            type__in=("bilan_initial", "bilan_renouvellement"))
+            .order_by("date", "pk").values_list("patient_id", "pk")):
+        sans_compte_rendu[patient_id] = acte_id  # le plus récent l'emporte
+    for patient in patients:
+        bilan = bilans.get(patient.pk)
+        patient.etat_groupe, patient.etat_detail = _etat_du_patient(
+            patient, bilan, demandes.get(patient.pk), patient.nb_actes,
+            patient.pk in sans_compte_rendu)
+        patient.url_bilan, patient.libelle_bilan = "", ""
+        if patient.etat_groupe == "en_cours" and bilan is not None:
+            patient.url_bilan = reverse("bilans:bilan", args=[bilan.pk])
+            patient.libelle_bilan = "Ouvrir le compte rendu"
+        elif patient.etat_groupe == "en_cours":
+            patient.url_bilan = reverse("bilans:acte", args=[sans_compte_rendu[patient.pk]])
+            patient.libelle_bilan = "Commencer le compte rendu"
+    return patients
+
+
+def _visites_a_venir(lieu: Lieu) -> list[dict]:
+    """Visites programmées dans ce lieu, à partir d'aujourd'hui, avec leurs patients attendus."""
+    from django.apps import apps as registre
+
+    from apps.socle import horloge
+
+    Demande = registre.get_model("actes", "Demande")
+    visites: dict = {}
+    for demande in (Demande.objects.filter(lieu=lieu, statut="planifiee",
+                                           visite__date__gte=horloge.aujourdhui())
+                    .select_related("visite", "patient").order_by("visite__date", "pk")):
+        ligne = visites.setdefault(demande.visite_id, {"visite": demande.visite, "noms": []})
+        ligne["noms"].append(demande.patient.reference if demande.patient_id
+                             else demande.nom_patient_libre)
+    return list(visites.values())
+
+
+def _groupes_de_patients(patients: list[Patient]) -> list[dict]:
+    return [{"code": code, "titre": titre, "aide": aide,
+             "patients": [p for p in patients if p.etat_groupe == code]}
+            for code, titre, aide in GROUPES_PATIENTS
+            if any(p.etat_groupe == code for p in patients)]
 
 
 def _contexte_lieu(lieu: Lieu, **extra) -> dict:
@@ -877,7 +979,9 @@ def _contexte_lieu(lieu: Lieu, **extra) -> dict:
         "entites": lieu.entites.select_related("lieu").order_by("archive_le", "nom"),
         "rattachements": (lieu.rattachements.select_related("contact", "lieu")
                           .order_by("contact__nom", "contact__prenom")),
-        "patients": _patients_du_lieu(lieu),
+        "patients": (patients := _patients_du_lieu(lieu)),
+        "groupes_patients": _groupes_de_patients(patients),
+        "visites_a_venir": _visites_a_venir(lieu),
         "form_entite": extra.pop("form_entite", None) or EntiteForm(lieu=lieu),
         "form_rattache": extra.pop("form_rattache", None) or CreationContactRattacheForm(
             auto_id="nouveau-contact-%s"),
@@ -1044,6 +1148,86 @@ def patient(request, pk: int):
         "lieu_de_vie", "medecin_traitant", "prescripteur_habituel", "entite_facturation"), pk=pk)
     return render(request, "referentiels/patient.html",
                   _contexte_patient(objet, onglet=_onglet(request, ONGLETS_PATIENT)))
+
+
+# --- Suppression définitive d'un patient (demande du 01/01/2027, décision D146) ---------------
+#
+# La règle du logiciel reste « on archive, on ne supprime jamais ». Seule exception : un
+# patient qui n'a RIEN produit (ni acte, ni facture, ni ordonnance, ni document, ni relance),
+# typiquement créé par erreur ou en double. Dès qu'une pièce existe, elle doit rester :
+# la suppression est refusée et l'archivage proposé.
+
+def obstacles_suppression(patient: Patient) -> list[str]:
+    """Ce qui interdit de supprimer ce patient, en clair (« 2 actes », « 1 facture »)."""
+    from django.apps import apps as registre
+
+    Demande = registre.get_model("actes", "Demande")
+    obstacles = []
+    for relation in Patient._meta.related_objects:
+        modele = relation.related_model
+        if modele is ContactPatient:
+            continue  # ses liens avec ses contacts partent avec lui (les contacts restent)
+        lies = modele._base_manager.filter(**{relation.field.name: patient})
+        if modele is Demande:
+            # Une demande sans acte ni ordonnance n'a rien produit : elle est annulée et
+            # détachée. Les autres retiennent le patient.
+            lies = lies.exclude(acte__isnull=True, ordonnance__isnull=True,
+                                photo_ordonnance__isnull=True)
+        nombre = lies.count()
+        if nombre:
+            nom = modele._meta.verbose_name if nombre == 1 else modele._meta.verbose_name_plural
+            obstacles.append(f"{nombre} {nom}")
+    return sorted(set(obstacles))
+
+
+def supprimer_definitivement(patient: Patient, utilisateur) -> None:
+    """Efface la fiche d'un patient sans aucune pièce. Lève ``ValidationError`` sinon."""
+    from django.apps import apps as registre
+    from django.db.models import ProtectedError
+
+    from apps.actes import demandes as dem
+
+    Demande = registre.get_model("actes", "Demande")
+    with transaction.atomic():
+        if obstacles_suppression(patient):
+            raise ValidationError("Ce patient a des pièces à conserver : il ne se supprime pas.")
+        for demande in Demande.objects.filter(patient=patient):
+            if demande.ouverte:
+                demande = dem.annuler(demande, "Patient supprimé.", utilisateur)
+            demande.patient = None
+            demande.nom_patient_libre = "Patient supprimé"
+            demande.save(update_fields=["patient", "nom_patient_libre", "modifie_le"])
+        ContactPatient.objects.filter(patient=patient).delete()
+        # Journal : ni nom ni prénom, seulement l'établissement.
+        tracer("patient_supprime", patient, utilisateur=utilisateur, lieu=patient.lieu_de_vie_id)
+        try:
+            models.Model.delete(patient)  # contourne « on archive, on ne supprime jamais »
+        except ProtectedError:
+            raise ValidationError("Ce patient a des pièces à conserver : il ne se supprime "
+                                  "pas.") from None
+    logger.info("patient_supprime lieu=%s", patient.lieu_de_vie_id)
+
+
+@require_http_methods(["GET", "POST"])
+def supprimer_patient(request, pk: int):
+    """Page de confirmation (GET), puis suppression définitive (POST)."""
+    objet = get_object_or_404(Patient.objects.select_related("lieu_de_vie"), pk=pk)
+    lieu = objet.lieu_de_vie
+    obstacles = obstacles_suppression(objet)
+    if request.method == "POST" and not obstacles:
+        reference = objet.reference
+        try:
+            supprimer_definitivement(objet, request.user)
+        except ValidationError as erreur:
+            messages.error(request, " ".join(erreur.messages))
+            return redirect("referentiels:supprimer_patient", pk=pk)
+        messages.success(request, f"{reference} : fiche supprimée définitivement.")
+        return redirect("referentiels:lieu", pk=lieu.pk)
+    return render(request, "referentiels/supprimer_patient.html", {
+        "patient": objet, "lieu": lieu, "obstacles": obstacles, "dossier_patient": objet,
+        "nb_liens": objet.liens_contacts.count(),
+        "nb_demandes": objet.demandes_bilan.filter(statut__in=("a_planifier", "planifiee")).count(),
+    }, status=409 if request.method == "POST" else 200)
 
 
 @require_POST

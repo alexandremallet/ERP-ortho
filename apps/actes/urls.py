@@ -6,7 +6,7 @@ from datetime import date
 
 from django.urls import path, register_converter
 
-from . import demarrer, journee, views, vues_assistant
+from . import demarrer, journee, programmer, views, vues_assistant
 
 app_name = "actes"
 
@@ -32,6 +32,7 @@ urlpatterns = [
     path("visites/<int:pk>/actes/ajouter/", views.ajouter_acte, name="ajouter_acte"),
     path("visites/<int:pk>/patients/", views.patients_visite, name="patients_visite"),
     path("patients/<int:pk>/demarrer/", demarrer.demarrer, name="demarrer"),
+    path("patients/<int:pk>/programmer/", programmer.programmer, name="programmer"),
     path("<int:pk>/", views.acte, name="acte"),
     path("<int:pk>/champ/<slug:champ>/", views.champ_acte, name="champ_acte"),
     path("<int:pk>/notes/nouvelle/", views.nouvelle_note, name="nouvelle_note"),

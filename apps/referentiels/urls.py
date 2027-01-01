@@ -30,6 +30,7 @@ urlpatterns = [
     path("patients/nouveau/", views.creer_patient, name="creer_patient"),
     path("patients/<int:pk>/", views.patient, name="patient"),
     path("patients/<int:pk>/deces/", views.deces, name="deces"),
+    path("patients/<int:pk>/supprimer/", views.supprimer_patient, name="supprimer_patient"),
     path("patients/<int:pk>/exporter/", views.exporter_patient, name="exporter_patient"),
     path("patients/<int:pk>/contacts/lier/", views.lier_contact, name="lier_contact"),
     path("patients/<int:pk>/contacts/creer/", views.creer_contact_lie, name="creer_contact_lie"),

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block titre %}Supprimer {{ patient.reference }}{% endblock %}
+{% block contenu %}
+  {% include "socle/_fil.html" with fil_lieu=lieu fil_patient=patient fil_courant="Supprimer" %}
+  <h1>Supprimer définitivement {{ patient.reference }} ?</h1>
+  {% if obstacles %}
+    <section class="groupe-champs" role="alert">
+      <h2>Ce patient ne peut pas être supprimé</h2>
+      <p>Son dossier contient déjà : <strong>{{ obstacles|join:", " }}</strong>. Ces pièces doivent être conservées.</p>
+      <p>Vous pouvez l'<strong>archiver</strong> : il quitte les listes, son historique reste, et « Désarchiver » le rétablit.</p>
+      <div class="actions-ligne">
+        {% if not patient.est_archive %}
+          <form method="post" action="{% url 'referentiels:archiver' 'patient' patient.pk %}">
+            {% csrf_token %}<input type="hidden" name="retour" value="lieu">
+            <button type="submit" class="bouton bouton-principal">Archiver ce patient</button>
+          </form>
+        {% endif %}
+        <a class="bouton" href="{% url 'referentiels:lieu' lieu.pk %}">Retour à l'établissement</a>
+      </div>
+    </section>
+  {% else %}
+    <section class="groupe-champs">
+      <p>Ce patient n'a ni acte, ni facture, ni ordonnance. Seront effacés :</p>
+      <ul>
+        <li>sa fiche ;</li>
+        {% if nb_liens %}<li>ses liens avec {{ nb_liens }} contact{{ nb_liens|pluralize }} (les fiches des contacts restent) ;</li>{% endif %}
+        {% if nb_demandes %}<li>sa place dans {{ nb_demandes }} demande{{ nb_demandes|pluralize }} de visite en attente, qui {{ nb_demandes|pluralize:"est annulée,sont annulées" }}.</li>{% endif %}
+      </ul>
+      <p><strong>Cette suppression ne peut pas être annulée.</strong></p>
+      <form method="post" action="{% url 'referentiels:supprimer_patient' patient.pk %}" class="actions-ligne">
+        {% csrf_token %}
+        <button type="submit" class="bouton bouton-suppression">Supprimer définitivement</button>
+        <a class="bouton bouton-principal" href="{% url 'referentiels:lieu' lieu.pk %}">Annuler</a>
+      </form>
+    </section>
+  {% endif %}
+{% endblock %}

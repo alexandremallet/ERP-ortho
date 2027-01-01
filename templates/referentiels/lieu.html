@@ -21,22 +21,44 @@
   <div class="panneau" data-panneau="patients" {% if onglet != "patients" %}hidden{% endif %}>
   <section class="groupe-champs" id="patients">
     <h2>Patients</h2>
-    {% if patients %}
+    {% if visites_a_venir %}
+      <div class="visites-a-venir">
+        {% for v in visites_a_venir %}
+          <p class="visite-a-venir"><strong>Visite du {{ v.visite.date|date:"l d/m/Y" }}{% if v.visite.demi_journee %} ({{ v.visite.get_demi_journee_display|lower }}){% endif %}</strong> · {{ v.noms|length }} patient{{ v.noms|length|pluralize }} : {{ v.noms|join:", " }}
+            <a class="bouton bouton-leger" href="{% url 'actes:visite' v.visite.pk %}">Ouvrir la visite</a>
+            <a class="bouton bouton-leger" href="{% url 'actes:annonce_visite' v.visite.pk %}">Prévenir l'établissement</a></p>
+        {% endfor %}
+      </div>
+    {% endif %}
+    {% for g in groupes_patients %}
+      <h3 class="titre-etat etat-{{ g.code }}">{{ g.titre }} <span class="compte">{{ g.patients|length }}</span></h3>
+      {% if g.aide %}<p class="aide">{{ g.aide }}</p>{% endif %}
       <ul class="liste-patients">
-        {% for p in patients %}
-          <li class="ligne-patient{% if p.est_archive %} ligne-archivee{% endif %}">
+        {% for p in g.patients %}
+          <li class="ligne-patient etat-{{ g.code }}{% if p.est_archive %} ligne-archivee{% endif %}">
             <a class="ligne-principale" href="{% url 'referentiels:patient' p.pk %}">
               <span class="ligne-nom">{{ p.reference }}</span>
-              <span class="ligne-meta">{% if p.date_naissance %}né(e) le {{ p.date_naissance|date:"d/m/Y" }}{% endif %}{% if p.est_archive %} <span class="pastille">archivé</span>{% endif %}{% if p.est_decede %} <span class="pastille">décédé(e)</span>{% endif %}
-                {% if p.dernier_acte %} · dernier acte le {{ p.dernier_acte|date:"d/m/Y" }}{% else %} · aucun acte{% endif %}</span>
+              <span class="ligne-meta">{% if p.date_naissance %}né(e) le {{ p.date_naissance|date:"d/m/Y" }}{% endif %}{% if p.est_decede %} <span class="pastille">décédé(e)</span>{% endif %}{% if p.etat_detail %}{% if p.date_naissance %} · {% endif %}{{ p.etat_detail }}{% endif %}</span>
             </a>
-            {% if not p.est_archive and not p.est_decede and not lieu.est_archive %}<a class="bouton" href="{% url 'actes:demarrer' p.pk %}">Démarrer l'acte</a>{% endif %}
+            {% if not p.est_archive and not p.est_decede and not lieu.est_archive %}
+              {% if p.url_bilan %}<a class="bouton bouton-principal" href="{{ p.url_bilan }}">{{ p.libelle_bilan }}</a>
+              {% elif g.code == "a_voir" %}<a class="bouton bouton-principal" href="{% url 'actes:demarrer' p.pk %}">Démarrer l'acte</a>
+                <a class="bouton" href="{% url 'actes:programmer' p.pk %}">{% if "programmée" in p.etat_detail %}Voir la visite{% else %}Programmer la visite{% endif %}</a>
+              {% else %}<a class="bouton" href="{% url 'actes:demarrer' p.pk %}">Démarrer l'acte</a>{% endif %}
+            {% endif %}
+            <span class="actions-patient">
+              <form method="post" action="{% if p.est_archive %}{% url 'referentiels:desarchiver' 'patient' p.pk %}{% else %}{% url 'referentiels:archiver' 'patient' p.pk %}{% endif %}">
+                {% csrf_token %}<input type="hidden" name="retour" value="lieu">
+                <button type="submit" class="bouton bouton-leger">{% if p.est_archive %}Désarchiver{% else %}Archiver{% endif %}</button>
+              </form>
+              <a class="bouton bouton-leger bouton-suppression" href="{% url 'referentiels:supprimer_patient' p.pk %}">Supprimer</a>
+            </span>
           </li>
         {% endfor %}
       </ul>
-    {% else %}
+    {% empty %}
       <p class="vide">Aucun patient.</p>
-    {% endif %}
+    {% endfor %}
     {% if not lieu.est_archive %}
       <form method="post" action="{% url 'referentiels:creer_patient' %}" class="ajout-ligne ajout-patient" id="nouveau-patient">
         <h3>Nouveau patient dans cet établissement</h3>
@@ -47,7 +69,10 @@
             <div class="champ"><label class="libelle" for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}</div>
           {% endfor %}
         </div>
-        <button type="submit" class="bouton bouton-principal">Créer le patient</button>
+        <div class="actions-ligne">
+          <button type="submit" name="suite" value="programmer" class="bouton bouton-principal">Créer et programmer la visite</button>
+          <button type="submit" class="bouton">Créer seulement</button>
+        </div>
         {# Ancien lien, gardé : même création, sur un écran à part. #}
         <a class="visuellement-cache" href="{% url 'referentiels:creer_patient' %}?lieu={{ lieu.pk }}">+ Patient ici</a>
       </form>

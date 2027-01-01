@@ -29,9 +29,12 @@
     {% csrf_token %}
     {% include "socle/_formulaire.html" %}
     {% if doublons %}
+      {# La suite demandée (« programmer la visite ») est gardée après l'alerte d'homonyme. #}
+      {% if suite %}<input type="hidden" name="suite" value="{{ suite }}">{% endif %}
       <button type="submit" name="creer_quand_meme" value="1" class="bouton">Créer quand même</button>
     {% else %}
       <button type="submit" class="bouton bouton-principal">Créer</button>
+      {% if creation_patient %}<button type="submit" name="suite" value="programmer" class="bouton">Créer et programmer la visite</button>{% endif %}
     {% endif %}
   </form>
   {% if fenetre %}

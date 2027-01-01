@@ -3,6 +3,12 @@
 Écrites pour l'utilisatrice, en phrases courtes, la plus récente en haut. Le premier chapitre
 s'affiche dans le logiciel (Plus → Mise à jour du logiciel) quand la version est prête.
 
+## 01/01/2027 — patients d'un établissement
+
+- La liste des patients d'un établissement est rangée par état : à voir, bilan à terminer ou à envoyer, bilan réalisé et envoyé, archivés.
+- En créant un patient dans un établissement, le bouton « Créer et programmer la visite » demande tout de suite le jour de la visite. Les visites programmées s'affichent en haut de la liste.
+- Chaque patient de la liste a un bouton « Archiver » et un bouton « Supprimer ». La suppression est définitive ; elle n'est possible que pour un patient sans acte, facture ni ordonnance. Sinon le logiciel propose d'archiver.
+
 ## 01/01/2027 — nouvelle organisation des écrans
 
 - Le logiciel s'ouvre sur la liste des établissements. On choisit un établissement, puis un patient, puis on démarre l'acte. Un fil en haut de l'écran rappelle où l'on est.

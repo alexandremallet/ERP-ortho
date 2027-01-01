@@ -9,7 +9,8 @@
       <p class="sous-titre">Patient{% if patient.date_naissance %} · né(e) le {{ patient.date_naissance|date:"d/m/Y" }}{% endif %} · <a href="{% url 'referentiels:lieu' patient.lieu_de_vie_id %}">{{ patient.lieu_de_vie }}</a></p>
     </div>
     <div class="entete-actions">
-      {% if not patient.est_archive and not patient.est_decede %}<a class="bouton bouton-principal bouton-demarrer" href="{{ url_demarrer }}">Démarrer l'acte</a>{% endif %}
+      {% if not patient.est_archive and not patient.est_decede %}<a class="bouton bouton-principal bouton-demarrer" href="{{ url_demarrer }}">Démarrer l'acte</a>
+        <a class="bouton bouton-demarrer-secondaire" href="{% url 'actes:programmer' patient.pk %}">Programmer une visite</a>{% endif %}
     </div>
   </div>
   {% include "referentiels/_bandeaux_patient.html" %}
@@ -107,6 +108,15 @@
   </div>
 
   {% include "referentiels/_succession.html" %}
+  <section class="groupe-champs" id="gestion">
+    <h2>Gestion du dossier</h2>
+    <p class="aide">Archiver retire le patient des listes en gardant son historique. Supprimer n'est possible que pour un patient sans acte ni facture.</p>
+    <div class="actions-ligne">
+      {% include "referentiels/_bouton_archive.html" with objet=patient modele="patient" %}
+      <a class="bouton" href="{% url 'referentiels:exporter_patient' patient.pk %}">Exporter les données de ce patient</a>
+      <a class="bouton bouton-suppression" href="{% url 'referentiels:supprimer_patient' patient.pk %}">Supprimer définitivement</a>
+    </div>
+  </section>
   </div>
 
   <div class="panneau" data-panneau="contacts" {% if onglet != "contacts" %}hidden{% endif %}>
@@ -172,10 +182,6 @@
     </div>
     {% endif %}
   </section>
-  <p class="actions-ligne actions-secondaires">
-    <a class="bouton" href="{% url 'referentiels:exporter_patient' patient.pk %}">Exporter les données de ce patient</a>
-    {% include "referentiels/_bouton_archive.html" with objet=patient modele="patient" %}
-  </p>
   </div>
   {% include "referentiels/_zone_fenetre.html" %}
   {% include "referentiels/_script_fenetre.html" %}

@@ -323,3 +323,15 @@ deux pages de notes manuscrites de l'utilisatrice.
   médecin traitant), réservées au type « médecin ».
 - Les écrans Ma journée, Visites, Demandes, Facturation, Revue, Ordonnances et Soins 2000 ne
   sont pas réécrits : seuls leur accès et la barre ont changé.
+
+### Suite du 01/01/2027 (demandes de l'utilisateur sur la liste des patients)
+
+| N° | Décision | Où |
+| --- | --- | --- |
+| D146 | Suppression définitive d'un patient, demandée par l'utilisateur, depuis la liste de l'établissement et sa fiche : page de confirmation, puis effacement. Exception à « on archive, on ne supprime jamais », limitée au patient qui n'a produit aucune pièce (acte, facture, créance, ordonnance, document, relance) ; sinon refus et proposition d'archiver. Les liens avec ses contacts partent avec lui ; une demande de visite en attente est annulée et détachée. Le journal garde la suppression, sans nom. | `apps/referentiels/views.py` (`obstacles_suppression`, `supprimer_definitivement`) |
+| D147 | « Créer et programmer la visite » : après la création d'un patient, un écran demande le jour, le moment et le canal de la demande ; il crée la demande de bilan et la rattache à la visite de ce jour (`creer_demande` puis `planifier`). Aussi depuis la liste et la fiche du patient. Retour à l'établissement, où la visite programmée est listée. | `apps/actes/programmer.py` |
+| D148 | Liste des patients d'un établissement rangée par état : à voir (jamais vu, ou demande ouverte), bilan à terminer ou à envoyer, bilan réalisé et envoyé, autres patients suivis, archivés. Archiver et désarchiver depuis la liste. | `apps/referentiels/views.py` (`_patients_du_lieu`) |
+
+Décision provisoire : un patient qui a déjà un acte ou une facture, même de test, ne se
+supprime pas. Pour repartir d'une base vide après les essais, il faudra une remise à zéro
+de la base, pas cette fonction.

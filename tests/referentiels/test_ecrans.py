@@ -350,7 +350,13 @@ def _routes(resolver, prefixe=""):
 def test_aucune_url_de_suppression():
     routes = list(_routes(get_resolver()))
     assert any("archiver" in r for r, _ in routes)
+    # Seule exception, demandée par l'utilisateur le 01/01/2027 (D146) : le patient sans
+    # aucune pièce (voir tests/actes/test_patients_etablissement.py).
+    exceptions = [nom for _, nom in routes if nom == "supprimer_patient"]
+    assert exceptions == ["supprimer_patient"]
     for route, nom in routes:
+        if nom == "supprimer_patient":
+            continue
         for mot in ("suppr", "delete", "effacer"):
             assert mot not in route.lower() and mot not in nom.lower(), route
     # L'administration Django n'expose pas les référentiels (et donc pas leur suppression).

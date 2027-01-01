@@ -861,3 +861,20 @@ body > .maitre-detail.sans-arbre { grid-template-columns: minmax(0, 1fr); }
 .ajout-patient { display: block; }
 .ajout-patient .champ { margin: 0 0 10px; }
 .barre .navigation > a { white-space: normal; }
+
+/* --- États des patients d'un établissement, archivage et suppression (01/01/2027) -------- */
+.titre-etat { display: flex; align-items: center; gap: 10px; margin: calc(var(--espace) * 1.2) 0 6px; font-size: 1rem; }
+.titre-etat:first-of-type { margin-top: 4px; }
+.titre-etat .compte { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px;
+  padding: 0 7px; border-radius: 12px; background: var(--surface-3); font-size: 0.8rem; font-weight: 700; }
+.ligne-patient { border-left-width: 4px; }
+.ligne-patient.etat-a_voir { border-left-color: var(--attention); }
+.ligne-patient.etat-en_cours { border-left-color: var(--accent); }
+.ligne-patient.etat-envoye { border-left-color: var(--ok); }
+.actions-patient { display: inline-flex; gap: 6px; margin-left: auto; }
+.actions-patient form { margin: 0; }
+.bouton-leger { min-height: 40px; padding: 0 12px; font-size: 0.88rem; background: transparent; }
+.bouton-suppression { border-color: var(--erreur); color: var(--erreur); }
+.bouton-demarrer-secondaire { min-height: 60px; padding: 0 20px; }
+.visites-a-venir { margin: 0 0 var(--espace); padding: 10px 14px; border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--attention-pale); }
+.visite-a-venir { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0; }

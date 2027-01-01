@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% load static %}
+{% block titre %}Programmer la visite — {{ patient.reference }}{% endblock %}
+{% block contenu %}
+  <link rel="stylesheet" href="{% static 'css/actes.css' %}">
+  {% include "socle/_fil.html" with fil_lieu=lieu fil_patient=patient fil_courant="Programmer la visite" %}
+  <h1>Programmer la visite — {{ patient.reference }}</h1>
+  <p class="sous-titre">{{ lieu }}. Le logiciel regroupe les patients d'un même jour dans une seule visite.</p>
+  {% if planifiee %}
+    <section class="groupe-champs">
+      <h2>Visite déjà programmée</h2>
+      <p>Ce patient est attendu à la visite du <strong>{{ planifiee.visite.date|date:"d/m/Y" }}</strong>{% if planifiee.visite.demi_journee %} ({{ planifiee.visite.get_demi_journee_display|lower }}){% endif %}.</p>
+      <p class="actions-ligne">
+        <a class="bouton bouton-principal" href="{% url 'actes:visite' planifiee.visite_id %}">Ouvrir la visite</a>
+        <a class="bouton" href="{% url 'actes:demande' planifiee.pk %}">Changer le jour ou annuler</a>
+        <a class="bouton" href="{% url 'referentiels:lieu' lieu.pk %}">Retour à l'établissement</a>
+      </p>
+    </section>
+  {% else %}
+    <form method="post" action="{% url 'actes:programmer' patient.pk %}" class="groupe-champs programmer-visite">
+      {% csrf_token %}
+      {% if en_attente %}<p class="aide">Une demande du {{ en_attente.date|date:"d/m/Y" }} attend déjà un jour pour ce patient : c'est elle qui sera programmée.</p>{% endif %}
+      {% if form.non_field_errors %}<ul class="erreurs" role="alert">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+      {% for c in form %}
+        {% if not en_attente or c.name == "date" or c.name == "demi_journee" %}
+        <div class="champ{% if c.errors %} champ-erreur{% endif %}">
+          {% if c.widget_type == "radioselect" %}
+            <fieldset class="choix segments"><legend class="libelle">{{ c.label }}</legend>
+              <div>{% for r in c %}<label>{{ r.tag }}<span>{{ r.choice_label }}</span></label>{% endfor %}</div>
+            </fieldset>
+          {% else %}
+            <label class="libelle" for="{{ c.id_for_label }}">{{ c.label }}</label>
+            {{ c }}
+          {% endif %}
+          {% if c.errors %}<ul class="erreurs">{% for e in c.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+        </div>
+        {% elif c.name == "canal" %}<input type="hidden" name="canal" value="{{ en_attente.canal }}">
+        {% endif %}
+      {% endfor %}
+      <div class="actions-ligne">
+        <button type="submit" class="bouton bouton-principal bouton-grand">Programmer la visite</button>
+        <a class="bouton bouton-grand" href="{% url 'referentiels:lieu' lieu.pk %}">Plus tard</a>
+      </div>
+    </form>
+  {% endif %}
+{% endblock %}
