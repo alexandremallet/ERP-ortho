@@ -23,7 +23,7 @@ from apps.socle import horloge
 
 from . import demandes as dem
 from . import forms as f
-from .models import CanalDemande, Demande, DemiJournee, StatutDemande
+from .models import CanalDemande, Demande, DemiJournee, Nomenclature, StatutDemande
 
 logger = logging.getLogger("ortho.actes")
 
@@ -49,6 +49,13 @@ def _demandes_ouvertes(patient: Patient) -> tuple[Demande | None, Demande | None
     en_attente = next((d for d in ouvertes if d.statut == StatutDemande.A_PLANIFIER), None)
     planifiee = next((d for d in ouvertes if d.statut == StatutDemande.PLANIFIEE), None)
     return en_attente, planifiee
+
+
+def _acte_envisage(lieu) -> Nomenclature | None:
+    """Acte habituel du lieu. ``nomenclature_habituelle`` rend un identifiant (valeur
+    initiale d'un formulaire) : ici il faut l'acte lui-même."""
+    pk = f.nomenclature_habituelle(lieu)
+    return Nomenclature.objects.filter(pk=pk).first() if pk else None
 
 
 def _rendre(request, patient, form, en_attente, planifiee, status=200):
@@ -80,7 +87,7 @@ def programmer(request, pk: int):
             demande = en_attente or dem.creer_demande(
                 date=horloge.aujourdhui(), canal=d["canal"],
                 motif=dem.parametres().motif_par_defaut, patient=patient,
-                nomenclature_prevue=f.nomenclature_habituelle(lieu), note=d["note"],
+                nomenclature_prevue=_acte_envisage(lieu), note=d["note"],
                 utilisateur=request.user)
             visite = dem.planifier([demande], d["date"], lieu, request.user,
                                    demi_journee=d["demi_journee"] or None)

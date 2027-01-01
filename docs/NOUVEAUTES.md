@@ -3,6 +3,10 @@
 Écrites pour l'utilisatrice, en phrases courtes, la plus récente en haut. Le premier chapitre
 s'affiche dans le logiciel (Plus → Mise à jour du logiciel) quand la version est prête.
 
+## 01/01/2027 — correction
+
+- « Programmer la visite » n'affiche plus « Le logiciel a rencontré un problème ».
+
 ## 01/01/2027 — patients d'un établissement
 
 - La liste des patients d'un établissement est rangée par état : à voir, bilan à terminer ou à envoyer, bilan réalisé et envoyé, archivés.

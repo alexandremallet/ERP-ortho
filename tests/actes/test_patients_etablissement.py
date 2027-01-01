@@ -209,6 +209,17 @@ def test_un_deuxieme_patient_rejoint_la_meme_visite(connecte, grille, lieu, cree
     assert Visite.objects.count() == 1 and Demande.objects.count() == 2
 
 
+def test_programmer_quand_le_lieu_a_deja_des_actes(connecte, patient, creer_patient, creer_acte):  # noqa: F811
+    """Panne du 01/01/2027 : l'acte habituel du lieu était passé par son identifiant."""
+    acte = creer_acte(patient=creer_patient(patient.lieu_de_vie), date=JOUR)
+    for p in (patient, creer_patient(patient.lieu_de_vie)):  # d'après l'acte, puis la demande
+        reponse = connecte.post(reverse("actes:programmer", args=[p.pk]),
+                                {"date": (JOUR + timedelta(days=3)).isoformat(),
+                                 "canal": CanalDemande.EMAIL})
+        assert reponse.status_code == 302
+        assert Demande.objects.get(patient=p).nomenclature_prevue == acte.nomenclature
+
+
 def test_programmer_reprend_la_demande_en_attente(connecte, patient):  # noqa: F811
     attente = dem.creer_demande(date=JOUR, canal=CanalDemande.REPONDEUR, patient=patient)
     url = reverse("actes:programmer", args=[patient.pk])
