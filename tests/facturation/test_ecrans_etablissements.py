@@ -149,7 +149,7 @@ def test_parcours_mois_ehpad_et_smr(connecte, site, generateur, donnees):  # noq
     assert "compta-ehpad@exemple.invalid" in apercu
     assert "aucun payeur" not in apercu
     srcdoc = html_lib.unescape(re.search(r'srcdoc="([^"]*)"', apercu).group(1))
-    assert "BROUILLON" in srcdoc and "Total général" in srcdoc and SECRET not in srcdoc
+    assert "BROUILLON" in srcdoc and "MONTANT TOTAL À PAYER" in srcdoc and SECRET not in srcdoc
 
     refus = connecte.post(reverse("facturation:emettre", args=[facture.pk]))
     assert refus.status_code == 422

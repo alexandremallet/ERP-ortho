@@ -178,6 +178,10 @@ class ParametresFacturation(SansSuppression):
         validators=[valider_modele_message],
     )
     mention_legale_facture = models.TextField("mention légale des factures", blank=True)
+    # Décision D156 : présentation des factures d'établissement.
+    banque = models.CharField("nom de la banque", max_length=100, blank=True)
+    logo = models.ForeignKey("documents.Document", on_delete=models.PROTECT, null=True,
+                             blank=True, related_name="+", editable=False)
     modele_objet_facture_etablissement = models.CharField(
         "objet de l'e-mail de facture d'établissement", max_length=200,
         default=OBJET_FACTURE_ETABLISSEMENT_DEFAUT,

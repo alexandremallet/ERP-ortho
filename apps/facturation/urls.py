@@ -43,4 +43,5 @@ urlpatterns = [
          name="preparer_etablissement"),
     path("creances/", views.creances, name="creances"),
     path("parametres/", views.parametres, name="parametres"),
+    path("parametres/logo/", views.logo, name="logo"),
 ]

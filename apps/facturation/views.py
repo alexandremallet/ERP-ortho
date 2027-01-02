@@ -54,6 +54,7 @@ from connecteurs.base import ConnecteurReelIndisponible
 
 from . import etablissements as service_etablissements
 from . import justificatifs, services
+from . import logo as logo_factures
 from .creances import abandonner_brouillon, creances_payeur_a_facturer
 from .forms import (
     AnnulationForm,
@@ -831,8 +832,35 @@ def parametres(request):
         "parametres": ParametresFacturation.charger(),
         "serie_factures_commencee": bool(compteurs.get(SerieNumero.FACTURE)),
         "prochaine_facture": apercu_suivant(SerieNumero.FACTURE),
+        "logo": logo_factures.en_donnees(ParametresFacturation.charger()),
         "onglet": "parametres",
     })
+
+
+@require_POST
+def logo(request):
+    """Logo des factures d'établissement : image déposée, ou ``action=enlever``."""
+    from apps.bilans.signature import TAILLE_MAX, ImageInvalide
+
+    retour = redirect(reverse("facturation:parametres") + "#presentation")
+    if request.POST.get("action") == "enlever":
+        logo_factures.retirer(request.user)
+        messages.info(request, "Le logo ne sera plus imprimé. L'image reste archivée.")
+        return retour
+    fichier = request.FILES.get("image")
+    if fichier is None:
+        messages.error(request, "Choisissez d'abord l'image du logo.")
+    elif fichier.size > TAILLE_MAX:
+        messages.error(request, "Image trop lourde : 2 Mo au plus.")
+    else:
+        try:
+            logo_factures.deposer(fichier.read(), request.user)
+        except ImageInvalide as erreur:
+            messages.error(request, f"Image refusée : {erreur}")
+        else:
+            messages.success(request, "Logo enregistré : il s'imprimera sur les factures "
+                                      "d'établissement.")
+    return retour
 
 
 # --- Factures d'établissement (lot 6) ----------------------------------------------------------

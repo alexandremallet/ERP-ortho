@@ -458,6 +458,7 @@ def _contexte(facture: Facture) -> dict:
             "iban": iban_lisible(cabinet.iban),
             "bic": (cabinet.bic or "").upper(),
             "ordre_cheques": cabinet.ordre_cheques,
+            "banque": parametres.banque,
         },
         "mention_legale": parametres.mention_legale_facture,
         "pied_de_page": cabinet.pied_de_page_factures,

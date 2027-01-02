@@ -40,6 +40,7 @@ et ses montants sont repris.
 from __future__ import annotations
 
 import logging
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
@@ -581,17 +582,35 @@ def destinataire_relance(facture: Facture) -> tuple[str, str]:
 # --- Aperçu et PDF -----------------------------------------------------------------------------
 
 
+def _type_court(acte: Acte | None) -> str:
+    """« Bilan » ou « Séance », comme sur les modèles de l'utilisatrice (décision D156)."""
+    if acte is None:
+        return ""
+    if acte.type == TypeActe.SEANCE:
+        return "Séance"
+    return "Bilan (renouvellement)" if acte.type == TypeActe.BILAN_RENOUVELLEMENT else "Bilan"
+
+
+def _morceau_cotation(ligne) -> str:
+    """« 1 AMO 26 », « 1 IFD », « 1 IK 46 » (kilomètres facturés, abattement déduit)."""
+    if ligne.nature != NatureLigne.INDEMNITE_KILOMETRIQUE:
+        return f"1 {ligne.cotation}" if ligne.cotation else ""
+    km = re.search(r"\(([\d,.]+) km\)", ligne.libelle)
+    return f"1 IK {km.group(1)}" if km else "1 IK"
+
+
 def rangees(facture: Facture) -> list[dict]:
     """Une rangée par acte : date, résident, type de prestation, cotation NGAP, montant de
     l'acte, IF, IK, total de la ligne (brief §6.8)."""
     resultat: list[dict] = []
     par_acte: dict[int, dict] = {}
-    for ligne in facture.lignes.order_by("ordre"):
+    for ligne in facture.lignes.select_related("acte").order_by("ordre"):
         rangee = par_acte.get(ligne.acte_id)
         if rangee is None:
             rangee = par_acte[ligne.acte_id] = {
                 "date": date_fr(ligne.date_acte), "resident": ligne.resident,
                 "prestation": "", "cotation": "", "montant_acte": ZERO,
+                "type_court": _type_court(ligne.acte), "morceaux": [],
                 "if_type": "", "if": None, "ik": None, "ik_libelle": "", "total": ZERO,
             }
             resultat.append(rangee)
@@ -604,12 +623,39 @@ def rangees(facture: Facture) -> list[dict]:
         else:
             rangee.update(ik=montant, ik_libelle=ligne.libelle)
         rangee["total"] += montant
+        rangee["morceaux"].append(_morceau_cotation(ligne))
     for rangee in resultat:
         rangee["montant_acte_texte"] = euros(rangee["montant_acte"])
         rangee["if_texte"] = euros(rangee["if"]) if rangee["if"] is not None else ""
         rangee["ik_texte"] = euros(rangee["ik"]) if rangee["ik"] is not None else ""
         rangee["total_texte"] = euros(rangee["total"])
+        rangee["cotation_complete"] = " + ".join(m for m in rangee.pop("morceaux") if m)
     return resultat
+
+
+def _presentation(facture: Facture) -> dict:
+    """Logo, signature et qualité, lus dans les paramètres (décision D156)."""
+    from apps.bilans import signature
+    from apps.bilans.models import ParametresBilans
+    from apps.socle.models import ParametresCabinet
+
+    from . import logo
+    from .models import ParametresFacturation
+
+    bilans = ParametresBilans.charger()
+    facturation = ParametresFacturation.charger()
+    cabinet = ParametresCabinet.charger()
+    if facture.date_emission and facture.echeance:
+        delai = (facture.echeance - facture.date_emission).days
+    else:
+        delai = facturation.echeance_jours
+    return {
+        "logo": logo.en_donnees(facturation),
+        "signature_image": signature.image_en_donnees(bilans),
+        "signataire": " ".join(p for p in (cabinet.prenom, cabinet.nom.upper()) if p),
+        "qualite": bilans.qualite_professionnelle,
+        "delai_jours": delai,
+    }
 
 
 def complement_contexte(facture: Facture) -> dict:
@@ -624,6 +670,7 @@ def complement_contexte(facture: Facture) -> dict:
         "periode_texte": periode_fr(facture.periode_debut, facture.periode_fin),
         "rangees": rangees(facture),
         "numero_a_indiquer": facture.numero,
+        **_presentation(facture),
     }
 
 

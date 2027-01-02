@@ -439,10 +439,10 @@ def test_pdf_sans_donnee_clinique_ni_colonnes_de_l_ancien_modele(mois_fictif, ut
     (html,) = faux_pdf.html
     assert html == rendre_html(facture)
     for attendu in ("EHPAD Les Tilleuls Fictifs", "2026-0001", "du 01/03/2026 au 31/03/2026",
-                    "Résident", "Type de prestation", "Cotation NGAP", "Montant de l'acte",
-                    "Total général", "325,20", "AMO 33,99", "AMO 23,79", "9,88",
-                    "2,50", "02/05/2026", "FR76 3000 6000 0112 3456 7890 189",
-                    "Camille Orthofictive", "Pied de page fictif des factures",
+                    "NOM RÉSIDENT / PATIENT", "TYPE DE PRESTATION", "COTATION NGAP",
+                    "MONTANT TOTAL À PAYER", "325,20", "1 AMO 33,99 + 1 IFD + 1 IK 26",
+                    "1 AMO 23,79", "Bilan (renouvellement)", "30 jours", "02/05/2026", "FR76 3000 6000 0112 3456 7890 189",
+                    "Camille ORTHOFICTIVE", "Pied de page fictif des factures",
                     "indiquer le numéro de facture"):
         assert attendu in html, attendu
     assert actes["e1_0303"].patient.reference in html

@@ -8,6 +8,7 @@ s'affiche dans le logiciel (Plus → Mise à jour du logiciel) quand la version 
 - Un patient s'archive tout seul quand son bilan est envoyé (ou téléchargé en PDF) et que tout est réglé. « Désarchiver » le fait revenir.
 - Fiche d'un établissement qui paie lui-même : deux réglages, « Joindre les ordonnances à la facture » et « Factures sur papier seulement ».
 - Avec « Joindre les ordonnances », la facture part avec les ordonnances de tous ses patients. S'il en manque une, le logiciel dit laquelle et rien ne part.
+- Les factures d'établissement reprennent la présentation de vos modèles. Le logo et le nom de la banque se règlent dans Facturation, Paramètres ; la signature, dans les réglages des comptes rendus.
 - « Télécharger la facture et les ordonnances (PDF) » donne un seul fichier à imprimer. « Facture imprimée et remise » la note comme envoyée.
 
 ## 02/01/2027 — tout finir depuis le bilan

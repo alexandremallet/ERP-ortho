@@ -212,3 +212,25 @@ def test_nouvelle_visite_demandee_pas_d_archivage(termine):
     Demande.objects.create(patient=termine.patient, lieu=termine.patient.lieu_de_vie,
                            date=date(2026, 4, 1))
     assert archiver_patients_termines() == 0
+
+
+def test_d156_logo_banque_et_signature_sur_la_facture(connecte, papier, utilisateur):  # noqa: F811
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    from apps.facturation.models import ParametresFacturation
+
+    url = reverse("facturation:logo")
+    connecte.post(url, {"image": SimpleUploadedFile("logo.png", b"pas une image")})
+    assert ParametresFacturation.charger().logo_id is None
+    connecte.post(url, {"image": SimpleUploadedFile("logo.jpg", _photo())})
+    connecte.post(reverse("bilans:signature"), {"image": SimpleUploadedFile("s.jpg", _photo())})
+    ParametresFacturation.objects.update(banque="Banque Fictive")
+    assert "Logo enregistré" in connecte.get(
+        reverse("facturation:parametres")).content.decode()
+    [f] = etablissements.preparer_brouillons_etablissement(
+        papier.visite.lieu, papier.date.replace(day=1), papier.date)
+    html = services.rendre_html(f)
+    assert html.count("data:image/jpeg") == 2 and "Banque Fictive –" in html
+    assert "Période" not in html  # facture par patient : la date de l'acte suffit
+    connecte.post(url, {"action": "enlever"})
+    assert services.rendre_html(f).count("data:image/jpeg") == 1
