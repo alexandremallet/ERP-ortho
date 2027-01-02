@@ -53,7 +53,7 @@ from apps.socle.models import Tache
 from connecteurs.base import ConnecteurReelIndisponible
 
 from . import etablissements as service_etablissements
-from . import services
+from . import justificatifs, services
 from .creances import abandonner_brouillon, creances_payeur_a_facturer
 from .forms import (
     AnnulationForm,
@@ -273,6 +273,7 @@ def _contexte_etablissement(facture: Facture) -> dict:
         "email_facturation": service_etablissements.adresse_facturation(facture),
         "periode_texte": periode_fr(facture.periode_debut, facture.periode_fin),
         "rangees": service_etablissements.rangees(facture),
+        "justificatifs": justificatifs.contexte(facture),
         "tache_coordonnees_facturation": Tache.objects.filter(
             cle=service_etablissements.cle_coordonnees_facturation(facture.lieu_id),
             statut=Tache.Statut.A_FAIRE).first(),
@@ -402,6 +403,41 @@ def pdf_facture(request, pk):
     if facture.document_id is None:
         raise Http404("Aucun PDF archivé pour cette facture.")
     return _servir_pdf(request, facture.document, objet=facture, retour=_url_fiche(facture))
+
+
+@require_GET
+def pdf_a_imprimer(request, pk):
+    """Facture d'établissement suivie des ordonnances de ses patients, en un seul PDF
+    téléchargé (décision D155)."""
+    facture = get_object_or_404(Facture.objects.select_related("document", "lieu"), pk=pk)
+    if facture.document_id is None or not facture.est_etablissement:
+        raise Http404("Aucun PDF à imprimer pour cette facture.")
+    try:
+        contenu = justificatifs.pdf_a_imprimer(facture)
+    except (services.ErreurFacturation, DocumentAltere, OSError) as erreur:
+        messages.error(request, f"Le PDF n'a pas pu être préparé : {_message_erreur(erreur)}")
+        return redirect(_url_fiche(facture))
+    reponse = HttpResponse(contenu, content_type="application/pdf")
+    reponse["Content-Disposition"] = content_disposition_header(
+        True, f"Facture {facture.numero} et ordonnances.pdf")
+    reponse["Cache-Control"] = "no-store, private"
+    return reponse
+
+
+@require_POST
+def remise_papier(request, pk):
+    """« Facture imprimée et remise »."""
+    facture = get_object_or_404(Facture, pk=pk)
+    try:
+        services.noter_remise_papier(facture, request.user)
+    except (services.ErreurFacturation, service_envois.ErreurEnvoi) as erreur:
+        messages.error(request, _message_erreur(erreur))
+    else:
+        messages.success(request, f"Facture {facture.numero} notée remise sur papier.")
+    bilan = request.POST.get("retour_bilan", "")
+    if bilan.isdecimal():
+        return redirect(reverse("bilans:bilan", args=[int(bilan)]) + "#facture")
+    return redirect(_url_fiche(facture) + "#envoi")
 
 
 @require_GET

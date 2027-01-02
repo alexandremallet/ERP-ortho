@@ -719,6 +719,24 @@ def _marquer_envoyee(facture: Facture, envoi: Envoi, utilisateur=None) -> Factur
     return facture
 
 
+def noter_remise_papier(facture: Facture, utilisateur) -> Facture:
+    """Facture d'établissement imprimée et remise (ou postée) par l'orthophoniste : elle
+    passe à « envoyée », les relances comptent à partir de ce jour (décision D155). Un
+    e-mail préparé mais pas parti est annulé."""
+    with transaction.atomic():
+        facture = Facture.objects.select_for_update().get(pk=facture.pk)
+        if not facture.est_etablissement or facture.statut != StatutFacture.EMISE:
+            raise TransitionInterdite("Seule une facture d'établissement émise et pas encore "
+                                      "envoyée se note remise sur papier.")
+        for envoi in envois_de(facture).filter(statut__in=_ENVOIS_EN_COURS):
+            service_envois.annuler(envoi, utilisateur)
+        facture.statut = StatutFacture.ENVOYEE
+        facture.envoyee_le = facture.remise_papier_le = horloge.maintenant()
+        facture.save(update_fields=["statut", "envoyee_le", "remise_papier_le", "modifie_le"])
+        tracer("facture_remise_papier", facture, utilisateur=utilisateur)
+    return facture
+
+
 def envoyer(facture: Facture, envoi: Envoi, utilisateur) -> Facture:
     """Confirme puis expédie l'envoi préparé de la facture. Hors ligne, la facture reste
     « émise » et ``synchroniser_envois`` la passera à « envoyée » au départ de l'envoi."""

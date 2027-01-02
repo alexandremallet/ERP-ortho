@@ -93,6 +93,8 @@ def test_toutes_les_pages_exigent_une_session(client, utilisateur, acte_d, acte_
         ("post", reverse("facturation:emettre", args=[brouillon.pk])),
         ("post", reverse("facturation:abandonner", args=[brouillon.pk])),
         ("get", reverse("facturation:pdf", args=[facture.pk])),
+        ("get", reverse("facturation:a_imprimer", args=[facture.pk])),
+        ("post", reverse("facturation:remise_papier", args=[facture.pk])),
         ("post", reverse("facturation:preparer_envoi", args=[facture.pk])),
         ("get", reverse("facturation:envoi", args=[facture.pk, envoi.pk])),
         ("post", reverse("facturation:confirmer_envoi", args=[facture.pk, envoi.pk])),

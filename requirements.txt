@@ -10,6 +10,8 @@ whitenoise==6.12.0       # fichiers statiques (styles, icônes)
 cryptography==50.0.2     # sauvegarde chiffrée
 keyring==25.7.0          # gestionnaire d'identifiants de Windows
 openpyxl==3.1.5          # reprise du classeur de suivi (couleurs de ligne)
+pypdf==7.4.2             # facture et ordonnances réunies en un seul PDF (D155)
+Pillow==13.1.0           # photos d'ordonnance allégées et mises en page (D155)
 anthropic==2.12.0        # modèle payant de l'assistant (D108) ; éteint par défaut
 #
 # Bibliothèques qu'elles utilisent elles-mêmes (épinglées aussi) :

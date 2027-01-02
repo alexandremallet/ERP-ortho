@@ -888,6 +888,9 @@ def _etat_du_patient(patient: Patient, bilan, demande, nb_actes: int,
                      acte_sans_compte_rendu: bool) -> tuple[str, str]:
     """(groupe, précision affichée) ; voir ``GROUPES_PATIENTS``."""
     if patient.est_archive:
+        if patient.archive_automatique:
+            return "archives", (f"archivé automatiquement le {patient.archive_le:%d/%m/%Y} : "
+                                "bilan remis et facture réglée")
         return "archives", ""
     if demande is not None:
         if demande.visite_id:
@@ -902,6 +905,8 @@ def _etat_du_patient(patient: Patient, bilan, demande, nb_actes: int,
     if bilan.statut == "envoye":
         return "envoye", f"bilan du {bilan.acte.date:%d/%m/%Y}"
     if bilan.statut == "finalise":
+        if bilan.telecharge_le:
+            return "en_cours", f"compte rendu téléchargé le {bilan.telecharge_le:%d/%m/%Y}"
         return "en_cours", "compte rendu terminé, à envoyer"
     return "en_cours", "compte rendu à terminer"
 

@@ -83,6 +83,8 @@ class Bilan(SansSuppression):
     )
     empreinte_pdf = models.CharField("empreinte du PDF", max_length=64, blank=True,
                                      editable=False)
+    # Décision D154 : téléchargé, le compte rendu compte comme remis.
+    telecharge_le = models.DateTimeField("téléchargé le", null=True, blank=True, editable=False)
     precedent = models.ForeignKey(
         "self", on_delete=models.PROTECT, null=True, blank=True, related_name="renouvellements",
         editable=False, verbose_name="bilan précédent",

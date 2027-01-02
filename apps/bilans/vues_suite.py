@@ -144,6 +144,11 @@ def contexte_facture(bilan: Bilan) -> dict:
         CanalEnvoi.EMAIL if "@" in contexte["adresse"] else CanalEnvoi.COURRIER_SIMPLE)
     contexte["sans_payeur"] = facture.destinataire_id is None and not facture.est_etablissement
     contexte["autres_actes"] = facture.creances.exclude(acte=acte).count()
+    if facture.est_etablissement:
+        from apps.facturation import justificatifs
+
+        contexte["justificatifs"] = justificatifs.contexte(facture)
+        contexte["papier"] = facture.lieu.facture_papier
     if facture.est_brouillon:
         contexte["html"] = facturation.rendre_html(facture)
         if contexte["adresse"]:
@@ -199,7 +204,9 @@ def _expedier_facture(request, facture) -> None:
 @require_POST
 def facture(request, pk):
     """``preparer`` : le brouillon s'affiche, rien ne part. ``envoyer`` : la facture relue
-    reçoit son numéro et part."""
+    reçoit son numéro et part. ``imprimer`` (établissement) : elle reçoit son numéro et se
+    télécharge avec les ordonnances, rien ne part."""
+    from apps.facturation import justificatifs
     from apps.facturation import services as facturation
     from apps.facturation.views import generateur_pdf
 
@@ -208,7 +215,8 @@ def facture(request, pk):
     retour = _retour(bilan, "facture")
     actuelle = _facture_de(acte)
     try:
-        if request.POST.get("action") != "envoyer":
+        action = request.POST.get("action")
+        if action not in ("envoyer", "imprimer"):
             if actuelle is None or actuelle.est_brouillon:
                 if _creance(acte) is None or acte.circuit == CircuitFacturation.B:
                     messages.info(request, _raison_sans_facture(acte))
@@ -224,20 +232,25 @@ def facture(request, pk):
             messages.info(request, f"La facture {actuelle.numero} est déjà enregistrée : "
                                    "voyez son état ci-dessous.")
             return retour
-        if request.POST.get("adresse", "").split() != _adresse_facture(actuelle).split():
-            messages.error(request, "L'adresse du destinataire a changé : vérifiez-la. "
-                                    "Rien n'est parti.")
-            return retour
-        if not _adresse_facture(actuelle):
-            messages.error(request, "Aucune adresse connue pour le destinataire : rien n'est "
-                                    "parti.")
-            return retour
-        jour = _jour_sans_envoi()
-        if jour:
-            messages.warning(request, jour)
+        if action == "envoyer":
+            if request.POST.get("adresse", "").split() != _adresse_facture(actuelle).split():
+                messages.error(request, "L'adresse du destinataire a changé : vérifiez-la. "
+                                        "Rien n'est parti.")
+                return retour
+            if not _adresse_facture(actuelle):
+                messages.error(request, "Aucune adresse connue pour le destinataire : rien n'est "
+                                        "parti.")
+                return retour
+            jour = _jour_sans_envoi()
+            if jour:
+                messages.warning(request, jour)
+                return retour
+            if actuelle.est_etablissement:
+                justificatifs.verifier_envoi(actuelle)  # avant de prendre un numéro
+        elif not actuelle.est_etablissement:
             return retour
         if request.POST.get("confirmation") != "oui":
-            messages.error(request, "Cochez « J'ai relu la facture » pour l'envoyer.")
+            messages.error(request, "Cochez « J'ai relu la facture » d'abord.")
             return retour
         try:
             actuelle = facturation.emettre(actuelle, request.user,
@@ -247,7 +260,11 @@ def facture(request, pk):
             messages.warning(request, "L'acte a changé depuis la préparation : la facture "
                                       "a été refaite, relisez-la. Rien n'est parti.")
             return retour
-        _expedier_facture(request, actuelle)
+        if action == "imprimer":
+            messages.success(request, f"Facture {actuelle.numero} prête : téléchargez-la pour "
+                                      "l'imprimer.")
+        else:
+            _expedier_facture(request, actuelle)
     except ConnecteurReelIndisponible:
         messages.error(request, "Le service d'envoi n'est pas configuré : rien n'est parti. "
                                 "La facture est prête, vous pourrez réessayer.")

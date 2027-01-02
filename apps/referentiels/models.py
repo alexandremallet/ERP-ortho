@@ -100,6 +100,10 @@ class Lieu(Archivable):
     km_aller_retour = models.DecimalField(
         "distance aller-retour (km)", max_digits=6, decimal_places=1, null=True, blank=True
     )
+    # Décision D155 : justificatifs et support de la facture, propres à chaque établissement.
+    joindre_ordonnances = models.BooleanField("joindre les ordonnances à la facture",
+                                              default=False)
+    facture_papier = models.BooleanField("factures sur papier seulement", default=False)
     notes = models.TextField(blank=True)
     cle_rapprochement = models.CharField(max_length=260, editable=False, db_index=True)
 
@@ -396,6 +400,11 @@ class MesureProtection(models.TextChoices):
 
 
 class Patient(Archivable):
+    # Décision D154 : archivé tout seul une fois tout terminé et réglé ; un patient
+    # désarchivé à la main ne l'est plus tant qu'il n'a pas un nouvel acte.
+    archive_automatique = models.BooleanField("archivé automatiquement", default=False,
+                                              editable=False)
+    desarchive_le = models.DateTimeField("désarchivé le", null=True, blank=True, editable=False)
     nom = models.CharField(max_length=120)
     prenom = models.CharField("prénom", max_length=120)
     date_naissance = models.DateField("date de naissance", null=True, blank=True)
@@ -491,6 +500,20 @@ class Patient(Archivable):
     @property
     def est_decede(self) -> bool:
         return self.date_deces is not None
+
+    def archiver(self, *, automatique: bool = False):
+        if self.archive_le is None:
+            self.archive_automatique = automatique
+            self.save(update_fields=["archive_automatique", "modifie_le"])
+        super().archiver()
+
+    def desarchiver(self, *, automatique: bool = False):
+        if self.archive_le is not None:
+            self.archive_automatique = False
+            if not automatique:
+                self.desarchive_le = timezone.now()
+            self.save(update_fields=["archive_automatique", "desarchive_le", "modifie_le"])
+        super().desarchiver()
 
     def payeur_par_defaut(self):
         lien = (

@@ -649,6 +649,9 @@ def preparer_envoi_etablissement(facture: Facture) -> Envoi | None:
                 .order_by("pk").first())
     if en_cours is not None:
         return en_cours
+    from . import justificatifs
+
+    justificatifs.verifier_envoi(facture)
     lieu = facture.lieu
     email = adresse_facturation(facture)
     cle = cle_coordonnees_facturation(lieu.pk)
@@ -660,10 +663,13 @@ def preparer_envoi_etablissement(facture: Facture) -> Envoi | None:
         )
         tracer("facture_envoi_impossible", facture, motif="coordonnees_manquantes")
         return None
+    pieces = [facture.document]
+    if lieu.joindre_ordonnances:
+        pieces.append(justificatifs.document_ordonnances(facture))
     message = message_envoi_facture_etablissement(facture, lieu=lieu)
     envoi = service_envois.preparer(
         canal=CanalEnvoi.EMAIL, destinataire=None, adresse=email, objet=message.objet,
-        corps=message.corps, pieces=[facture.document], objet_lie=facture,
+        corps=message.corps, pieces=pieces, objet_lie=facture,
         texte_personnalise=message.personnalise,
     )
     taches.clore(cle)

@@ -35,6 +35,7 @@ from apps.documents.models import CanalEnvoi, Envoi, StatutEnvoi
 from apps.documents.pdf import ErreurPDF
 from apps.documents.stockage import DocumentAltere, ouvrir
 from apps.referentiels.models import Contact
+from apps.socle import horloge
 from apps.socle.journal import tracer
 from apps.socle.models import ParametresCabinet
 from connecteurs.base import ConnecteurReelIndisponible
@@ -603,6 +604,10 @@ def pdf(request, pk):
     bilan = _bilan(pk)
     if bilan.document_id is None:
         raise Http404("Aucun PDF finalisé pour ce compte rendu.")
+    if request.GET.get("telecharger") == "1" and bilan.telecharge_le is None:
+        # Décision D154 : un compte rendu téléchargé est considéré comme remis.
+        Bilan.objects.filter(pk=bilan.pk).update(telecharge_le=horloge.maintenant())
+        tracer("crbo_telecharge", bilan, utilisateur=request.user)
     return _servir_pdf(request, bilan.document, objet=bilan, retour=_url_bilan(bilan))
 
 

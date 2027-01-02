@@ -1,0 +1,20 @@
+{% comment %}Ordonnances et version papier d'une facture d'établissement (décision D155).
+   j : justificatifs.contexte ; retour_bilan : bilan d'où l'on vient (facultatif).{% endcomment %}
+<div class="justificatifs">
+  {% if j.manquantes %}
+    <p class="rappel{% if j.exigees %} rappel-alerte{% endif %}">Ordonnance{{ j.manquantes|length|pluralize }} manquante{{ j.manquantes|length|pluralize }} :
+      {% for e in j.manquantes %}<a href="{{ e.url_ajout }}">{{ e.patient.reference }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.{% if j.exigees %} Cet établissement les exige avec la facture.{% endif %}</p>
+  {% elif j.elements %}
+    <p class="aide">Ordonnances de tous les patients de cette facture : présentes ({{ j.nombre }}).{% if j.exigees and not j.papier and not j.facture.envoyee_le %} Elles seront jointes à l'e-mail.{% endif %}</p>
+  {% endif %}
+  {% if j.facture.document_id and j.facture.est_emise %}
+    <div class="actions-ligne">
+      <a class="bouton{% if j.papier %} bouton-principal{% endif %}" href="{% url 'facturation:a_imprimer' j.facture.pk %}">Télécharger {% if j.nombre %}la facture et {{ j.nombre|pluralize:"l'ordonnance,les ordonnances" }}{% else %}la facture{% endif %} (PDF)</a>
+      {% if j.facture.statut == "emise" %}
+        <form method="post" action="{% url 'facturation:remise_papier' j.facture.pk %}">{% csrf_token %}{% if retour_bilan %}<input type="hidden" name="retour_bilan" value="{{ retour_bilan }}">{% endif %}
+          <button type="submit" class="bouton">Facture imprimée et remise</button>
+        </form>
+      {% endif %}
+    </div>
+  {% endif %}
+</div>

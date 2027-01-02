@@ -59,7 +59,9 @@
 
   <section class="groupe-champs" id="envoi" aria-labelledby="titre-envoi">
     <h2 id="titre-envoi">Envoi</h2>
-    {% if etablissement and not email_facturation %}
+    {% if etablissement %}{% include "facturation/_justificatifs.html" with j=justificatifs %}{% endif %}
+    {% if facture.remise_papier_le %}<p>Remise sur papier le {{ facture.remise_papier_le|date:"d/m/Y" }}.</p>{% endif %}
+    {% if etablissement and not email_facturation and not justificatifs.papier %}
       <p class="alerte-bloc" role="alert">Ni l'entité ni le lieu n'ont d'e-mail de facturation : la facture ne peut pas partir.
         {% if url_lieu %}<a class="bouton" href="{{ url_lieu }}">Renseigner l'e-mail de facturation</a>{% endif %}
         {% if tache_coordonnees_facturation %}<a class="bouton" href="{% url 'socle:taches' %}">Tâche « coordonnées manquantes » ouverte</a>{% endif %}
@@ -74,6 +76,8 @@
     {% if envoi_en_cours %}
       <p>Un envoi est en cours ({% badge_envoi envoi_en_cours %}).
         <a class="bouton bouton-principal" href="{% url 'facturation:envoi' facture.pk envoi_en_cours.pk %}">Voir l'aperçu de l'envoi</a></p>
+    {% elif peut_envoyer and etablissement and justificatifs.papier %}
+      <p class="aide">Cet établissement n'accepte que le papier : pas d'e-mail (réglage sur sa fiche).</p>
     {% elif peut_envoyer %}
       <form method="post" action="{% url 'facturation:preparer_envoi' facture.pk %}">
         {% csrf_token %}

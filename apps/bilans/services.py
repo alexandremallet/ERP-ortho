@@ -691,8 +691,9 @@ def rouvrir(bilan: Bilan, motif: str, utilisateur) -> Bilan:
         bilan.document = None
         bilan.empreinte_pdf = ""
         bilan.finalise_le = None
+        bilan.telecharge_le = None
         bilan.save(update_fields=["statut", "revision", "document", "empreinte_pdf",
-                                  "finalise_le", "modifie_le"])
+                                  "finalise_le", "telecharge_le", "modifie_le"])
         version = _mettre_a_jour_a_la_reouverture(bilan)
         tracer("bilan_rouvert", bilan, utilisateur=utilisateur, revision=bilan.revision,
                revision_archivee=archive.pk, document_archive=ancien_document,

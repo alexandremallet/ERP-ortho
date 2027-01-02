@@ -140,6 +140,10 @@
       <h2>Facturation et déplacement {% terme "dotation_globale" %}</h2>
       {% champ_ref lieu "mode_facturation" %}
       {% champ_ref lieu "email_facturation" %}
+      {% if lieu.en_dotation_globale %}
+        {% champ_ref lieu "joindre_ordonnances" aide="La facture envoyée par e-mail porte aussi les ordonnances de tous ses patients. S'il en manque une, elle ne part pas." %}
+        {% champ_ref lieu "facture_papier" aide="Cet établissement n'accepte que le papier : la facture s'imprime avec les ordonnances." %}
+      {% endif %}
       {% champ_ref lieu "km_aller_retour" aide="Depuis l'adresse professionnelle." %}
     </section>
     <section class="groupe-champs">

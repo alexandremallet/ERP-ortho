@@ -165,6 +165,8 @@ ENTRETIEN_FONCTIONS = [
     "apps.relances.services.ouvrir_taches_decision",
     "apps.relances.revue.ouvrir_tache_revue",
     "apps.actes.veille.ouvrir_tache_de_veille",
+    # Patients dont tout est terminé et réglé (D154).
+    "apps.facturation.archivage.archiver_patients_termines",
     "apps.actes.demandes.signaler_demandes_anciennes",
     "apps.referentiels.coordonnees.verifier_tout",
     "apps.assistant.services.reprendre_demandes_interrompues",

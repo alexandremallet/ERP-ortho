@@ -16,12 +16,15 @@
     {% if f.sans_payeur %}
       <p class="rappel rappel-alerte">Aucun payeur pour ce patient : choisissez-le sur sa fiche, puis actualisez la facture.</p>
       <p><a class="bouton" href="{{ f.url_patient }}">Renseigner le payeur</a></p>
-    {% elif not f.adresse %}
+    {% elif not f.adresse and not f.facture.est_etablissement %}
       <p class="rappel rappel-alerte">Le destinataire n'a ni e-mail ni adresse postale : complétez sa fiche, puis actualisez la facture.</p>
-      {% if f.facture.est_etablissement %}<p><a class="bouton" href="{% url 'referentiels:lieu' f.facture.lieu_id %}">Ouvrir l'établissement</a></p>{% else %}<p><a class="bouton" href="{% url 'referentiels:contact' f.facture.destinataire_id %}">Ouvrir sa fiche</a></p>{% endif %}
+      <p><a class="bouton" href="{% url 'referentiels:contact' f.facture.destinataire_id %}">Ouvrir sa fiche</a></p>
     {% elif f.message_impossible %}
       <p class="rappel rappel-alerte">{{ f.message_impossible }}</p>
     {% else %}
+      {% if f.justificatifs %}{% include "facturation/_justificatifs.html" with j=f.justificatifs %}{% endif %}
+      {% if f.papier %}<p>Cet établissement n'accepte que le papier : rien ne sera envoyé par e-mail.</p>
+      {% elif f.adresse %}
       {% if f.simulation %}<p class="bandeau-simulation" role="status"><strong>SIMULATION</strong> — rien ne quittera le poste : le message est déposé dans la boîte d'envoi simulée.</p>{% endif %}
       <dl class="message-entete">
         <div><dt>Destinataire</dt><dd>{{ f.facture.nom_affiche }}</dd></div>
@@ -29,11 +32,16 @@
         <div><dt>Objet</dt><dd>{{ f.message.objet }}</dd></div>
       </dl>
       <pre class="corps-message">{{ f.message.corps }}</pre>
-      {% if f.jour_sans_envoi %}<p class="rappel rappel-attention">{{ f.jour_sans_envoi }}</p>{% else %}
+      {% if f.jour_sans_envoi %}<p class="rappel rappel-attention">{{ f.jour_sans_envoi }}</p>{% endif %}
+      {% else %}<p class="rappel rappel-attention">Aucun e-mail de facturation pour cet établissement. <a href="{% url 'referentiels:lieu' f.facture.lieu_id %}">Ouvrir sa fiche</a></p>{% endif %}
+      {% if f.facture.est_etablissement or not f.jour_sans_envoi %}
       <form method="post" action="{% url 'bilans:suite_facture' f.bilan.pk %}">{% csrf_token %}
         <input type="hidden" name="facture" value="{{ f.facture.pk }}"><input type="hidden" name="adresse" value="{{ f.adresse }}">
-        <label class="libelle-case"><input type="checkbox" name="confirmation" value="oui" required><span>J'ai relu la facture. Elle reçoit son numéro définitif et part à cette adresse.</span></label>
-        <button type="submit" name="action" value="envoyer" class="bouton bouton-principal bouton-grand">Envoyer la facture</button>
+        <label class="libelle-case"><input type="checkbox" name="confirmation" value="oui" required><span>J'ai relu la facture. Elle reçoit son numéro définitif{% if not f.facture.est_etablissement %} et part à cette adresse{% endif %}.</span></label>
+        <div class="actions-ligne">
+        {% if f.adresse and not f.papier and not f.jour_sans_envoi %}<button type="submit" name="action" value="envoyer" class="bouton bouton-principal bouton-grand">Envoyer la facture</button>{% endif %}
+        {% if f.facture.est_etablissement %}<button type="submit" name="action" value="imprimer" class="bouton bouton-grand{% if f.papier %} bouton-principal{% endif %}">Préparer pour imprimer</button>{% endif %}
+        </div>
       </form>{% endif %}
     {% endif %}
     <form method="post" action="{% url 'bilans:suite_facture' f.bilan.pk %}" class="actions-ligne">{% csrf_token %}
@@ -42,7 +50,8 @@
     </form>
     <p class="aide">Pour ne pas l'envoyer, ne faites rien : elle reste en brouillon.</p>
   {% else %}
-    <p>Facture <strong>{{ f.facture.numero }}</strong>, {{ f.facture.total|euros }} : {{ f.facture.get_statut_display|lower }}{% if f.facture.envoyee_le %} le {{ f.facture.envoyee_le|date:"d/m/Y" }}{% endif %}.</p>
+    <p>Facture <strong>{{ f.facture.numero }}</strong>, {{ f.facture.total|euros }} : {{ f.facture.get_statut_display|lower }}{% if f.facture.envoyee_le %} le {{ f.facture.envoyee_le|date:"d/m/Y" }}{% endif %}{% if f.facture.remise_papier_le %}, sur papier{% endif %}.</p>
+    {% if f.justificatifs %}{% include "facturation/_justificatifs.html" with j=f.justificatifs %}{% endif %}
     {% if f.envoi %}
       <dl class="message-entete">
         <div><dt>Envoyée à</dt><dd class="adresse-envoi">{{ f.apercu.adresse|linebreaksbr }}</dd></div>
@@ -50,6 +59,7 @@
       </dl>
       <pre class="corps-message">{{ f.apercu.corps }}</pre>
       <p><a class="bouton{% if f.envoi.statut != 'en_attente_reseau' %} bouton-principal{% endif %}" href="{% url 'facturation:envoi' f.facture.pk f.envoi.pk %}">Ouvrir l'envoi en attente</a></p>
+    {% elif f.a_envoyer and f.papier %}
     {% elif f.a_envoyer and f.jour_sans_envoi %}<p class="rappel rappel-attention">{{ f.jour_sans_envoi }}</p>
     {% elif f.a_envoyer %}
       <p class="rappel rappel-attention">Elle n'est pas encore partie.</p>

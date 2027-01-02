@@ -17,6 +17,8 @@ urlpatterns = [
     path("factures/<int:pk>/emettre/", views.emettre, name="emettre"),
     path("factures/<int:pk>/abandonner/", views.abandonner, name="abandonner"),
     path("factures/<int:pk>/pdf/", views.pdf_facture, name="pdf"),
+    path("factures/<int:pk>/a-imprimer/", views.pdf_a_imprimer, name="a_imprimer"),
+    path("factures/<int:pk>/remise-papier/", views.remise_papier, name="remise_papier"),
     path("factures/<int:pk>/envois/preparer/", views.preparer_envoi, name="preparer_envoi"),
     path("factures/<int:pk>/envois/<int:envoi_pk>/", views.envoi, name="envoi"),
     path("factures/<int:pk>/envois/<int:envoi_pk>/confirmer/", views.confirmer_envoi,

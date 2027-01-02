@@ -29,6 +29,7 @@
   {% elif periode_ouverte %}
     <p class="rappel">Période de regroupement encore ouverte : un acte de ce patient réalisé d'ici la fin de la période pourrait encore rejoindre cette facture si vous attendez.</p>
   {% endif %}
+  {% if etablissement %}{% include "facturation/_justificatifs.html" with j=justificatifs %}{% endif %}
   {% if erreur %}<p class="alerte-bloc" role="alert"><strong>Rien n'a été émis.</strong> {{ erreur }}</p>{% endif %}
 
   <section class="apercu-facture" aria-label="Aperçu de la facture">

@@ -5,7 +5,7 @@ from django.apps import AppConfig
 # est calculée par apps.referentiels.views.importants().
 CHAMPS_LIEU = (
     "nom_affichage", "nom_simple", "type", "mode_facturation", "km_aller_retour",
-    "telephone", "email", "email_facturation",
+    "telephone", "email", "email_facturation", "joindre_ordonnances", "facture_papier",
     "adresse_ligne1", "adresse_ligne2", "code_postal", "ville", "notes",
 )
 IMPORTANTS_LIEU = (

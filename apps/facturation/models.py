@@ -267,7 +267,7 @@ class StatutFeuilleSoins(models.TextChoices):
 # Seuls ces champs évoluent encore sur une facture émise (suivi).
 CHAMPS_SUIVI_FACTURE = frozenset({
     "statut", "statut_feuille_soins", "envoyee_le", "payee_le", "annulee_le", "modifie_le",
-    "motif_annulation", "annulee_par", "annulee_par_id",
+    "motif_annulation", "annulee_par", "annulee_par_id", "remise_papier_le",
 })
 
 
@@ -332,6 +332,8 @@ class Facture(SansSuppression):
         null=True, blank=True,
     )
     envoyee_le = models.DateTimeField("envoyée le", null=True, blank=True)
+    # Décision D155 : imprimée et remise à l'établissement, sans e-mail.
+    remise_papier_le = models.DateTimeField("remise sur papier le", null=True, blank=True)
     payee_le = models.DateTimeField("payée le", null=True, blank=True)
     annulee_le = models.DateTimeField("annulée le", null=True, blank=True)
     # Annulation d'une facture fausse (décision D30) : motif et auteur. Le numéro reste.
