@@ -442,6 +442,9 @@ class Patient(Archivable):
     ald = models.CharField("ALD", max_length=10, choices=ALD.choices, default=ALD.INCONNUE)
     ald_date = models.DateField("date de l'ALD", null=True, blank=True)
     mutuelle = models.CharField(max_length=120, blank=True)
+    # Décision D157 : service ou unité dans l'établissement (facultatif), repris après le
+    # nom sur les factures d'établissement.
+    service = models.CharField("service", max_length=60, blank=True)
     mesure_protection = models.CharField(
         "mesure de protection",
         max_length=30,

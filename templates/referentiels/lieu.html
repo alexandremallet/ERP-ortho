@@ -37,7 +37,7 @@
         {% for p in g.patients %}
           <li class="ligne-patient etat-{{ g.code }}{% if p.est_archive %} ligne-archivee{% endif %}">
             <a class="ligne-principale" href="{% url 'referentiels:patient' p.pk %}">
-              <span class="ligne-nom">{{ p.reference }}</span>
+              <span class="ligne-nom">{{ p.reference }}{% if p.service %} <span class="pastille">{{ p.service }}</span>{% endif %}</span>
               <span class="ligne-meta">{% if p.date_naissance %}né(e) le {{ p.date_naissance|date:"d/m/Y" }}{% endif %}{% if p.est_decede %} <span class="pastille">décédé(e)</span>{% endif %}{% if p.etat_detail %}{% if p.date_naissance %} · {% endif %}{{ p.etat_detail }}{% endif %}</span>
             </a>
             {% if not p.est_archive and not p.est_decede and not lieu.est_archive %}
@@ -144,7 +144,7 @@
         {% champ_ref lieu "joindre_ordonnances" aide="La facture envoyée par e-mail porte aussi les ordonnances de tous ses patients. S'il en manque une, elle ne part pas." %}
         {% champ_ref lieu "facture_papier" aide="Cet établissement n'accepte que le papier : la facture s'imprime avec les ordonnances." %}
       {% endif %}
-      {% champ_ref lieu "km_aller_retour" aide="Depuis l'adresse professionnelle." %}
+      {% champ_ref lieu "km_aller_retour" aide="Distance réelle, aller et retour, depuis l'adresse professionnelle. Ne retirez rien : le logiciel déduit lui-même les 4 km non facturables." %}
     </section>
     <section class="groupe-champs">
       <h2>Adresse</h2>

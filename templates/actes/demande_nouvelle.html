@@ -78,6 +78,7 @@
             <div class="champ"><label class="libelle" for="{{ form.patient_nom.id_for_label }}">Nom</label>{{ form.patient_nom }}</div>
             <div class="champ"><label class="libelle" for="{{ form.patient_prenom.id_for_label }}">Prénom</label>{{ form.patient_prenom }}</div>
             <div class="champ"><label class="libelle" for="{{ form.patient_naissance.id_for_label }}">Date de naissance</label>{{ form.patient_naissance }}</div>
+            <div class="champ"><label class="libelle" for="{{ form.patient_service.id_for_label }}">Service (facultatif)</label>{{ form.patient_service }}</div>
           </div>
           {% if form.doublons %}
             <div class="rappel rappel-attention">

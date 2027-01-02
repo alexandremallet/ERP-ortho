@@ -522,6 +522,8 @@ class _PatientDemandeMixin:
                                                         required=False)
         self.fields["patient_naissance"] = forms.DateField(label="Date de naissance",
                                                            required=False, widget=_DATE)
+        self.fields["patient_service"] = forms.CharField(label="Service (facultatif)",
+                                                         max_length=60, required=False)
         self.fields["creer_quand_meme"] = forms.BooleanField(required=False)
         for nom in ("patient_nom", "patient_prenom"):
             self.fields[nom].widget.attrs["autocomplete"] = "off"

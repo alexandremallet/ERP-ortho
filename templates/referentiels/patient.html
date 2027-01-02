@@ -70,6 +70,7 @@
     <section class="groupe-champs">
       <h2>Lieu de vie et facturation</h2>
       {% champ_ref patient "lieu_de_vie" %}
+      {% champ_ref patient "service" aide="Facultatif. Imprimé après le nom sur les factures à l'établissement." %}
       {% champ_ref patient "entite_facturation" aide="Seulement si le site facture séparément (EHPAD, SMR…)." %}
       {% champ_ref patient "mutuelle" %}
     </section>

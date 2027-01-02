@@ -3,6 +3,11 @@
 Écrites pour l'utilisatrice, en phrases courtes, la plus récente en haut. Le premier chapitre
 s'affiche dans le logiciel (Plus → Mise à jour du logiciel) quand la version est prête.
 
+## 02/01/2027 — service du patient et kilomètres
+
+- À la création d'un patient, et sur sa fiche, un champ « Service », facultatif. Il s'imprime après son nom sur les factures à l'établissement.
+- Kilomètres d'un établissement : entrez la distance réelle aller-retour. Le logiciel retire lui-même les 4 km. Quand vous la corrigez, les actes pas encore facturés sont recalculés.
+
 ## 02/01/2027 — archivage automatique et factures sur papier
 
 - Un patient s'archive tout seul quand son bilan est envoyé (ou téléchargé en PDF) et que tout est réglé. « Désarchiver » le fait revenir.

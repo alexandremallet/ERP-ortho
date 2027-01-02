@@ -25,7 +25,7 @@ CHAMPS_CONTACT = (
 IMPORTANTS_CONTACT = ("nom",)
 CHAMPS_PATIENT = (
     "nom", "prenom", "date_naissance", "lieu_de_vie", "entite_facturation",
-    "medecin_traitant", "prescripteur_habituel", "ald", "ald_date", "mutuelle",
+    "medecin_traitant", "prescripteur_habituel", "ald", "ald_date", "mutuelle", "service",
     "mesure_protection", "date_deces", "numero_securite_sociale",
 )
 IMPORTANTS_PATIENT = ("nom", "prenom", "date_naissance", "lieu_de_vie", "medecin_traitant", "ald")

@@ -28,7 +28,8 @@ class CreationLieuForm(_Tactile, forms.ModelForm):
 class CreationPatientForm(_Tactile, forms.ModelForm):
     class Meta:
         model = Patient
-        fields = ["nom", "prenom", "lieu_de_vie", "date_naissance"]
+        fields = ["nom", "prenom", "lieu_de_vie", "date_naissance", "service"]
+        labels = {"service": "Service (facultatif)"}
         widgets = {"date_naissance": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")}
 
     def __init__(self, *args, **kwargs):
@@ -168,8 +169,9 @@ class CreationPatientIciForm(_Tactile, forms.ModelForm):
 
     class Meta:
         model = Patient
-        fields = ["nom", "prenom", "date_naissance", "lieu_de_vie"]
-        labels = {"date_naissance": "Date de naissance (facultatif)"}
+        fields = ["nom", "prenom", "date_naissance", "service", "lieu_de_vie"]
+        labels = {"date_naissance": "Date de naissance (facultatif)",
+                  "service": "Service (facultatif)"}
         widgets = {"date_naissance": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
                    "lieu_de_vie": forms.HiddenInput()}
 

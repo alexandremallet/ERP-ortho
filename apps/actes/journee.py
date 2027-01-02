@@ -853,6 +853,7 @@ class SaisiePatientForm(forms.Form):
     date_naissance = forms.DateField(
         label="Date de naissance", required=False,
         widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
+    service = forms.CharField(label="Service (facultatif)", max_length=60, required=False)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -916,6 +917,7 @@ def saisir(request, pk: int):
                     patient = dem.creer_patient(
                         nom=donnees["nom"], prenom=donnees["prenom"],
                         date_naissance=donnees["date_naissance"], lieu=demande.visite.lieu,
+                        service=donnees["service"],
                         utilisateur=request.user)
             except ValidationError as erreur:
                 form.add_error(None, " ".join(erreur.messages))

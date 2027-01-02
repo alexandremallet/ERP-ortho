@@ -790,6 +790,7 @@ def nouvelle_demande(request):
             if choix_patient == f.CHOIX_NOUVEAU:
                 patient = dem.creer_patient(nom=d["patient_nom"], prenom=d["patient_prenom"],
                                             date_naissance=d["patient_naissance"], lieu=lieu,
+                                            service=d["patient_service"],
                                             utilisateur=request.user)
             demandeur = form.demandeur_choisi
             if (d["demandeur"] or "").strip() == f.CHOIX_NOUVEAU:
@@ -920,6 +921,7 @@ def demande_identifier(request, pk):
                         nom=form.cleaned_data["patient_nom"],
                         prenom=form.cleaned_data["patient_prenom"],
                         date_naissance=form.cleaned_data["patient_naissance"],
+                        service=form.cleaned_data["patient_service"],
                         lieu=objet.lieu, utilisateur=request.user)
                 dem.identifier_patient(objet, patient, request.user)
         except (ValidationError, dem.DemandeInvalide) as erreur:

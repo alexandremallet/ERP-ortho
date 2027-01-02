@@ -190,10 +190,10 @@ def signaler_demandes_anciennes(aujourd_hui: date | None = None) -> int:
 
 
 def creer_patient(*, nom: str, prenom: str, lieu: Lieu, date_naissance: date | None = None,
-                  utilisateur=None) -> Patient:
+                  service: str = "", utilisateur=None) -> Patient:
     """Création rapide d'un patient dans le lieu de la demande (brief §3 : le minimum)."""
     patient = Patient(nom=nom.strip(), prenom=prenom.strip(), lieu_de_vie=lieu,
-                      date_naissance=date_naissance)
+                      date_naissance=date_naissance, service=service.strip())
     patient.full_clean()
     patient.save()
     tracer("creation", patient, utilisateur=utilisateur, origine="demande")

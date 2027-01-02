@@ -324,7 +324,7 @@ def lignes_de_l_acte(acte: Acte) -> list[LigneEtablissement]:
     if acte.circuit not in CIRCUITS_ETABLISSEMENT:
         raise services.IncoherenceMontants(
             f"L'acte n°{acte.pk} n'est pas facturable à un établissement.")
-    resident = acte.patient.reference
+    resident = " ".join(p for p in (acte.patient.reference, acte.patient.service) if p)
     montant_acte = Decimal(acte.montant_acte)
     lignes = [LigneEtablissement(
         acte_id=acte.pk, nature=NatureLigne.ACTE, date_acte=acte.date,

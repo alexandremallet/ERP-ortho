@@ -234,3 +234,58 @@ def test_d156_logo_banque_et_signature_sur_la_facture(connecte, papier, utilisat
     assert "Période" not in html  # facture par patient : la date de l'acte suffit
     connecte.post(url, {"action": "enlever"})
     assert services.rendre_html(f).count("data:image/jpeg") == 1
+
+
+def test_d157_service_facultatif_repris_sur_la_facture(connecte, papier):  # noqa: F811
+    from apps.referentiels.models import Patient
+
+    lieu = papier.visite.lieu
+    page = connecte.get(reverse("referentiels:lieu", args=[lieu.pk])).content.decode()
+    assert "Service (facultatif)" in page
+    url = reverse("referentiels:creer_patient")
+    base = {"prenom": "Essai", "lieu_de_vie": lieu.pk}
+    connecte.post(url, {**base, "nom": "Avecservice", "service": "1M2"})
+    connecte.post(url, {**base, "nom": "Sansservice"})
+    assert Patient.objects.get(nom__iexact="Avecservice").service == "1M2"
+    assert Patient.objects.get(nom__iexact="Sansservice").service == ""
+    patient = papier.patient
+    patient.service = "1M2"
+    patient.save()
+    [f] = etablissements.preparer_brouillons_etablissement(
+        lieu, papier.date.replace(day=1), papier.date)
+    assert f"{patient.reference} 1M2" in services.rendre_html(f)
+    assert "1M2" in connecte.get(reverse("referentiels:lieu", args=[lieu.pk])).content.decode()
+
+
+def test_d158_distance_corrigee_recalcule_les_actes_non_factures(papier, utilisateur, generateurs):  # noqa: F811
+    from decimal import Decimal as D
+
+    lieu = papier.visite.lieu
+    lieu.km_aller_retour = D("46")
+    lieu.save()
+    papier.refresh_from_db()
+    assert papier.indemnite_kilometrique == D("15.96")  # 42 km
+    lieu.km_aller_retour = D("50")
+    lieu.save()
+    papier.refresh_from_db()
+    assert papier.indemnite_kilometrique == D("17.48")  # 46 km
+    assert Creance.objects.get(acte=papier).montant == papier.part_etablissement
+    [f] = etablissements.preparer_brouillons_etablissement(
+        lieu, papier.date.replace(day=1), papier.date)
+    f = services.emettre(f, utilisateur, generer_pdf=generateurs)
+    lieu.km_aller_retour = D("60")
+    lieu.save()
+    papier.refresh_from_db()
+    assert papier.indemnite_kilometrique == D("17.48")  # facturé : figé
+
+
+def test_d157_service_depuis_une_demande_de_bilan(connecte, papier):  # noqa: F811
+    from apps.referentiels.models import Patient
+
+    lieu = papier.visite.lieu
+    url = reverse("actes:nouvelle_demande") + f"?lieu={lieu.pk}"
+    assert "Service (facultatif)" in connecte.get(url).content.decode()
+    connecte.post(url, {"lieu": lieu.pk, "patient": "nouveau", "patient_nom": "Demandé",
+                        "patient_prenom": "Essai", "patient_service": "2B",
+                        "date": "2026-04-01", "canal": "telephone"})
+    assert Patient.objects.get(prenom="Essai").service == "2B"

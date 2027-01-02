@@ -2,7 +2,7 @@
 
 - ``Ordonnance`` créée : rattachée d'office à la demande de bilan ouverte du même patient
   qui n'a pas encore d'ordonnance (décision D24, ``demandes.rattacher_ordonnance_d_office``).
-- ``Patient`` dont l'ALD change, ``Lieu`` dont le mode de facturation change (édition en
+- ``Patient`` dont l'ALD change, ``Lieu`` dont le mode de facturation ou la distance change (édition en
   ligne des fiches, notamment) : le circuit des actes non figés concernés peut changer,
   leurs visites sont recalculées — un acte qui sort de l'attente reçoit alors le
   déplacement de sa visite (décision D10). Une erreur de calcul n'empêche jamais
@@ -23,6 +23,15 @@ def _ordonnance_enregistree(sender, instance, created=False, raw=False, **kwargs
     from .demandes import rattacher_ordonnance_d_office
 
     rattacher_ordonnance_d_office(instance)
+
+
+def _km_avant(sender, instance, raw=False, update_fields=None, **kwargs):
+    instance._actes_km_avant = ()
+    if raw or instance.pk is None or (update_fields is not None
+                                      and "km_aller_retour" not in update_fields):
+        return
+    instance._actes_km_avant = tuple(sender.objects.filter(pk=instance.pk).values_list(
+        "km_aller_retour", flat=True))
 
 
 def _memoriser(champ: str):
@@ -72,7 +81,12 @@ def _patient_enregistre(sender, instance, raw=False, created=False, **kwargs):
 def _lieu_enregistre(sender, instance, raw=False, created=False, **kwargs):
     avant = getattr(instance, "_actes_avant", None)
     instance._actes_avant = None
-    if raw or created or avant is None or avant == instance.mode_facturation:
+    # Distance corrigée (décision D158) : les actes pas encore facturés suivent.
+    km_avant = getattr(instance, "_actes_km_avant", ())
+    instance._actes_km_avant = ()
+    km_change = bool(km_avant) and km_avant[0] != instance.km_aller_retour
+    mode_change = avant is not None and avant != instance.mode_facturation
+    if raw or created or not (km_change or mode_change):
         return
     _recalculer(_visites_a_revoir(visite__lieu_id=instance.pk))
 
@@ -88,4 +102,5 @@ def brancher() -> None:
     post_save.connect(_patient_enregistre, sender=Patient, dispatch_uid=_UID + "patient")
     pre_save.connect(_memoriser("mode_facturation"), sender=Lieu,
                      dispatch_uid=_UID + "lieu_avant", weak=False)
+    pre_save.connect(_km_avant, sender=Lieu, dispatch_uid=_UID + "lieu_km_avant")
     post_save.connect(_lieu_enregistre, sender=Lieu, dispatch_uid=_UID + "lieu")
