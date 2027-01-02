@@ -339,3 +339,7 @@ de la base, pas cette fonction.
 | N° | Décision | Où |
 | --- | --- | --- |
 | D149 | L'annonce d'une visite peut partir à tout contact de l'établissement ayant un e-mail : IDEC, infirmière, secrétariat, médecin coordonnateur, direction, diététicienne, hôtesse repas, autre. Restent exclus les médecins, aidants, tuteurs et notaires : l'e-mail nomme les patients. | `apps/actes/demandes.py` (`TYPES_ANNONCE`) |
+| D150 | La facture se relit et s'envoie en bas du bilan, sans changer de page : aperçu de la facture et du message, case de relecture, un seul bouton qui émet et envoie. Afficher la page n'écrit rien. Facture mensuelle d'établissement : toujours depuis l'écran Établissements. | `apps/bilans/vues_suite.py`, `message_previsionnel` |
+| D151 | La demande d'ordonnance (à établir ou à corriger) se prépare et s'envoie en bas du bilan, quel que soit le payeur. Quand la facture n'attend pas l'ordonnance, la demande reste ouverte jusqu'à la réception de celle-ci (`hors_attente`). Un seul courrier par médecin, comme avant. | `preparer_demande_de_l_acte` |
+| D152 | Aucun champ de la trame de bilan n'est obligatoire pour terminer (remplace l'exigence de D134). Ce qui est vide est rappelé. Le trouble n'est toujours jamais déduit. | `manquants_entete` |
+| D153 | Un bilan rédigé et envoyé avant le logiciel se note « déjà fait et envoyé » : aucun PDF, aucun envoi, tâches closes, facturable. « Rouvrir » revient en arrière. | `noter_fait_hors_logiciel` |

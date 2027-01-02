@@ -4,7 +4,7 @@
   Contexte : c (views.contexte_rubrique).
 {% endcomment %}
 {% with r=c.r %}
-<form class="rubrique{% if c.etat == 'ok' %} rubrique-ok{% elif c.etat == 'erreur' %} rubrique-erreur{% endif %}{% if not c.renseignee %} rubrique-vide{% endif %}{% if c.alerte %} rubrique-a-cocher{% endif %}"
+<form class="rubrique{% if c.etat == 'ok' %} rubrique-ok{% elif c.etat == 'erreur' %} rubrique-erreur{% endif %}{% if not c.renseignee %} rubrique-vide{% endif %}"
       id="rubrique-{{ r.code }}" data-rubrique="{{ r.code }}"{% if c.oob %} hx-swap-oob="true"{% endif %}
       {% if c.modifiable %}method="post" action="{% url 'bilans:rubrique' c.bilan.pk r.code %}"
       hx-post="{% url 'bilans:rubrique' c.bilan.pk r.code %}" hx-trigger="change" hx-target="this" hx-swap="outerHTML" hx-sync="this:replace"{% endif %}>
@@ -38,7 +38,6 @@
         {% endif %}
       </div>
       {% endif %}
-      {% if c.alerte %}<p class="rappel rappel-alerte diagnostic-a-cocher" role="status">{{ c.alerte }}</p>{% endif %}
       {% if r.type == "choix_autre" %}
         <label class="sous-champ"><span>Autre</span><input type="text" name="autre" value="{{ c.autre }}" autocomplete="off"></label>
       {% endif %}

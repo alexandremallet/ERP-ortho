@@ -54,7 +54,7 @@ class Bilan(SansSuppression):
     acte = models.OneToOneField(Acte, on_delete=models.PROTECT, related_name="bilan")
     type_bilan = models.CharField("type de bilan", max_length=20, choices=TypeBilan.choices,
                                   default=TypeBilan.DEGLUTITION)
-    titre = models.CharField(max_length=200)
+    titre = models.CharField(max_length=200, blank=True)
     indications = models.TextField(blank=True)
     observations_generales = models.TextField("observations générales", blank=True)
     conclusion = models.TextField(blank=True)
@@ -114,6 +114,12 @@ class Bilan(SansSuppression):
     @property
     def est_fige(self) -> bool:
         return not self.est_brouillon
+
+    @property
+    def fait_hors_logiciel(self) -> bool:
+        """Compte rendu rédigé et envoyé avant ou sans le logiciel (décision D153) : noté
+        « envoyé », sans PDF ici."""
+        return self.statut == StatutBilan.ENVOYE and self.document_id is None
 
     def save(self, *args, **kwargs):
         if self.pk and not self._state.adding:

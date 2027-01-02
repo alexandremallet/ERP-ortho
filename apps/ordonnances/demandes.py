@@ -383,7 +383,45 @@ def _demande_a_completer(medecin: Contact, utilisateur=None):
     return demande, a_refaire
 
 
-def preparer_demandes(utilisateur=None) -> list[DemandeMedecin]:
+def preparer_demande_de_l_acte(acte: Acte, utilisateur=None, *, medecin_defaut=None
+                               ) -> DemandeMedecin:
+    """Décision D151 : demande au médecin préparée depuis le bilan, pour CET acte, quel que
+    soit son circuit (même quand l'établissement paie, l'ordonnance peut manquer).
+
+    Le courrier reste unique par médecin : ses autres patients en attente y figurent aussi.
+    Les demandes des autres médecins ne sont pas touchées. ``medecin_defaut`` sert quand
+    ni l'acte, ni l'ordonnance, ni la fiche du patient ne nomment de médecin."""
+    acte = Acte.objects.select_related(
+        "patient__prescripteur_habituel", "patient__medecin_traitant", "prescripteur",
+        "visite__lieu", "nomenclature").get(pk=acte.pk)
+    point = _points_actifs().filter(acte=acte).select_related("demande").first()
+    if point is not None:
+        return _recharger(point.demande)
+    if acte.base_prise_en_charge != BasePriseEnCharge.ORDONNANCE:
+        raise DemandeInvalide("Cet acte est en accès direct : aucune ordonnance à demander.")
+    faits = _faits_du_point(acte)
+    if faits is False:
+        raise DemandeInvalide("Contrôlez d'abord l'ordonnance déjà enregistrée.")
+    ordonnance, nc, question_ald = faits
+    medecin = medecin_de(acte, ordonnance) or medecin_defaut
+    if medecin is None:
+        raise DemandeInvalide("Aucun médecin n'est connu pour ce patient : renseignez son "
+                              "médecin traitant sur sa fiche.")
+    if not regles_demandes.a_demander(_point_patient(
+            patient=acte.patient, acte=acte, ordonnance=ordonnance,
+            intitule=acte.nomenclature.libelle, non_conformites=nc,
+            question_ald=question_ald)):
+        raise DemandeInvalide("Rien à demander au médecin pour cet acte.")
+    preparer_demandes(utilisateur, medecin_seul=medecin, acte_demande=acte)
+    point = _points_actifs().filter(acte=acte).select_related("demande").first()
+    if point is None:
+        raise DemandeInvalide("Un courrier à ce médecin est déjà confirmé et va partir : "
+                              "recommencez après son départ.")
+    return _recharger(point.demande)
+
+
+def preparer_demandes(utilisateur=None, *, medecin_seul: Contact | None = None,
+                      acte_demande: Acte | None = None) -> list[DemandeMedecin]:
     """Une demande « à envoyer » par médecin, regroupant tous ses patients en attente et
     tous leurs points, plus la demande d'ADELI si sa fiche n'en a pas (§6.3, §7 règle 5).
 
@@ -391,17 +429,27 @@ def preparer_demandes(utilisateur=None) -> list[DemandeMedecin]:
     était déjà préparé, il est annulé (rien n'était parti) et refait. Un acte sans
     médecin ouvre une tâche « prescripteur à renseigner » et est laissé de côté.
     Rend les demandes créées ou complétées.
+
+    ``medecin_seul`` et ``acte_demande`` : voir ``preparer_demande_de_l_acte``.
     """
     elements: list[tuple[int, PointPatient]] = []
     donnees: dict[int, list[dict]] = {}
     medecins: dict[int, Contact] = {}
 
-    for acte in actes_en_attente():
+    actes = list(actes_en_attente())
+    en_attente = {a.pk for a in actes}
+    if acte_demande is not None and acte_demande.pk not in en_attente:
+        actes.append(acte_demande)
+    for acte in actes:
         faits = _faits_du_point(acte)
         if faits is False:
             continue
         ordonnance, nc, question_ald = faits
         medecin = medecin_de(acte, ordonnance)
+        if medecin is None and acte_demande is not None and acte.pk == acte_demande.pk:
+            medecin = medecin_seul
+        if medecin_seul is not None and medecin != medecin_seul:
+            continue
         if medecin is None:
             taches.ouvrir(
                 Tache.Type.ORDONNANCE,
@@ -420,11 +468,14 @@ def preparer_demandes(utilisateur=None) -> list[DemandeMedecin]:
         medecins[medecin.pk] = medecin
         donnees.setdefault(medecin.pk, []).append(
             {"patient": acte.patient, "acte": acte, "ordonnance": ordonnance,
-             "nc": nc, "question_ald": question_ald, "point": point}
+             "nc": nc, "question_ald": question_ald, "point": point,
+             "hors_attente": acte.pk not in en_attente}
         )
 
     for ordonnance in _ordonnances_sans_acte_a_demander():
         medecin = _medecin_sans_acte(ordonnance)
+        if medecin_seul is not None and medecin != medecin_seul:
+            continue
         if ordonnance.nomenclature_prevue_id is None or medecin is None:
             # DÉCISION PROVISOIRE : sans acte prévu, aucun intitulé à demander ; sans
             # médecin, aucun destinataire. Une tâche le signale.
@@ -471,6 +522,7 @@ def preparer_demandes(utilisateur=None) -> list[DemandeMedecin]:
                     non_conformites=[nc.value for nc in d["nc"]],
                     question_ald=d["question_ald"],
                     demande_ordonnance=regles_demandes.demande_nouvelle_ordonnance(point),
+                    hors_attente=d.get("hors_attente", False),
                 )
             if not medecin.adeli and not demande.demande_adeli:
                 demande.demande_adeli = True
@@ -1061,7 +1113,7 @@ def _actualiser_point(point: PointDemande) -> bool:
         return False
     if point.acte_id is not None:
         acte = Acte.objects.get(pk=point.acte_id)
-        if acte.circuit != CircuitFacturation.E:
+        if acte.circuit != CircuitFacturation.E and not point.hors_attente:
             repondu = point.ordonnance_recue_id is not None or point.ald_repondue_le is not None
             _clore_point(point, Resolution.REPONDU if repondu else Resolution.DEBLOQUE)
             return True

@@ -614,6 +614,11 @@ class PointDemande(SansSuppression):
     demande_ordonnance = models.BooleanField(
         "une nouvelle ordonnance est demandée", default=False,
     )
+    # Décision D151 : ordonnance demandée depuis le bilan pour un acte dont la facture ne
+    # l'attend pas (établissement payeur, montant total). Seule l'ordonnance reçue clôt ce
+    # point : le circuit de l'acte, lui, ne dit rien de l'ordonnance.
+    hors_attente = models.BooleanField(
+        "demandée alors que la facture ne l'attend pas", default=False, editable=False)
     actif = models.BooleanField(default=True, editable=False)
     ordonnance_recue = models.ForeignKey(
         Ordonnance, on_delete=models.PROTECT, related_name="+", null=True, blank=True,

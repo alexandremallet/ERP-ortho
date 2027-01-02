@@ -1055,12 +1055,20 @@ def _envoi_de(demande: DemandeMedecin, envoi_pk: int) -> Envoi:
     return Envoi.objects.get(pk=envoi_pk)
 
 
+def _retour_apres_envoi(request, pk: int) -> str:
+    """La demande ; ou le bilan d'où le courrier a été confirmé (décision D151)."""
+    bilan = request.POST.get("retour_bilan", "")
+    if bilan.isdecimal():
+        return reverse("bilans:bilan", args=[int(bilan)]) + "#ordonnance"
+    return reverse("ordonnances:demande", args=[pk]) + "#envoi"
+
+
 @require_POST
 def confirmer_envoi(request, pk, envoi_pk):
     """« Confirmer et envoyer » : seule action qui fait partir le courrier (ou sa relance)."""
     objet = get_object_or_404(DemandeMedecin, pk=pk)
     envoi = _envoi_de(objet, envoi_pk)
-    retour = reverse("ordonnances:demande", args=[pk]) + "#envoi"
+    retour = _retour_apres_envoi(request, pk)
     try:
         envoi = envois.expedier(envois.confirmer(envoi, request.user))
     except ConnecteurReelIndisponible:
@@ -1092,7 +1100,7 @@ def envoi_manuel(request, pk, envoi_pk):
     """« Je l'ai envoyé » : envoi Apicrypt ou MSSanté fait à la main, noté d'un clic."""
     objet = get_object_or_404(DemandeMedecin, pk=pk)
     envoi = _envoi_de(objet, envoi_pk)
-    retour = reverse("ordonnances:demande", args=[pk]) + "#envoi"
+    retour = _retour_apres_envoi(request, pk)
     if envoi.canal not in CANAUX_ENVOI_MANUEL:
         messages.error(request, "Seul un envoi Apicrypt ou MSSanté se note envoyé à la main.")
         return redirect(retour)

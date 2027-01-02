@@ -110,13 +110,6 @@ class RubriqueInvalide(ErreurBilan):
         super().__init__(" ; ".join(self.erreurs))
 
 
-class EnTeteIncomplete(ErreurBilan):
-    def __init__(self, manquants: list[tuple[str, str]]):
-        self.manquants = manquants
-        super().__init__("À renseigner avant de finaliser : "
-                         + ", ".join(libelle for _, libelle in manquants) + ".")
-
-
 class CotationRefusee(ErreurBilan):
     """L'acte refuse la cotation (acte facturé, tarif absent…)."""
 
@@ -298,6 +291,8 @@ def precedents_possibles(bilan: Bilan):
     return (Bilan.objects.filter(acte__patient_id=acte.patient_id,
                                  statut__in=(StatutBilan.FINALISE, StatutBilan.ENVOYE),
                                  acte__date__lte=acte.date)
+            # Noté « fait hors du logiciel » (D153) : trame vide, rien à recopier.
+            .exclude(statut=StatutBilan.ENVOYE, document__isnull=True)
             .exclude(pk=bilan.pk).select_related("acte").order_by("-acte__date", "-pk"))
 
 
@@ -548,10 +543,9 @@ def modifier_date(bilan: Bilan, nouvelle_date, utilisateur) -> ChangementDate:
 
 
 def manquants_entete(bilan: Bilan) -> list[tuple[str, str]]:
-    """Ce qui manque pour finaliser : (code, libellé). Rubriques obligatoires (titre,
-    en-tête) encore vides, puis le diagnostic (décision D134, version 5 : le trouble, et
-    pour une dysphagie son degré). Tant qu'il en manque, le compte rendu ne peut pas être
-    finalisé, donc pas envoyé ; la saisie, elle, reste libre."""
+    """Ce qui est laissé vide dans l'en-tête et le diagnostic : (code, libellé). Simple
+    rappel avant de terminer (décision D152, qui remplace l'exigence de D134) : aucun champ
+    de la trame n'est obligatoire. Le trouble laissé vide n'est toujours pas déduit."""
     bilan = Bilan.objects.select_related("acte__patient", "acte__nomenclature",
                                          "destinataire", "deglutition").get(pk=bilan.pk)
     manquants = []
@@ -604,7 +598,7 @@ def nom_fichier_fiche(bilan: Bilan) -> str:
 
 
 def finaliser(bilan: Bilan, utilisateur, *, generer_pdf: GenerateurPDF | None = None) -> Bilan:
-    """Contrôle l'en-tête, produit et range le PDF (type crbo), fige le compte rendu.
+    """Produit et range le PDF (type crbo), fige le compte rendu.
 
     Tout ou rien : si le PDF échoue, le bilan reste brouillon et aucun fichier ne reste.
     """
@@ -616,9 +610,6 @@ def finaliser(bilan: Bilan, utilisateur, *, generer_pdf: GenerateurPDF | None = 
             bilan = Bilan.objects.select_for_update().get(pk=bilan.pk)
             if not bilan.est_brouillon:
                 raise BilanFige("Ce compte rendu est déjà finalisé.")
-            manquants = manquants_entete(bilan)
-            if manquants:
-                raise EnTeteIncomplete(manquants)
             bilan = Bilan.objects.select_related("acte__patient").get(pk=bilan.pk)
             document = _produire_pdf(rendu.html_crbo(bilan), generer_pdf,
                                      type_document=TypeDocument.CRBO,
@@ -711,6 +702,27 @@ def rouvrir(bilan: Bilan, motif: str, utilisateur) -> Bilan:
                       cle=cle_tache_rediger(bilan.acte_id), objet=bilan.acte,
                       url_cible=url_bilan(bilan), rouvrir=True, utilisateur=utilisateur)
         synchroniser_taches(bilan.acte)
+    return bilan
+
+
+def noter_fait_hors_logiciel(bilan: Bilan, utilisateur) -> Bilan:
+    """Décision D153 : bilan réalisé, rédigé et envoyé avant ou sans le logiciel. La trame
+    reste telle quelle, aucun PDF n'est produit ; le patient passe dans « réalisé et
+    envoyé » et les tâches du compte rendu se closent. « Rouvrir » revient en arrière."""
+    _exiger_utilisateur(utilisateur)
+    with transaction.atomic():
+        bilan = Bilan.objects.select_for_update().select_related("acte").get(pk=bilan.pk)
+        if not bilan.est_brouillon:
+            raise BilanFige("Ce compte rendu est déjà terminé.")
+        bilan.statut = StatutBilan.ENVOYE
+        bilan.finalise_le = horloge.maintenant()
+        bilan.save(update_fields=["statut", "finalise_le", "modifie_le"])
+        tracer("bilan_fait_hors_logiciel", bilan, utilisateur=utilisateur,
+               revision=bilan.revision)
+        taches.clore(cle_tache_acces_direct(bilan.acte_id), statut=Tache.Statut.FAITE,
+                     utilisateur=utilisateur)
+        synchroniser_taches(bilan.acte)
+        oublier_propositions(bilan, utilisateur)
     return bilan
 
 
@@ -923,7 +935,9 @@ def _apres_envoi(bilan: Bilan, envoi: Envoi, utilisateur) -> None:
             pk=bilan.pk)
         tracer("crbo_envoye", bilan, utilisateur=utilisateur, envoi=envoi.pk,
                canal=envoi.canal, destinataire=envoi.destinataire_id, simule=envoi.simule)
-        if envoi.destinataire_id == bilan.destinataire_id and bilan.statut == StatutBilan.FINALISE:
+        # Sans médecin destinataire (champ facultatif, D152), tout envoi parti compte.
+        if bilan.statut == StatutBilan.FINALISE and (
+                bilan.destinataire_id is None or envoi.destinataire_id == bilan.destinataire_id):
             bilan.statut = StatutBilan.ENVOYE
             bilan.save(update_fields=["statut", "modifie_le"])
             tracer("bilan_statut", bilan, utilisateur=utilisateur, de=StatutBilan.FINALISE,
@@ -944,9 +958,10 @@ def rattraper_envois(bilan: Bilan) -> Bilan:
     bilan = Bilan.objects.get(pk=bilan.pk)
     if bilan.statut != StatutBilan.FINALISE or bilan.document_id is None:
         return bilan
-    parti = envois_de(bilan).filter(statut=StatutEnvoi.ENVOYE,
-                                    destinataire_id=bilan.destinataire_id,
-                                    pieces=bilan.document_id).first()
+    partis = envois_de(bilan).filter(statut=StatutEnvoi.ENVOYE, pieces=bilan.document_id)
+    if bilan.destinataire_id is not None:
+        partis = partis.filter(destinataire_id=bilan.destinataire_id)
+    parti = partis.first()
     if parti is not None:
         _apres_envoi(bilan, parti, None)
     return Bilan.objects.get(pk=bilan.pk)

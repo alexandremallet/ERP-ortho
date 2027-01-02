@@ -1,0 +1,34 @@
+{% comment %}Décision D151 : demande d'ordonnance (à établir ou à corriger) au médecin, sans
+   changer de page. o : vues_suite.contexte_ordonnance.{% endcomment %}
+<section class="groupe-champs suite-bilan" id="ordonnance">
+  <h2>Ordonnance du médecin</h2>
+  {% if o.point %}
+    {% if o.autres_patients %}<p class="rappel">Un seul courrier par médecin : celui-ci concerne aussi {{ o.autres_patients }} autre{{ o.autres_patients|pluralize }} patient{{ o.autres_patients|pluralize }} en attente.</p>{% endif %}
+    {% if o.partie %}
+      <p>Demande au Dr {{ o.medecin }} : {{ o.demande.get_statut_display|lower }}{% if o.demande.envoyee_le %}, partie le {{ o.demande.envoyee_le|date:"d/m/Y" }}{% endif %}.</p>
+      {% if o.point.demande_ordonnance %}<p><a class="bouton bouton-principal" href="{% url 'ordonnances:recevoir' o.point.pk %}">J'ai reçu l'ordonnance</a></p>{% endif %}
+    {% elif o.sans_canal %}
+      <p class="rappel rappel-alerte">Le Dr {{ o.medecin }} n'a ni e-mail, ni messagerie sécurisée, ni adresse postale : ajoutez-en une sur sa fiche.</p>
+      <p><a class="bouton" href="{% url 'referentiels:contact' o.medecin.pk %}">Ouvrir la fiche du médecin</a></p>
+    {% elif o.a_refaire %}
+      <form method="post" action="{% url 'bilans:suite_ordonnance' o.bilan.pk %}">{% csrf_token %}
+        <button type="submit" class="bouton bouton-principal">Afficher le courrier au Dr {{ o.medecin }}</button>
+      </form>
+    {% else %}
+      {% include "ordonnances/_apercu_envoi.html" with a=o.apercu envoi=o.envoi demande=o.demande %}
+      <p class="aide">Pour ne pas l'envoyer, ne faites rien : le courrier reste en attente.</p>
+    {% endif %}
+    <p><a class="bouton" href="{% url 'ordonnances:demande' o.demande.pk %}">Ouvrir la demande</a></p>
+  {% elif o.demandable %}
+    <p>{% if o.correction %}L'ordonnance est à corriger.{% else %}Aucune ordonnance pour ce bilan.{% endif %} Le courrier au Dr {{ o.medecin }} s'affiche ici pour relecture. Rien ne part à cette étape.</p>
+    <form method="post" action="{% url 'bilans:suite_ordonnance' o.bilan.pk %}">{% csrf_token %}
+      <button type="submit" class="bouton bouton-principal">{% if o.correction %}Demander la correction{% else %}Demander l'ordonnance{% endif %}</button>
+    </form>
+  {% elif o.raison %}
+    <p>{{ o.raison }}</p>
+    {% if o.url_ordonnance %}<p><a class="bouton" href="{{ o.url_ordonnance }}">Contrôler l'ordonnance</a></p>{% elif o.url_acte %}<p><a class="bouton" href="{{ o.url_acte }}">Ouvrir l'acte</a></p>{% endif %}
+  {% else %}
+    <p class="rappel rappel-attention">Aucun médecin connu pour ce patient : renseignez son médecin traitant sur sa fiche.</p>
+    <p><a class="bouton" href="{{ o.url_patient }}">Ouvrir la fiche du patient</a></p>
+  {% endif %}
+</section>

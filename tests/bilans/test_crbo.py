@@ -303,25 +303,18 @@ def test_seance_sans_compte_rendu(patient, creer_acte, utilisateur):
 # --- Finalisation --------------------------------------------------------------------------
 
 
-def test_finalisation_refusee_si_en_tete_incomplet(acte, utilisateur, faux_pdf, cabinet):
-    bilan = services.creer_pour_acte(acte, utilisateur)  # indications vides
-    with pytest.raises(services.EnTeteIncomplete) as erreur:
-        services.finaliser(bilan, utilisateur, generer_pdf=faux_pdf)
-    # Décision D134 : le trouble manque aussi (il est exigé, jamais déduit).
-    assert [c for c, _ in erreur.value.manquants] == ["indications", "nature_trouble"]
-    bilan.refresh_from_db()
-    assert bilan.statut == StatutBilan.BROUILLON and bilan.document_id is None
-    assert faux_pdf.html == []
-
-
-def test_finalisation_refusee_sans_naissance_ni_destinataire(lieu, creer_patient, creer_acte,
-                                                             utilisateur, faux_pdf, cabinet):
+def test_d152_finalisation_possible_sans_rien_remplir(lieu, creer_patient, creer_acte,
+                                                     utilisateur, faux_pdf, cabinet):
+    """Décision D152 : aucun champ de la trame n'est obligatoire, titre et en-tête compris."""
     patient = creer_patient(lieu, naissance=False)
     bilan = services.creer_pour_acte(creer_acte(patient), utilisateur)
-    with pytest.raises(services.EnTeteIncomplete) as erreur:
-        services.finaliser(bilan, utilisateur, generer_pdf=faux_pdf)
-    assert {c for c, _ in erreur.value.manquants} == {"naissance", "indications", "destinataire",
-                                                      "nature_trouble"}
+    bilan.titre = ""
+    bilan.full_clean()
+    bilan.save()
+    assert {c for c, _ in services.manquants_entete(bilan)} == {
+        "titre", "naissance", "indications", "destinataire", "nature_trouble"}
+    bilan = services.finaliser(bilan, utilisateur, generer_pdf=faux_pdf)
+    assert bilan.statut == StatutBilan.FINALISE and len(faux_pdf.html) == 1
 
 
 def test_finalisation_fige_le_compte_rendu(bilan, remplir, utilisateur, faux_pdf):
@@ -614,24 +607,17 @@ def test_d134_presbyphagie_sans_degre(bilan, utilisateur):
     assert services.manquants_entete(bilan) == []  # pas de degré à demander
 
 
-def test_d134_trouble_exige_jamais_deduit(bilan_vide, utilisateur, faux_pdf):
+def test_trouble_jamais_deduit(bilan_vide, utilisateur, faux_pdf):
     """Un degré coché sans trouble : rien n'est déduit, le compte rendu n'écrit aucun
-    trouble et ne peut pas être finalisé (donc pas envoyé) ; une dysphagie sans degré non
-    plus. La saisie, elle, est enregistrée."""
+    trouble ; le manque est rappelé, sans bloquer (décision D152)."""
     bilan = bilan_vide
     services.enregistrer_rubrique(bilan, "severite_dysphagie", {"choix": "severe"},
                                   utilisateur)
     assert re.search(r'<div class="trouble"[^>]*hidden>', rendu.html_crbo(bilan))
-    with pytest.raises(services.EnTeteIncomplete) as erreur:
-        services.finaliser(bilan, utilisateur, generer_pdf=faux_pdf)
-    assert erreur.value.manquants == [("nature_trouble", sch.MANQUE_TROUBLE)]
-    assert "Trouble (dysphagie ou presbyphagie)" in str(erreur.value)
+    assert services.manquants_entete(bilan) == [("nature_trouble", sch.MANQUE_TROUBLE)]
     services.enregistrer_rubrique(bilan, "severite_dysphagie", {"choix": None}, utilisateur)
     services.enregistrer_rubrique(bilan, "nature_trouble", {"choix": "dysphagie"}, utilisateur)
     assert services.manquants_entete(bilan) == [("severite_dysphagie", sch.MANQUE_SEVERITE)]
-    with pytest.raises(services.EnTeteIncomplete):
-        services.finaliser(bilan, utilisateur, generer_pdf=faux_pdf)
-    assert faux_pdf.html == [] and Bilan.objects.get(pk=bilan.pk).statut == StatutBilan.BROUILLON
     services.enregistrer_rubrique(bilan, "severite_dysphagie", {"choix": "legere"}, utilisateur)
     finalise = services.finaliser(bilan, utilisateur, generer_pdf=faux_pdf)
     assert "Dysphagie légère" in re.sub(r"\s+", " ", _texte(faux_pdf.html[-1]))

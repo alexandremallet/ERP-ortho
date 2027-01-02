@@ -4,7 +4,7 @@ Aucune URL de suppression : rien ne se supprime (brief §3).
 """
 from django.urls import path
 
-from . import views, vues_assistant, vues_envoi
+from . import views, vues_assistant, vues_envoi, vues_suite
 
 app_name = "bilans"
 
@@ -22,6 +22,9 @@ urlpatterns = [
     path("<int:pk>/copier/", views.copier, name="copier"),
     path("<int:pk>/apercu/", views.apercu, name="apercu"),
     path("<int:pk>/finaliser/", views.finaliser, name="finaliser"),
+    path("<int:pk>/fait-hors-logiciel/", vues_suite.fait_hors_logiciel, name="fait_hors_logiciel"),
+    path("<int:pk>/facture/", vues_suite.facture, name="suite_facture"),
+    path("<int:pk>/ordonnance/", vues_suite.ordonnance, name="suite_ordonnance"),
     path("<int:pk>/rouvrir/", views.rouvrir, name="rouvrir"),
     path("<int:pk>/pdf/", views.pdf, name="pdf"),
     path("<int:pk>/revisions/<int:numero>/pdf/", views.pdf_revision, name="pdf_revision"),

@@ -3,6 +3,13 @@
 Écrites pour l'utilisatrice, en phrases courtes, la plus récente en haut. Le premier chapitre
 s'affiche dans le logiciel (Plus → Mise à jour du logiciel) quand la version est prête.
 
+## 02/01/2027 — tout finir depuis le bilan
+
+- En bas du bilan, un bloc « Facture » : la facture s'affiche, on la relit, puis « Envoyer la facture » la fait partir. Si on ne clique pas, rien ne part.
+- Juste en dessous, un bloc « Ordonnance du médecin » : le courrier qui demande l'ordonnance, ou sa correction, s'affiche, puis « Confirmer et envoyer ». Il marche aussi quand c'est l'établissement qui paie.
+- Plus aucun champ de la trame n'est obligatoire. Avant de terminer, le logiciel rappelle seulement ce qui est resté vide.
+- Anciens bilans : « Bilan déjà rédigé et envoyé avant le logiciel » range le patient dans « réalisé et envoyé » sans remplir la trame. La facture et l'ordonnance restent possibles.
+
 ## 01/01/2027 — corrections
 
 - « Prévenir l'établissement » propose maintenant tous les contacts de l'établissement qui ont une adresse e-mail (infirmières, direction, médecin coordonnateur…), plus seulement l'IDEC et le secrétariat.

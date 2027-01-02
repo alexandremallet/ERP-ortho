@@ -685,6 +685,30 @@ def preparer_envoi(facture: Facture) -> Envoi | None:
     )
 
 
+def message_previsionnel(facture: Facture):
+    """Message qui accompagnera la facture encore en brouillon, avec le numéro et les dates
+    qu'elle recevrait aujourd'hui (rien n'est réservé ni enregistré) : décision D150, la
+    facture se relit et s'envoie d'un seul geste depuis le bilan."""
+    from . import etablissements
+
+    facture = Facture.objects.select_related("patient", "destinataire", "lieu", "entite").get(
+        pk=facture.pk)
+    aujourd_hui = horloge.aujourdhui()
+    numero = numerotation.apercu_suivant(SerieNumero.FACTURE, aujourd_hui)
+    facture.numero = numero
+    facture.date_emission = aujourd_hui
+    facture.echeance = aujourd_hui + timedelta(
+        days=ParametresFacturation.charger().echeance_jours)
+    if facture.est_etablissement:
+        facture.reference_paiement = etablissements.reference(facture, numero)
+        facture.destinataire_nom = etablissements.coordonnees_destinataire(facture)[0]
+        return etablissements.message_envoi_facture_etablissement(facture, lieu=facture.lieu)
+    facture.reference_paiement = reference_paiement(facture.patient.nom, facture.patient.prenom,
+                                                    numero)
+    return message_envoi_facture(facture, contact=facture.destinataire,
+                                 lieu=lieu_de_facture(facture))
+
+
 def _marquer_envoyee(facture: Facture, envoi: Envoi, utilisateur=None) -> Facture:
     if facture.statut != StatutFacture.EMISE:
         return facture

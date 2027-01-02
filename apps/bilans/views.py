@@ -226,33 +226,21 @@ def contexte_rubrique(bilan: Bilan, rubrique: sch.Rubrique, *, valeur=None, etat
     return contexte
 
 
-# Décision D134 : ce que l'écran demande sous les boutons du diagnostic, tant que le compte
-# rendu ne peut pas être finalisé (donc pas envoyé). La saisie reste libre.
-ALERTE_TROUBLE = ("À cocher : « Dysphagie » ou « Presbyphagie ». Sans ce choix, le compte "
-                  "rendu ne peut être ni finalisé ni envoyé.")
-ALERTE_SEVERITE = ("À cocher : la sévérité de la dysphagie, de « Légère » à « Sévère ». Sans "
-                   "ce choix, le compte rendu ne peut être ni finalisé ni envoyé.")
 AIDE_SANS_DEGRE = "Presbyphagie : pas de degré à choisir."
 AIDE_DEGRES_DYSPHAGIE = "Les degrés ne concernent que la dysphagie."
 
 
 def _contexte_diagnostic(bilan: Bilan, rubrique: sch.Rubrique) -> dict:
-    """Trouble et sévérité (version 5) : alerte tant qu'il manque un choix, degrés retirés
-    pour une presbyphagie (seul le commentaire du diagnostic reste)."""
+    """Sévérité (version 5) : degrés retirés pour une presbyphagie (seul le commentaire du
+    diagnostic reste). Aucune alerte sur un choix laissé vide (décision D152)."""
     schema = bilan.deglutition.schema
-    if not (schema.trouble_exige and bilan.est_brouillon) or rubrique.code not in (
-            sch.NATURE_TROUBLE, sch.SEVERITE):
+    if not (schema.trouble_exige and bilan.est_brouillon) or rubrique.code != sch.SEVERITE:
         return {}
-    donnees = bilan.deglutition.donnees or {}
-    manques = dict(sch.manques_diagnostic(schema, donnees))
-    if rubrique.code == sch.NATURE_TROUBLE:
-        return {"alerte": ALERTE_TROUBLE if sch.NATURE_TROUBLE in manques else ""}
-    nature = sch.nature_choisie(donnees)
+    nature = sch.nature_choisie(bilan.deglutition.donnees or {})
     return {
         "sans_degre": sch.sans_degre(schema, nature),
         "aide_degres": AIDE_SANS_DEGRE if sch.sans_degre(schema, nature)
         else (AIDE_DEGRES_DYSPHAGIE if nature is None else ""),
-        "alerte": ALERTE_SEVERITE if sch.SEVERITE in manques else "",
     }
 
 
@@ -384,7 +372,7 @@ def bilan(request, pk):
     acte = bilan.acte
     envois = list(services.envois_de(bilan).select_related("destinataire").order_by("-cree_le",
                                                                                      "-pk"))
-    from . import vues_assistant, vues_envoi
+    from . import vues_assistant, vues_envoi, vues_suite
 
     assistant = vues_assistant.disponible(bilan)
     dictee = ParametresBilans.charger().proposer_dictee
@@ -396,6 +384,10 @@ def bilan(request, pk):
         "notes_visibles": bilan.est_brouillon and (dictee or bool(bilan.notes_dictees)),
         # Décision D83 : bloc « Envoyer le compte rendu » sous le bilan.
         "envoi": vues_envoi.contexte_envoi(bilan),
+        # Décisions D150 et D151 : facture et ordonnance, en bas du bilan.
+        "suite_facture": vues_suite.contexte_facture(bilan),
+        "suite_ordonnance": vues_suite.contexte_ordonnance(bilan),
+        "retour_bilan": bilan.pk,
         "aide_notes": AIDE_NOTES,
         "assistant_dictee": vues_assistant.contexte_dictee(bilan) if assistant else {},
         "assistant_redaction": vues_assistant.contexte_redaction(bilan) if assistant else {},
@@ -557,9 +549,6 @@ def finaliser(request, pk):
         return redirect(_url_bilan(bilan, "finaliser"))
     try:
         services.finaliser(bilan, request.user, generer_pdf=generateur_pdf())
-    except services.EnTeteIncomplete as erreur:
-        messages.error(request, str(erreur))
-        return redirect(_url_bilan(bilan, "finaliser"))
     except services.ErreurBilan as erreur:
         messages.error(request, str(erreur))
         return redirect(_url_bilan(bilan, "finaliser"))

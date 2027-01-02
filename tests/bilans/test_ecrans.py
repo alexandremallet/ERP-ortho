@@ -60,6 +60,9 @@ def test_toutes_les_pages_exigent_une_session(client, brouillon):
         ("get", reverse("bilans:apercu", args=[pk])),
         ("post", reverse("bilans:finaliser", args=[pk])),
         ("post", reverse("bilans:rouvrir", args=[pk])),
+        ("post", reverse("bilans:fait_hors_logiciel", args=[pk])),
+        ("post", reverse("bilans:suite_facture", args=[pk])),
+        ("post", reverse("bilans:suite_ordonnance", args=[pk])),
         ("get", reverse("bilans:pdf", args=[pk])),
         ("get", reverse("bilans:pdf_revision", args=[pk, 1])),
         ("get", reverse("bilans:apercu_fiche", args=[pk])),
@@ -458,7 +461,7 @@ def test_d104_choix_du_trouble_enregistre_et_relu(connecte, brouillon):  # noqa:
 def test_d134_presbyphagie_retire_les_degres_a_l_ecran(connecte, brouillon):  # noqa: F811
     """Choisir « Presbyphagie » efface le degré coché et retire les cinq degrés de l'écran
     (la sévérité est renvoyée avec le trouble) ; le commentaire du diagnostic reste.
-    Revenir à « Dysphagie » les propose de nouveau, et demande d'en cocher un."""
+    Revenir à « Dysphagie » les propose de nouveau."""
     url = reverse("bilans:rubrique", args=[brouillon.pk, "nature_trouble"])
     reponse = connecte.post(url, {"choix": "presbyphagie"}, **HX).content.decode()
     assert BilanDeglutition.objects.get(bilan=brouillon).donnees == {
@@ -468,50 +471,27 @@ def test_d134_presbyphagie_retire_les_degres_a_l_ecran(connecte, brouillon):  # 
     assert 'name="choix"' not in severite and ">Légère<" not in severite
     assert "Presbyphagie : pas de degré à choisir." in severite
     assert 'name="commentaire"' in severite
-    assert "diagnostic-a-cocher" not in reponse  # rien ne manque
     # Un degré envoyé quand même : refusé, en clair.
     refus = connecte.post(reverse("bilans:rubrique", args=[brouillon.pk, "severite_dysphagie"]),
                           {"choix": "severe"}, **HX)
     assert refus.status_code == 422
     assert "La presbyphagie n&#x27;a pas de degré" in refus.content.decode()
-    # Retour à la dysphagie : les cinq degrés reviennent, il faut en cocher un.
+    # Retour à la dysphagie : les cinq degrés reviennent.
     reponse = connecte.post(url, {"choix": "dysphagie"}, **HX).content.decode()
     severite = _rubrique(reponse, "severite_dysphagie")
     assert severite.count('name="choix"') == 6  # cinq degrés et « Non renseigné »
-    assert "diagnostic-a-cocher" in severite and "sévérité de la dysphagie" in severite
 
 
-def test_d134_trouble_exige_pour_finaliser_et_envoyer(connecte, acte, utilisateur, cabinet,  # noqa: F811
-                                                      generateur):
-    """Sans trouble coché : le diagnostic le signale, « Finaliser » est grisé et dit quoi
-    cocher, la finalisation (donc l'envoi) est refusée en clair. La saisie reste libre."""
+def test_d152_rien_n_est_obligatoire_a_l_ecran(connecte, acte, utilisateur, cabinet,  # noqa: F811
+                                               generateur):
+    """Trame vide : aucun avertissement dans le diagnostic, « Terminer » reste actif et
+    rappelle seulement ce qui est vide."""
     bilan = services.creer_pour_acte(acte, utilisateur)
-    bilan.indications = "Indication fictive"
-    bilan.save()
-    url_bilan = reverse("bilans:bilan", args=[bilan.pk])
-    page = connecte.get(url_bilan).content.decode()
-    nature = _rubrique(page, "nature_trouble")
-    assert "diagnostic-a-cocher" in nature and "« Dysphagie » ou « Presbyphagie »" in nature
+    page = connecte.get(reverse("bilans:bilan", args=[bilan.pk])).content.decode()
+    assert "rappel" not in _rubrique(page, "nature_trouble")
     finaliser = page[page.index('id="finaliser"'):]
-    assert "Trouble (dysphagie ou presbyphagie)" in finaliser
-    assert re.search(r'<button type="submit"[^>]*disabled>Terminer', finaliser)
-    # La section « Finaliser » se met à jour après un choix dans le diagnostic.
-    assert "htmx:afterRequest from:#bloc-diagnostic" in page
-    # Saisie libre : un degré seul s'enregistre, sans rien déduire.
-    reponse = connecte.post(reverse("bilans:rubrique", args=[bilan.pk, "severite_dysphagie"]),
-                            {"choix": "moderee"}, **HX)
-    assert reponse.status_code == 200
-    reponse = connecte.post(reverse("bilans:finaliser", args=[bilan.pk]),
-                            {"confirmation": "oui"}, follow=True)
-    assert "Trouble (dysphagie ou presbyphagie)" in reponse.content.decode()
-    assert Bilan.objects.get(pk=bilan.pk).statut == StatutBilan.BROUILLON
-    with pytest.raises(services.EnvoiImpossible):
-        services.preparer_envoi(bilan, "email")
-    # Trouble choisi : tout se débloque.
-    connecte.post(reverse("bilans:rubrique", args=[bilan.pk, "nature_trouble"]),
-                  {"choix": "dysphagie"}, **HX)
-    page = connecte.get(url_bilan).content.decode()
-    assert "diagnostic-a-cocher" not in page
+    assert "Laissés vides" in finaliser and "Rien n'est obligatoire" in finaliser
+    assert not re.search(r'<button type="submit"[^>]*disabled>Terminer', finaliser)
     connecte.post(reverse("bilans:finaliser", args=[bilan.pk]), {"confirmation": "oui"})
     assert Bilan.objects.get(pk=bilan.pk).statut == StatutBilan.FINALISE
 

@@ -18,7 +18,7 @@
 {% if envoi.statut == "a_confirmer" %}
   <div class="actions-envoi">
     <form method="post" action="{% url 'ordonnances:confirmer_envoi' demande.pk envoi.pk %}">
-      {% csrf_token %}
+      {% csrf_token %}{% if retour_bilan %}<input type="hidden" name="retour_bilan" value="{{ retour_bilan }}">{% endif %}
       <button type="submit" class="bouton bouton-principal bouton-grand">Confirmer et envoyer</button>
     </form>
     {% if envoi.canal == "apicrypt" or envoi.canal == "mssante" %}
@@ -30,7 +30,7 @@
           <button type="button" class="bouton" data-copier="#corps-{{ a.id }}">Copier le texte</button>
         </div>
         <form method="post" action="{% url 'ordonnances:envoi_manuel' demande.pk envoi.pk %}">
-          {% csrf_token %}
+          {% csrf_token %}{% if retour_bilan %}<input type="hidden" name="retour_bilan" value="{{ retour_bilan }}">{% endif %}
           <button type="submit" class="bouton bouton-grand">{% if envoi.canal == "apicrypt" %}Je l'ai envoyé depuis APImail{% else %}Je l'ai envoyé depuis ma messagerie MSSanté{% endif %}</button>
         </form>
       </div>
@@ -38,7 +38,7 @@
   </div>
 {% elif envoi.statut == "confirme" or envoi.statut == "en_attente_reseau" %}
   <form method="post" action="{% url 'ordonnances:confirmer_envoi' demande.pk envoi.pk %}" class="actions-envoi">
-    {% csrf_token %}
+    {% csrf_token %}{% if retour_bilan %}<input type="hidden" name="retour_bilan" value="{{ retour_bilan }}">{% endif %}
     <button type="submit" class="bouton bouton-principal">Réessayer l'envoi</button>
     <span class="aide">Confirmé{% if envoi.confirme_le %} le {{ envoi.confirme_le|date:"d/m/Y H:i" }}{% endif %}, pas encore parti{% if envoi.statut == "en_attente_reseau" %} : en attente du réseau{% endif %}.</span>
   </form>
